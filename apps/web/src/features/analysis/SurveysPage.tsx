@@ -1,7 +1,7 @@
 import { formatDistance } from "../../lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gps } from "exifr";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AtlasTag } from "../../components/AtlasTag";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { PageHeader } from "../../components/PageHeader";
@@ -298,6 +298,17 @@ export function SurveysPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
   const [selected, setSelected] = useState<Survey | null>(null);
+  const [formScrollRequest, setFormScrollRequest] = useState(0);
+  const findingsHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const heading = findingsHeading.current;
+    if (!formScrollRequest || !heading) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [formScrollRequest]);
   const [form, setForm] = useState<Record<string, string>>({});
   const [imageError, setImageError] = useState("");
   const [readingImage, setReadingImage] = useState(false);
@@ -555,7 +566,10 @@ export function SurveysPage() {
                   ) : (
                     <button
                       className="btn btn-sm btn-outline-primary"
-                      onClick={() => openSurvey(survey)}
+                      onClick={() => {
+                        openSurvey(survey);
+                        if (survey.status === "IN_PROGRESS") setFormScrollRequest((request) => request + 1);
+                      }}
                       type="button"
                     >
                       {survey.status === "IN_PROGRESS"
@@ -697,7 +711,7 @@ export function SurveysPage() {
                 aset aktif.
               </div>
             )}
-            <h4 className="h6 mb-3">Hasil pemeriksaan lapangan</h4>
+            <h4 className="h6 mb-3" ref={findingsHeading} tabIndex={-1}>Hasil pemeriksaan lapangan</h4>
             <div className="row g-3">
               {fields.map(([key, label]) => (
                 <label className="col-md-6 form-label" key={key}>
