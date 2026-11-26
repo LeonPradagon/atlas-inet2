@@ -69,7 +69,10 @@ const defaultBookingPrices: BookingPrice[] = [
   { name: "Tiang", unit: "unit", price: 0 },
 ];
 
+type AnalysisBookingSource = { historyId: string; rowNumber: number; routeId?: string };
+
 export type CreatePathBookingInput = {
+  analysisSource?: AnalysisBookingSource;
   customer?: string;
   picCustomer?: string;
   picCustomerEmail?: string;
@@ -312,11 +315,34 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     return result.rows;
   }
 
-  async createCablePlan(input: { customer?: string; cablePlan?: CablePlanInput }, userId: string) {
+  private async requireVerifiedAnalysisSurvey(client: PoolClient, source: AnalysisBookingSource | undefined, userId: string) {
+    if (!source || typeof source.historyId !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(source.historyId) ||
+        !Number.isInteger(source.rowNumber) || source.rowNumber < 0 || source.rowNumber > 2147483647 ||
+        (source.routeId !== undefined && !["A", "B"].includes(source.routeId))) {
+      throw new BadRequestException("Referensi analisis booking tidak valid. Buka kembali hasil analisis.");
+    }
+    const { rows } = await client.query(
+      `SELECT id FROM network_surveys
+       WHERE requested_by=$1 AND history_id=$2 AND row_number=$3 AND status='VERIFIED'
+       AND (CASE WHEN analysis->>'inputMode'='connection'
+            THEN analysis->>'selectedRouteId'=$4::text ELSE $4::text IS NULL END)
+       FOR SHARE`,
+      [userId, source.historyId, source.rowNumber, source.routeId ?? null]
+    );
+    if (!rows.length) {
+      throw new BadRequestException("Booking dari analisis hanya bisa diajukan setelah survei lokasi dan rute terkait terverifikasi.");
+    }
+  }
+
+  async createCablePlan(input: { customer?: string; cablePlan?: CablePlanInput; analysisSource?: AnalysisBookingSource }, userId: string) {
     if (!input.cablePlan) throw new BadRequestException("Rencana kabel belum tersedia.");
     const customer = typeof input.customer === "string" ? input.customer.trim() : "";
     const plan = input.cablePlan;
-    return this.db.transaction((client) => this.saveCablePlan(client, plan, customer, userId, null));
+    return this.db.transaction(async (client) => {
+      await this.requireVerifiedAnalysisSurvey(client, input.analysisSource, userId);
+      return this.saveCablePlan(client, plan, customer, userId, null);
+    });
   }
 
   async createPathBooking(input: CreatePathBookingInput, userId: string) {
@@ -340,6 +366,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException({ message: "Jumlah core pada setiap ruas harus berupa bilangan bulat antara 1 dan 4096." });
     }
     return this.db.transaction(async (client) => {
+      if (input.analysisSource !== undefined || input.cablePlan) {
+        await this.requireVerifiedAnalysisSurvey(client, input.analysisSource, userId);
+      }
       const snapshot = await getConfirmedRouteOptions(client, startNodeId, endNodeId, requestedCores);
       const selected = (await getCapacityRouteOptions(client, startNodeId, endNodeId, requestedCores, snapshot.options, routeKey))
         .find((option) => option.routeKey === routeKey);

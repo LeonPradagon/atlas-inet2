@@ -1983,7 +1983,7 @@ function AddressAnalysisEditor({
           <div className="card-body">
             {selectedResult && (
               <NearestNetworkMap
-                bookingDraft={bookingDraft}
+                bookingDraft={bookingDraft && { ...bookingDraft, source: { historyId: analyze.data.historyId, rowNumber: 0 } }}
                 key={analyze.data.historyId}
                 onSelectRoute={setSelectedRouteId}
                 result={selectedResult}

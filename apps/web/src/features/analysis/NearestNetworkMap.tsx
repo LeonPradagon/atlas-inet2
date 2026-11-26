@@ -1,3 +1,4 @@
+import { SurveyBookingAction } from "./SurveyBookingAction";
 import { formatDistance } from "../../lib/format";
 import { addMapDisplayControls } from "../map/mapDisplayControls";
 import { RouteSelector } from "../../components/RouteSelector";
@@ -29,7 +30,6 @@ import {
 import { analysisMapStyle, searchRadiusFeature } from "./analysisMapStyle";
 import { CablePlanDetails } from "./CablePlanDetails";
 import {
-  prepareAnalysisBookings,
   type AnalysisBookingDraft,
 } from "../core-booking/analysisBookingDraft";
 import type { NetworkCapacity } from "./NetworkCapacityDetail";
@@ -1670,37 +1670,11 @@ export function NearestNetworkMap({
           <CablePlanDetails
             networkName={result.network?.name}
             plan={result.terminationPlan}
-            action={bookingDraft && (
-              <div className="d-flex justify-content-start my-3">
-                <button
-                  className="btn btn-outline-primary atlas-secondary-action"
-                  onClick={() => prepareAnalysisBookings([bookingDraft])}
-                  type="button"
-                >
-                  <span aria-hidden="true" className="atlas-secondary-action-icon">
-                    <i className="bi bi-box-arrow-in-right" />
-                  </span>
-                  Siapkan booking
-                </button>
-              </div>
-            )}
+            action={bookingDraft && <SurveyBookingAction draft={bookingDraft} />}
           />
         </section>
       )}
-      {bookingDraft && !result.terminationPlan?.cables.length && (
-        <div className="d-flex justify-content-start mt-3">
-          <button
-            className="btn btn-outline-primary atlas-secondary-action"
-            onClick={() => prepareAnalysisBookings([bookingDraft])}
-            type="button"
-          >
-            <span aria-hidden="true" className="atlas-secondary-action-icon">
-              <i className="bi bi-box-arrow-in-right" />
-            </span>
-            Siapkan booking
-          </button>
-        </div>
-      )}
+      {bookingDraft && !result.terminationPlan?.cables.length && <SurveyBookingAction draft={bookingDraft} />}
       {streetViewLocation && (
         <section aria-label="Street View lokasi survei" className="card mt-3">
           <div className="card-header d-flex align-items-center justify-content-between gap-2">

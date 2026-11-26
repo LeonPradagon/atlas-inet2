@@ -1,4 +1,5 @@
 export type AnalysisBookingDraft = {
+  source?: { historyId: string; rowNumber: number; routeId?: string };
   label: string;
   startId?: string;
   endId?: string;

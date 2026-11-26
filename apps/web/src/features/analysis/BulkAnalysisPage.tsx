@@ -18,6 +18,7 @@ import {
   resultForRoute,
 } from "./NearestNetworkMap";
 import { NetworkCapacityDetail } from "./NetworkCapacityDetail";
+import { useAnalysisSurveys } from "./SurveyBookingAction";
 import { SubmitSurveyButton } from "./SubmitSurveyButton";
 import { TerminationDetail } from "./TerminationDetail";
 
@@ -104,6 +105,7 @@ function downloadWorkbook(workbook: ExcelJS.Workbook, name: string) {
   });
 }
 export function BulkAnalysisPage() {
+  const surveys = useAnalysisSurveys();
   const input = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLElement>(null);
   const selectedDetail = useRef<HTMLElement>(null);
@@ -115,7 +117,7 @@ export function BulkAnalysisPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [bookingSelection, setBookingSelection] = useState<{ jobId: string; rows: Record<number, AnalysisBookingDraft> }>({ jobId, rows: {} });
-  const bookingDrafts = bookingSelection.jobId === jobId ? Object.values(bookingSelection.rows) : [];
+  const bookingDrafts = bookingSelection.jobId === jobId ? Object.values(bookingSelection.rows).filter((draft) => surveys.isSuccess && surveys.data.some((survey) => survey.history_id === draft.source?.historyId && survey.row_number === draft.source?.rowNumber && survey.status === "VERIFIED")) : [];
   const [selectedRowNumber, setSelectedRowNumber] = useState<number | null>(
     null
   );
@@ -544,12 +546,13 @@ export function BulkAnalysisPage() {
             {draft && (
               <label className="d-flex align-items-center gap-2">
                 <input className="form-check-input" type="checkbox"
+                  disabled={!surveys.isSuccess || !surveys.data.some((survey) => survey.history_id === jobQuery.data?.historyId && survey.row_number === row.row && survey.status === "VERIFIED")}
                   checked={bookingSelection.jobId === jobId && Boolean(bookingSelection.rows[row.row])}
                   onChange={(event) => {
                     const checked = event.target.checked;
                     setBookingSelection((current) => {
                       const rows = current.jobId === jobId ? { ...current.rows } : {};
-                      if (checked) rows[row.row] = draft;
+                      if (checked && jobQuery.data?.historyId) rows[row.row] = { ...draft, source: { historyId: jobQuery.data.historyId, rowNumber: row.row } };
                       else delete rows[row.row];
                       return { jobId, rows };
                     });
@@ -911,7 +914,7 @@ export function BulkAnalysisPage() {
                   />
                   <TerminationDetail data={selectedRowResult.terminations} />
                   <NearestNetworkMap
-                    bookingDraft={selectedRowBookingDraft}
+                    bookingDraft={selectedRowBookingDraft && jobQuery.data?.historyId && selectedRow ? { ...selectedRowBookingDraft, source: { historyId: jobQuery.data.historyId, rowNumber: selectedRow.row } } : null}
                     onSelectRoute={setSelectedRouteId}
                     result={selectedRowResult}
                     selectedRouteId={selectedRouteId}

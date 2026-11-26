@@ -1,4 +1,5 @@
-import { prepareAnalysisBookings, proposedCableLengths, proposedCableMeters } from "../core-booking/analysisBookingDraft";
+import { SurveyBookingAction, useSurveyStatus } from "./SurveyBookingAction";
+import { proposedCableLengths, proposedCableMeters } from "../core-booking/analysisBookingDraft";
 import { addMapDisplayControls } from "../map/mapDisplayControls";
 import { RouteSelector } from "../../components/RouteSelector";
 import { formatDistance } from "../../lib/format";
@@ -427,6 +428,7 @@ function ConnectionSurvey({
   routeId: "A" | "B";
 }) {
   const client = useQueryClient();
+  const { survey, isPending, isError } = useSurveyStatus({ historyId, rowNumber: 0 });
   const submit = useMutation({
     meta: { successNotice: "Survei berhasil diajukan.", errorNotice: "Tindakan gagal diproses." },
 
@@ -439,11 +441,11 @@ function ConnectionSurvey({
     <div className="mt-3">
       <button
         className="btn btn-outline-primary"
-        disabled={submit.isPending || submit.isSuccess}
+        disabled={isPending || isError || Boolean(survey) || submit.isPending || submit.isSuccess}
         onClick={() => submit.mutate()}
         type="button"
       >
-        {submit.isSuccess
+        {submit.isSuccess || survey
           ? "Survei sudah diajukan"
           : submit.isPending
             ? "Mengajukan survei…"
@@ -511,9 +513,7 @@ export function ConnectionAnalysisResult({
     <section aria-label="Hasil analisis dua titik">
       <h3 className="h5">Rencana jalur melalui jaringan</h3>
       {canBookCore || newCableMeters > 0 ? (
-        <button className="btn btn-outline-primary mb-3" type="button" onClick={() => prepareAnalysisBookings([
-          { label: `${result.start.label} → ${result.end.label}`, startId, endId, cableIds, cores: 1, newCableMeters, newCableSpans: proposedCableLengths(route.legs.filter((leg) => leg.kind === "new")), cableOnly: !canBookCore },
-        ])}>Siapkan booking</button>
+        <SurveyBookingAction draft={{ source: { historyId: result.historyId, rowNumber: 0, routeId: route.id }, label: `${result.start.label} → ${result.end.label}`, startId, endId, cableIds, cores: 1, newCableMeters, newCableSpans: proposedCableLengths(route.legs.filter((leg) => leg.kind === "new")), cableOnly: !canBookCore }} />
       ) : <p className="text-body-secondary">Jalur booking belum tersedia.</p>}
       <div
         className={`alert ${uncertain ? "alert-warning" : "alert-info"}`}

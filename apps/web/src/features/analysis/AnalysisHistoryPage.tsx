@@ -1,6 +1,8 @@
 import { notify } from "../../components/Snackbar";
 import { reloadWithNotice } from "../../components/Snackbar";
 import { formatDistance } from "../../lib/format";
+import { AnalysisSurveyStatus, SurveyBookingAction, useAnalysisSurveys } from "./SurveyBookingAction";
+import { SubmitSurveyButton } from "./SubmitSurveyButton";
 import { useQuery } from "@tanstack/react-query";
 import ExcelJS from "exceljs";
 import type { FeatureCollection, LineString, Point, Polygon } from "geojson";
@@ -612,6 +614,10 @@ function BulkHistoryDetail({
                 </td>
                 <td>
                   {row.status}
+                  <small className="d-block"><AnalysisSurveyStatus source={{ historyId: detail.id, rowNumber: row.row }} /></small>
+                  {row.status === "OK" && row.result && (
+                    <BulkHistorySurveyActions historyId={detail.id} row={row} result={row.result} />
+                  )}
                   <small className="d-block text-secondary">
                     {row.message}
                   </small>
@@ -647,7 +653,21 @@ function BulkHistoryDetail({
   );
 }
 
+function BulkHistorySurveyActions({ historyId, row, result }: { historyId: string; row: BulkRow; result: NetworkSearchResult }) {
+  const draft = segmentBookingDraft(row.address, result.network, result.terminationPlan?.sourceCable?.id,
+    result.terminations?.points, result.terminationPlan?.cables);
+  return (
+    <>
+      <SubmitSurveyButton compact historyId={historyId} rowNumber={row.row}
+        latitude={row.latitude ?? undefined} longitude={row.longitude ?? undefined}
+        plan={result.terminationPlan} planRequired={Boolean(result.terminationPlan)} requireProposal={!result.network} />
+      {draft && <SurveyBookingAction draft={{ ...draft, source: { historyId, rowNumber: row.row } }} />}
+    </>
+  );
+}
+
 export function AnalysisHistoryPage() {
+  const surveys = useAnalysisSurveys();
   const [type, setType] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
@@ -1039,6 +1059,7 @@ export function AnalysisHistoryPage() {
                   <th scope="col">Jenis</th>
                   <th scope="col">Alamat / file</th>
                   <th scope="col">Jumlah / progres</th>
+                  <th scope="col">Status survei</th>
                   <th scope="col">Aksi</th>
                 </tr>
               </thead>
@@ -1080,6 +1101,11 @@ export function AnalysisHistoryPage() {
                         </>
                       )}
                     </td>
+                    <td>{item.analysisType === "ADDRESS" ? (
+                      <AnalysisSurveyStatus source={{ historyId: item.id, rowNumber: 0 }} />
+                    ) : item.analysisType === "BULK" ? (
+                      surveys.isSuccess ? `${surveys.data.filter((entry) => entry.history_id === item.id && entry.status === "VERIFIED").length} terverifikasi` : "Status belum tersedia"
+                    ) : "—"}</td>
                     <td className="text-end text-nowrap">
                       {item.bulkJobId && (
                         <HoverActionButton
@@ -1279,13 +1305,20 @@ export function AnalysisHistoryPage() {
                             }
                           />
                           <NearestNetworkMap
-                            bookingDraft={addressBookingDraft}
+                            bookingDraft={addressBookingDraft && { ...addressBookingDraft, source: { historyId: detail.data.id, rowNumber: 0 } }}
                             onSelectRoute={setSelectedAddressRouteId}
                             result={addressResult!}
                             selectedRouteId={selectedAddressRouteId}
                           />
                         </div>
                       )}{" "}
+                    {addressResult && (
+                      <SubmitSurveyButton key={detail.data.id} historyId={detail.data.id}
+                        latitude={addressResult.latitude} longitude={addressResult.longitude}
+                        plan={selectedAddressResult?.terminationPlan} planRequired={Boolean(selectedAddressResult?.terminationPlan)}
+                        requireProposal={!selectedAddressResult?.network} />
+                    )}
+                    {addressBookingDraft && !result.routeGeometry && <SurveyBookingAction draft={{ ...addressBookingDraft, source: { historyId: detail.data.id, rowNumber: 0 } }} />}
                     {mapPoints.length > 0 && !result.routeGeometry && (
                       <section className="mb-3">
                         <h4 className="h6 mb-2">

@@ -1,3 +1,4 @@
+import { useSurveyStatus, type SurveySource } from "../analysis/SurveyBookingAction";
 import { advanceAnalysisBookings, readAnalysisBookings } from "./analysisBookingDraft";
 import { BookingStatusBadge, bookingDisplayStatus, bookingStatusLabel, type BookingDisplayStatus } from "./BookingStatusBadge";
 import { notify } from "../../components/Snackbar";
@@ -78,6 +79,8 @@ export function CoreBookingPage() {
   const [draftKey] = useState(() => new URLSearchParams(window.location.search).get("draft") ?? "");
   const [analysisDrafts, setAnalysisDrafts] = useState(() => readAnalysisBookings(draftKey));
   const analysisDraft = analysisDrafts[0];
+  const draftSurvey = useSurveyStatus(analysisDraft?.source);
+  const analysisBookingAllowed = !analysisDraft || draftSurvey.verified;
   const newCableMeters = analysisDraft?.newCableMeters ?? 0;
   const newCableSpans = analysisDraft?.newCableSpans ?? (newCableMeters > 0 ? [newCableMeters] : []);
   const [cableChoices, setCableChoices] = useState<Record<number, string>>({});
@@ -319,7 +322,7 @@ export function CoreBookingPage() {
     queryFn: () => api<{ id: string; customer: string; estimate: { label: string; meters: number; rateCents: number; totalCents: number; spans?: { name: string; meters: number }[] } }[]>("/bookings/cable-plan"),
   });
   const createCablePlan = useMutation({
-    mutationFn: (body: { customer: string; cablePlan: CablePlanInput }) =>
+    mutationFn: (body: { customer: string; cablePlan: CablePlanInput; analysisSource?: SurveySource }) =>
       api<{ id: string }>("/bookings/cable-plan", postJson(body)),
     onSuccess: (plan) => {
       void queryClient.invalidateQueries({ queryKey: ["booking-cable-plans"] });
@@ -421,7 +424,7 @@ export function CoreBookingPage() {
     if (createRoute.isPending || createCablePlan.isPending) return;
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    if (!validCablePlan) return;
+    if (!validCablePlan || !analysisBookingAllowed) return;
     const cablePlan = includeCable && analysisDraft ? {
       label: analysisDraft.label,
       meters: pricedSpans.reduce((sum, span) => sum + span.meters, 0),
@@ -431,7 +434,7 @@ export function CoreBookingPage() {
     const customer = String(form.get("customer") ?? "").trim();
     if (!includeCore && cablePlan) {
       if (await confirmAction("Simpan rencana tarik kabel untuk survei?", formElement.closest("dialog") ?? undefined)) {
-        createCablePlan.mutate({ customer, cablePlan });
+        createCablePlan.mutate({ customer, cablePlan, analysisSource: analysisDraft?.source });
       }
       return;
     }
@@ -440,6 +443,7 @@ export function CoreBookingPage() {
     const body = {
       customer,
       cablePlan,
+      analysisSource: analysisDraft?.source,
       picCustomer: String(form.get("picCustomer") ?? "").trim(),
       picCustomerEmail: String(form.get("picCustomerEmail") ?? "").trim(),
       picCustomerPhone: String(form.get("picCustomerPhone") ?? "").trim(),
@@ -808,6 +812,7 @@ export function CoreBookingPage() {
             {analysisDraft && (
               <div className="alert alert-info">
                 <strong>Draf dari analisis: {analysisDraft.label}</strong>
+                {!analysisBookingAllowed && <span className="d-block">{draftSurvey.isPending ? "Memeriksa status survei…" : "Booking memerlukan survei terverifikasi. Buka kembali hasil analisis untuk menyiapkan draf."}</span>}
                 {analysisDrafts.length > 1 && <span className="d-block">{analysisDrafts.length} draf tersisa. Tinjau satu per satu.</span>}
                 {includeCore && preferredRouteKey && preferredRoute && preferredRoute.routeKey !== preferredRouteKey && <span className="d-block">Jalur dari analisis belum tersedia untuk booking. Tinjau jalur kabel yang ditemukan.</span>}
                 {includeCore && usesAlternative && <span className="d-block">Jalur utama kurang kapasitas. Alternatif dengan kapasitas cukup dipilih otomatis.</span>}
@@ -925,7 +930,7 @@ export function CoreBookingPage() {
               <button className="btn btn-light" type="button" onClick={() => setShowForm(false)}>Batal</button>
               {analysisDrafts.length > 1 && <button className="btn btn-outline-secondary" type="button" onClick={advanceDraft} disabled={createRoute.isPending || createCablePlan.isPending}>Lewati draf</button>}
               {!analysisDraft && <button className="btn btn-outline-primary atlas-secondary-action" type="button" onClick={() => { setFormMode("legacy"); create.reset(); }}>Booking per segmen</button>}
-              <button className="btn btn-primary" type="submit" disabled={!validCablePlan || createRoute.isPending || createCablePlan.isPending || (includeCore && (routeQuery.isFetching || routeQuery.isError || !selectedRoute || !startNodeId || !endNodeId || startNodeId === endNodeId || requestedCores < 1 || !validSpanCounts))}>
+              <button className="btn btn-primary" type="submit" disabled={!analysisBookingAllowed || !validCablePlan || createRoute.isPending || createCablePlan.isPending || (includeCore && (routeQuery.isFetching || routeQuery.isError || !selectedRoute || !startNodeId || !endNodeId || startNodeId === endNodeId || requestedCores < 1 || !validSpanCounts))}>
                 {!includeCore ? "Simpan rencana tarik kabel" : !selectedRoute ? "Pilih jalur dulu" : selectedRouteMeetsRequest ? "Ajukan persetujuan" : "Masuk waiting list"}
               </button>
             </div>

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../lib/api";
+import { AnalysisSurveyStatus, useSurveyStatus } from "./SurveyBookingAction";
 import type { TerminationPlan } from "./terminationPlan";
 
 export function SubmitSurveyButton({
@@ -23,6 +24,8 @@ export function SubmitSurveyButton({
   compact?: boolean;
 }) {
   const client = useQueryClient();
+  const source = { historyId, rowNumber };
+  const { survey, isPending, isError } = useSurveyStatus(source);
   const [showProposal, setShowProposal] = useState(requireProposal);
   const [kind, setKind] = useState("ODP");
   const [cores, setCores] = useState("");
@@ -52,6 +55,7 @@ export function SubmitSurveyButton({
       void client.invalidateQueries({ queryKey: ["surveys"] });
     },
   });
+  if (survey) return <div className="my-2"><AnalysisSurveyStatus source={source} /> · <a href="/survei-verifikasi">Lihat survei</a></div>;
   return (
     <div className={compact ? "bulk-survey-submit" : "my-3"}>
       {!planRequired && (
@@ -114,7 +118,7 @@ export function SubmitSurveyButton({
       <button
         className={`btn btn-outline-primary${compact ? " btn-sm" : ""}`}
         disabled={
-          submit.isPending ||
+          isPending || isError || submit.isPending ||
           submit.isSuccess ||
           (showProposal && !planRequired && !proposalValid) ||
           (planRequired && !plan)
