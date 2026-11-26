@@ -1,4 +1,4 @@
-import { prepareAnalysisBookings, proposedCableMeters } from "../core-booking/analysisBookingDraft";
+import { prepareAnalysisBookings, proposedCableLengths, proposedCableMeters } from "../core-booking/analysisBookingDraft";
 import { addMapDisplayControls } from "../map/mapDisplayControls";
 import { RouteSelector } from "../../components/RouteSelector";
 import { formatDistance } from "../../lib/format";
@@ -512,7 +512,7 @@ export function ConnectionAnalysisResult({
       <h3 className="h5">Rencana jalur melalui jaringan</h3>
       {canBookCore || newCableMeters > 0 ? (
         <button className="btn btn-outline-primary mb-3" type="button" onClick={() => prepareAnalysisBookings([
-          { label: `${result.start.label} → ${result.end.label}`, startId, endId, cableIds, cores: 1, newCableMeters, cableOnly: !canBookCore },
+          { label: `${result.start.label} → ${result.end.label}`, startId, endId, cableIds, cores: 1, newCableMeters, newCableSpans: proposedCableLengths(route.legs.filter((leg) => leg.kind === "new")), cableOnly: !canBookCore },
         ])}>Siapkan booking</button>
       ) : <p className="text-body-secondary">Jalur booking belum tersedia.</p>}
       <div

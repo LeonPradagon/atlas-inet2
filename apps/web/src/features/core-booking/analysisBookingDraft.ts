@@ -6,6 +6,7 @@ export type AnalysisBookingDraft = {
   cableIds: string[];
   cores: number;
   newCableMeters?: number;
+  newCableSpans?: number[];
   cableOnly?: boolean;
 };
 
@@ -25,9 +26,10 @@ export function segmentBookingDraft(
   }[],
   proposedCables?: { distanceMeters: number }[]
 ): AnalysisBookingDraft | null {
+  const newCableSpans = proposedCableLengths(proposedCables);
   const newCableMeters = proposedCableMeters(proposedCables);
   if (!network?.id) {
-    return newCableMeters > 0 ? { label, cableIds: [], cores: 1, newCableMeters, cableOnly: true } : null;
+    return newCableMeters > 0 ? { label, cableIds: [], cores: 1, newCableMeters, newCableSpans, cableOnly: true } : null;
   }
   const coordinates =
     network.geometry &&
@@ -54,6 +56,7 @@ export function segmentBookingDraft(
     ])],
     cores: 1,
     newCableMeters,
+    newCableSpans,
   };
 }
 
@@ -76,6 +79,10 @@ export function readAnalysisBookings(key: string): AnalysisBookingDraft[] {
 export function advanceAnalysisBookings(key: string, remaining: AnalysisBookingDraft[]) {
   if (remaining.length) sessionStorage.setItem(`atlas-booking-draft:${key}`, JSON.stringify(remaining));
   else sessionStorage.removeItem(`atlas-booking-draft:${key}`);
+}
+
+export function proposedCableLengths(cables: readonly { distanceMeters: number }[] = []) {
+  return cables.map(({ distanceMeters }) => distanceMeters).filter((meters) => Number.isFinite(meters) && meters > 0);
 }
 
 export function proposedCableMeters(cables: readonly { distanceMeters: number }[] = []) {

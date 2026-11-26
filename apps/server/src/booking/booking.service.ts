@@ -37,11 +37,18 @@ export type CreateBookingInput = {
   segments?: { segmentId: string; cores: number; segmentFrom?: string; segmentTo?: string }[];
 };
 
-type BookingPrice = { name: string; unit: string; price: number };
-type CablePlanInput = { label: string; meters: number };
-type CablePlanPrice = CablePlanInput & { rateCents: number; totalCents: number };
+type BookingPrice = { id?: string; name: string; unit: string; price: number; cableCores?: number };
+type CablePlanInput = { label: string; meters: number; requiredCores: number; spans: { meters: number; itemId: string }[] };
+type CablePlanPrice = {
+  label: string;
+  meters: number;
+  rateCents: number;
+  totalCents: number;
+  spans?: { meters: number; itemId: string; name: string; cableCores: number; rateCents: number; totalCents: number }[];
+};
 type BookingPriceSnapshot = {
   cablePlan?: CablePlanPrice;
+  materialOnly?: boolean;
   configured: boolean;
   currency: "IDR";
   unit: "core";
@@ -59,7 +66,6 @@ const bookingDeviceType = `upper(COALESCE(
 ))`;
 const defaultBookingPrices: BookingPrice[] = [
   { name: "Kabel fiber optik", unit: "meter", price: 0 },
-  { name: "Core kabel", unit: "core", price: 0 },
   { name: "Tiang", unit: "unit", price: 0 },
 ];
 
@@ -258,7 +264,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  private async saveCablePlan(client: PoolClient, plan: CablePlanInput, customer: string, userId: string, bookingId: string | null) {
+  private async saveCablePlan(client: PoolClient, plan: CablePlanInput, customer: string, userId: string, bookingId: string | null, existingCoreDemand = 0) {
     if (typeof plan.label !== "string" || !plan.label.trim() || plan.label.length > 1000 ||
         !Number.isFinite(plan.meters) || plan.meters <= 0 || plan.meters > 1_000_000 || !customer) {
       throw new BadRequestException("Lengkapi pelanggan, lokasi dan panjang kabel usulan.");
@@ -266,10 +272,29 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     const { rows } = await client.query<{ value: { items?: BookingPrice[] } }>(
       "SELECT value FROM app_settings WHERE key=$1", ["booking_prices"]
     );
-    const rateCents = (rows[0]?.value.items ?? defaultBookingPrices)
-      .filter((item) => item.unit.trim().toLowerCase() === "meter")
-      .reduce((sum, item) => sum + Math.round(item.price * 100), 0);
-    const price = { label: plan.label.trim(), meters: plan.meters, rateCents, totalCents: Math.round(plan.meters * rateCents) };
+    if (!Number.isInteger(plan.requiredCores) || plan.requiredCores < 1 || plan.requiredCores > 4096) {
+      throw new BadRequestException("Masukkan kebutuhan core antara 1 dan 4096.");
+    }
+    const requiredCores = Math.max(existingCoreDemand, plan.requiredCores);
+    if (!Array.isArray(plan.spans) || !plan.spans.length || plan.spans.length > 1000) {
+      throw new BadRequestException("Pilih kabel untuk setiap ruas baru.");
+    }
+    const items = rows[0]?.value.items ?? defaultBookingPrices;
+    const spans = plan.spans.map((span) => {
+      const item = span && items.find((entry) => entry.id && entry.id === span.itemId);
+      if (!item || item.unit !== "meter" || !item.cableCores || item.cableCores < requiredCores ||
+          item.price <= 0 || !Number.isFinite(span.meters) || span.meters <= 0) {
+        throw new BadRequestException("Pilihan kabel, tarif, atau kapasitas ruas baru tidak valid.");
+      }
+      const rateCents = Math.round(item.price * 100);
+      return { meters: span.meters, itemId: span.itemId, name: item.name, cableCores: item.cableCores, rateCents, totalCents: Math.round(span.meters * rateCents) };
+    });
+    const meters = spans.reduce((sum, span) => sum + span.meters, 0);
+    const totalCents = spans.reduce((sum, span) => sum + span.totalCents, 0);
+    if (Math.abs(meters - plan.meters) > 0.001 || !Number.isSafeInteger(totalCents)) {
+      throw new BadRequestException("Panjang atau nilai estimasi kabel tidak valid.");
+    }
+    const price = { label: plan.label.trim(), meters, rateCents: 0, totalCents, spans };
     const id = randomUUID();
     await client.query(
       "INSERT INTO booking_cable_plans(id,booking_id,requested_by,customer,estimate) VALUES($1,$2,$3,$4,$5::jsonb)",
@@ -329,21 +354,15 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       }
       const counts = spanCoreCounts ?? route.cableIds.map(() => requestedCores);
       const allocationCount = counts.reduce((total, count) => total + count, 0);
-      const priceRows = await client.query<{ value: { items?: BookingPrice[] } }>(
-        "SELECT value FROM app_settings WHERE key=$1",
-        ["booking_prices"]
-      );
-      const corePriceItems = (priceRows.rows[0]?.value.items ?? defaultBookingPrices)
-        .filter((item) => item.unit.trim().toLowerCase() === "core");
-      const coreRateCents = corePriceItems.reduce((sum, item) => sum + Math.round(item.price * 100), 0);
       const priceSnapshot: BookingPriceSnapshot = {
-        configured: corePriceItems.length > 0 && coreRateCents > 0,
+        materialOnly: true,
+        configured: true,
         currency: "IDR",
         unit: "core",
-        items: corePriceItems,
-        coreRateCents,
+        items: [],
+        coreRateCents: 0,
         allocationCount,
-        totalCents: coreRateCents * allocationCount,
+        totalCents: 0,
         capturedAt: new Date().toISOString(),
       };
       const allocations = route.allocations;
@@ -364,7 +383,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         ON CONFLICT (booking_id,segment_id) DO NOTHING
       `, [id, route.cableIds, counts]);
       if (input.cablePlan) {
-        const cablePlan = await this.saveCablePlan(client, input.cablePlan, customer, userId, id);
+        const cablePlan = await this.saveCablePlan(client, input.cablePlan, customer, userId, id, Math.max(requestedCores, ...counts));
         priceSnapshot.cablePlan = cablePlan.price;
       }
       const fingerprint = allocationFingerprint(routeKey, allocations);
@@ -611,7 +630,18 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     )) {
       throw new BadRequestException({ message: "Daftar harga tidak valid; harga harus berupa rupiah bilangan bulat dan tidak negatif." });
     }
-    const normalized = items.map((item) => ({ name: item.name.trim(), unit: item.unit.trim(), price: item.price }));
+    const normalized = items.map((item) => ({
+      id: typeof item.id === "string" && item.id.length <= 80 && item.id.trim() ? item.id : randomUUID(),
+      name: item.name.trim(),
+      unit: item.cableCores === undefined ? item.unit.trim() : "meter",
+      price: item.price,
+      cableCores: item.cableCores,
+    }));
+    if (new Set(normalized.map((item) => item.id)).size !== normalized.length ||
+        normalized.some((item) => item.cableCores !== undefined &&
+          (!Number.isInteger(item.cableCores) || item.cableCores < 1 || item.cableCores > 4096))) {
+      throw new BadRequestException("Kapasitas kabel atau ID item tidak valid.");
+    }
     await this.db.orm.insert(appSettings).values({ key: "booking_prices", value: { items: normalized } })
       .onConflictDoUpdate({ set: { value: sql`EXCLUDED.value` }, target: appSettings.key });
     await this.db.orm.insert(auditLogs).values({ action: "BOOKING_PRICES_UPDATED", actorId: userId, details: { items: normalized }, entityId: "booking_prices", entityType: "SETTING" });

@@ -5,10 +5,9 @@ import { PageHeader } from "../../components/PageHeader";
 import { notify } from "../../components/Snackbar";
 import { api, type Booking } from "../../lib/api";
 
-type BookingPrice = { name: string; unit: string; price: number };
+type BookingPrice = { id?: string; name: string; unit: string; price: number; cableCores?: number };
 const defaultPrices: BookingPrice[] = [
   { name: "Kabel fiber optik", unit: "meter", price: 0 },
-  { name: "Core kabel", unit: "core", price: 0 },
   { name: "Tiang", unit: "unit", price: 0 },
 ];
 
@@ -64,6 +63,7 @@ export function BookingPricesPage() {
   const hasChanges = JSON.stringify(prices) !== JSON.stringify(savedPrices);
   const completedPrices = prices.filter((item) => item.price > 0).length;
   const canSave = prices.length > 0 && prices.length <= 50 && prices.every((item) =>
+    (item.cableCores === undefined || (Number.isInteger(item.cableCores) && item.cableCores >= 1 && item.cableCores <= 4096)) &&
     item.name.trim() && item.unit.trim() && Number.isFinite(item.price) && item.price >= 0 && item.price <= Number.MAX_SAFE_INTEGER && Math.round(item.price * 100) / 100 === item.price
   );
   const selectedBooking = bookingsQuery.data?.find((booking) => booking.id === procurementBookingId);
@@ -132,7 +132,7 @@ export function BookingPricesPage() {
           <div>
             <span className="pricing-eyebrow">REFERENSI PENGADAAN</span>
             <h3>Daftar harga satuan</h3>
-            <p>Atur nama item, satuan, dan harga dalam rupiah. Tarif bersatuan core otomatis digunakan untuk menghitung estimasi booking.</p>
+            <p>Untuk item kabel, isi jumlah core bawaan (misalnya 48) dan tarif per meter, lalu simpan. Biarkan kapasitas kosong untuk item seperti tiang.</p>
           </div>
           {user?.role === "ADMIN" && <button className="btn btn-outline-primary atlas-secondary-action pricing-add-top" disabled={pricesQuery.isPending || pricesQuery.isError || prices.length >= 50} onClick={() => setPrices((current) => [...current, { name: "", unit: "unit", price: 0 }])} type="button"><i aria-hidden="true" className="bi bi-plus-lg atlas-secondary-action-icon" />Tambah item</button>}
         </div>
@@ -141,18 +141,24 @@ export function BookingPricesPage() {
             <div className="pricing-table-wrap">
               <div className="table-responsive">
                 <table className="table align-middle pricing-table">
-                  <thead><tr><th className="pricing-number">#</th><th>Nama item</th><th>Satuan</th><th>Harga satuan</th>{user?.role === "ADMIN" && <th aria-label="Aksi" />}</tr></thead>
+                  <thead><tr><th className="pricing-number">#</th><th>Nama item</th><th>Satuan</th><th>Kapasitas kabel</th><th>Harga satuan</th>{user?.role === "ADMIN" && <th aria-label="Aksi" />}</tr></thead>
                   <tbody>
                     {prices.map((item, index) => (
-                      <tr key={`${index}-${item.name}`}>
+                      <tr key={item.id ?? index}>
                         <td className="pricing-number">{String(index + 1).padStart(2, "0")}</td>
                         <td>{user?.role === "ADMIN" ? <input aria-label={`Nama item harga ${index + 1}`} className="form-control pricing-item-input" maxLength={80} onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, name: event.target.value } : row))} placeholder="Contoh: Kabel fiber optik" value={item.name} /> : <span className="pricing-item-name">{item.name}</span>}</td>
-                        <td>{user?.role === "ADMIN" ? <input aria-label={`Satuan item harga ${index + 1}`} className="form-control pricing-unit-input" maxLength={24} onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, unit: event.target.value } : row))} placeholder="meter" value={item.unit} /> : <span className="pricing-unit-badge">/{item.unit}</span>}</td>
+                        <td>{user?.role === "ADMIN" ? <input aria-label={`Satuan item harga ${index + 1}`} className="form-control pricing-unit-input" readOnly={item.cableCores !== undefined} maxLength={24} onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, unit: event.target.value } : row))} placeholder="meter" value={item.unit} /> : <span className="pricing-unit-badge">/{item.unit}</span>}</td>
+                        <td>{user?.role === "ADMIN" ? (
+                          <input aria-label={`Kapasitas kabel dalam core untuk item ${index + 1}`} className="form-control" type="number" min={1} max={4096} placeholder="—" value={item.cableCores ?? ""} onChange={(event) => {
+                            const cableCores = event.target.value ? Number(event.target.value) : undefined;
+                            setPrices((current) => current.map((row, i) => i === index ? { ...row, cableCores, unit: cableCores === undefined ? row.unit : "meter" } : row));
+                          }} />
+                        ) : item.cableCores ? `${item.cableCores} core` : "—"}</td>
                         <td>{user?.role === "ADMIN" ? <div className="input-group pricing-price-input"><span className="input-group-text">Rp</span><input aria-label={`Harga item ${index + 1}`} className="form-control" min="0" onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, price: Number(event.target.value) } : row))} type="number" step="0.01" value={item.price} /></div> : <span className="pricing-price-value">Rp{item.price.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</span>}</td>
                         {user?.role === "ADMIN" && <td className="pricing-action-cell"><button aria-label={`Hapus ${item.name || "item harga"}`} className="btn btn-sm btn-outline-danger pricing-remove" onClick={() => setPrices((current) => current.filter((_, i) => i !== index))} type="button"><i aria-hidden="true" className="bi bi-trash3" /><span className="visually-hidden">Hapus</span></button></td>}
                       </tr>
                     ))}
-                    {!prices.length && <tr><td className="pricing-empty" colSpan={user?.role === "ADMIN" ? 5 : 4}><i className="bi bi-inboxes" /><strong>Belum ada item harga</strong><span>Tambahkan item untuk mulai mengelola referensi harga.</span></td></tr>}
+                    {!prices.length && <tr><td className="pricing-empty" colSpan={user?.role === "ADMIN" ? 6 : 5}><i className="bi bi-inboxes" /><strong>Belum ada item harga</strong><span>Tambahkan item untuk mulai mengelola referensi harga.</span></td></tr>}
                   </tbody>
                 </table>
               </div>

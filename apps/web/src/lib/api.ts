@@ -126,7 +126,8 @@ export type Booking = {
     requestedCores: number;
     spanCoreCounts?: number[];
     priceSnapshot?: {
-      cablePlan?: { label: string; meters: number; rateCents: number; totalCents: number };
+      materialOnly?: boolean;
+      cablePlan?: { label: string; meters: number; rateCents: number; totalCents: number; spans?: { name: string; cableCores: number; meters: number; rateCents: number; totalCents: number }[] };
       configured: boolean;
       currency: "IDR";
       unit: "core";

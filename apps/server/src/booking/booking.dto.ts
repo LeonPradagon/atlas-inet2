@@ -73,5 +73,5 @@ export class BookingDurationDto {
 
 export class BookingPricesDto {
   @ApiProperty({ type: "array", items: { type: "object" } })
-  items!: { name: string; unit: string; price: number }[];
+  items!: { id?: string; name: string; unit: string; price: number; cableCores?: number }[];
 }
