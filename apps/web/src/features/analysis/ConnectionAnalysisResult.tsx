@@ -79,6 +79,29 @@ export type ConnectionResult = {
   routes: ConnectionRoute[];
 };
 
+export function connectionBookingDraft(
+  result: Pick<ConnectionResult, "start" | "end">,
+  route: ConnectionRoute,
+  historyId: string,
+) {
+  const startId = route.source?.id;
+  const endId = route.destination?.id;
+  const cableIds = [...new Set(route.legs.flatMap((leg) =>
+    leg.kind === "existing" && leg.segmentId ? [leg.segmentId] : []
+  ))];
+  const canBookCore = Boolean(startId && endId && startId !== endId && cableIds.length);
+  const newLegs = route.legs.filter((leg) => leg.kind === "new");
+  const newCableMeters = proposedCableMeters(newLegs);
+  if (!historyId || (!canBookCore && newCableMeters <= 0)) return null;
+  return {
+    source: { historyId, rowNumber: 0, routeId: route.id },
+    label: `${result.start.label} → ${result.end.label}`,
+    startId, endId, cableIds, cores: 1, newCableMeters,
+    newCableSpans: proposedCableLengths(newLegs),
+    cableOnly: !canBookCore,
+  };
+}
+
 const meters = formatDistance;
 
 function ConnectionRouteMap({
@@ -492,13 +515,7 @@ export function ConnectionAnalysisResult({
       </section>
     );
   }
-  const startId = route.source?.id;
-  const endId = route.destination?.id;
-  const cableIds = [...new Set(route.legs.flatMap((leg) =>
-    leg.kind === "existing" && leg.segmentId ? [leg.segmentId] : []
-  ))];
-  const canBookCore = Boolean(startId && endId && startId !== endId && cableIds.length);
-  const newCableMeters = proposedCableMeters(route.legs.filter((leg) => leg.kind === "new"));
+  const bookingDraft = connectionBookingDraft(result, route, result.historyId);
   const gaps = [...(route.terminalLinks ?? []), ...(route.roadSnapGaps ?? [])];
   const visibleLegs = route.legs.slice(
     (legPage - 1) * legPageSize,
@@ -512,8 +529,8 @@ export function ConnectionAnalysisResult({
   return (
     <section aria-label="Hasil analisis dua titik">
       <h3 className="h5">Rencana jalur melalui jaringan</h3>
-      {canBookCore || newCableMeters > 0 ? (
-        <SurveyBookingAction draft={{ source: { historyId: result.historyId, rowNumber: 0, routeId: route.id }, label: `${result.start.label} → ${result.end.label}`, startId, endId, cableIds, cores: 1, newCableMeters, newCableSpans: proposedCableLengths(route.legs.filter((leg) => leg.kind === "new")), cableOnly: !canBookCore }} />
+      {bookingDraft ? (
+        <SurveyBookingAction draft={bookingDraft} />
       ) : <p className="text-body-secondary">Jalur booking belum tersedia.</p>}
       <div
         className={`alert ${uncertain ? "alert-warning" : "alert-info"}`}
