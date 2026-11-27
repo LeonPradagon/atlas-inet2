@@ -42,7 +42,7 @@ type DashboardSegment = {
   name: string;
   area: string;
   province: string;
-  cableType: string | null;
+  installation: string;
   lengthMeters: number;
   totalCores: number;
   usedCores: number;
@@ -61,6 +61,8 @@ type Summary = {
   companies: CompanyOption[];
   companySummary: CompanySummary;
   regions: DashboardRegion[];
+  provinces: string[];
+  installations: string[];
   segmentTotal: number;
   page: number;
   pageSize: number;
@@ -167,15 +169,19 @@ function downloadUsageReport(rows: UsageRow[]) {
 
 export function DashboardPage() {
   const [selectedCompany, setSelectedCompany] = useState("");
+  const [province, setProvince] = useState("");
+  const [installation, setInstallation] = useState("");
   const [segmentPage, setSegmentPage] = useState(1);
   const [segmentPageSize, setSegmentPageSize] = useState(5);
   const [regionPage, setRegionPage] = useState(1);
   const [regionPageSize, setRegionPageSize] = useState(5);
+  const filters = new URLSearchParams({ company: selectedCompany, province, installation });
   const summary = useQuery({
-    queryKey: ["dashboard", selectedCompany, segmentPage, segmentPageSize],
+    placeholderData: (previous) => previous,
+    queryKey: ["dashboard", selectedCompany, province, installation, segmentPage, segmentPageSize],
     queryFn: () =>
       api<Summary>(
-        `/dashboard?company=${encodeURIComponent(selectedCompany)}&page=${segmentPage}&pageSize=${segmentPageSize}`
+        `/dashboard?${filters}&page=${segmentPage}&pageSize=${segmentPageSize}`
       ),
     refetchInterval: 30_000,
   });
@@ -248,6 +254,7 @@ export function DashboardPage() {
                   id="dashboard-company"
                   onChange={(event) => {
                     setSelectedCompany(event.currentTarget.value);
+                    setInstallation("");
                     setSegmentPage(1);
                     setRegionPage(1);
                   }}
@@ -259,6 +266,29 @@ export function DashboardPage() {
                       {company.name} · {company.segmentCount} segmen
                     </option>
                   ))}
+                </select>
+              </div>
+              <div className="dashboard-company-picker">
+                <label className="form-label" htmlFor="dashboard-province">Provinsi</label>
+                <select className="form-select" id="dashboard-province" value={province} onChange={(event) => {
+                  setProvince(event.currentTarget.value);
+                  setInstallation("");
+                  setSegmentPage(1);
+                  setRegionPage(1);
+                }}>
+                  <option value="">Semua provinsi</option>
+                  {value?.provinces?.map((name) => <option key={name}>{name}</option>)}
+                </select>
+              </div>
+              <div className="dashboard-company-picker">
+                <label className="form-label" htmlFor="dashboard-installation">Metode instalasi</label>
+                <select className="form-select" id="dashboard-installation" value={installation} onChange={(event) => {
+                  setInstallation(event.currentTarget.value);
+                  setSegmentPage(1);
+                  setRegionPage(1);
+                }}>
+                  <option value="">Semua metode instalasi</option>
+                  {value?.installations?.map((name) => <option key={name}>{name}</option>)}
                 </select>
               </div>
             </div>
@@ -283,7 +313,7 @@ export function DashboardPage() {
               </Link>
             </div>
             <div className="card-body p-0">
-              <DashboardNetworkMap company={selectedCompany} />
+              <DashboardNetworkMap company={selectedCompany} province={province} installation={installation} />
               <div className="dashboard-map-legend">
                 <span><i className="dashboard-map-legend-line backbone" /> Backbone</span>
                 <span><i className="dashboard-map-legend-line feeder" /> Feeder</span>
@@ -321,7 +351,7 @@ export function DashboardPage() {
                         <tr key={segment.id}>
                           <td>
                             <Link className="cable-name" to="/peta-jaringan">{segment.name}</Link>
-                            <small className="d-block text-body-secondary">{segment.cableType || "Tipe kabel belum dicatat"}</small>
+                            <small className="d-block text-body-secondary">{segment.installation}</small>
                           </td>
                           <td>{segment.area}</td>
                           <td>{segment.province}</td>

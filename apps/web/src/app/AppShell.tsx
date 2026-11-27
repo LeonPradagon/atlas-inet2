@@ -49,6 +49,7 @@ const navSections = [
   {
     label: "KAPASITAS",
     items: [
+      { to: "/estimasi-harga", label: "Estimasi Harga", icon: "bi-calculator" },
       { to: "/booking-core", label: "Booking Core", icon: "bi-diagram-3" },
       { to: "/harga-jaringan", label: "Manajemen Harga", icon: "bi-currency-exchange" },
     ],
@@ -95,7 +96,7 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
     pathname.startsWith("/analisis") ||
     pathname === "/riwayat-analisis" ||
     pathname === "/survei-verifikasi";
-  const capacityPath = pathname === "/booking-core" || pathname === "/harga-jaringan";
+  const capacityPath = pathname === "/booking-core" || pathname === "/harga-jaringan" || pathname === "/estimasi-harga";
   // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger: close the mobile menu on navigation
   useEffect(() => {
     mobileAnalysisMenu.current?.removeAttribute("open");

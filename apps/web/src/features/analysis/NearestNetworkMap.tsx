@@ -640,7 +640,15 @@ export function NearestNetworkMap({
     map.on("load", () => {
       map.addSource("search", {
         type: "geojson",
-        data: { type: "FeatureCollection", features },
+        data: {
+          type: "FeatureCollection",
+          features: features.filter(({ properties }) =>
+            properties?.kind !== "proposal" &&
+            properties?.kind !== "plan" &&
+            properties?.kind !== "connection-candidate" &&
+            !(properties?.kind === "device-candidate" && properties.basis === "PLANNING")
+          ),
+        },
       });
       map.addSource("selected-route", {
         type: "geojson",

@@ -220,14 +220,18 @@ export class AtlasController {
   @ApiQuery({ name: "company", type: String, required: false })
   @ApiQuery({ name: "page", type: String, required: false })
   @ApiQuery({ name: "pageSize", type: String, required: false })
+  @ApiQuery({ name: "province", type: String, required: false })
+  @ApiQuery({ name: "installation", type: String, required: false })
   async dashboard(
     @Req() req: IncomingMessage,
     @Query("company") company?: string,
     @Query("page") page?: string,
-    @Query("pageSize") pageSize?: string
+    @Query("pageSize") pageSize?: string,
+    @Query("province") province?: string,
+    @Query("installation") installation?: string
   ) {
     await this.auth.requireUser(req);
-    return this.atlas.dashboard(company, Number(page), Number(pageSize));
+    return this.atlas.dashboard(company, Number(page), Number(pageSize), province, installation);
   }
 
   @Get("audit-trails")
@@ -425,6 +429,8 @@ export class AtlasController {
   @ApiQuery({ name: "importIds", type: String, required: false })
   @ApiQuery({ name: "company", type: String, required: false })
   @ApiQuery({ name: "view", enum: ["geometry"], required: false })
+  @ApiQuery({ name: "province", type: String, required: false })
+  @ApiQuery({ name: "installation", type: String, required: false })
   async mapAssets(
     @Req() req: IncomingMessage,
     @Query("bbox") bbox?: string,
@@ -433,7 +439,9 @@ export class AtlasController {
     @Query("importId") importId?: string,
     @Query("importIds") importIds?: string,
     @Query("company") company?: string,
-    @Query("view") view?: string
+    @Query("view") view?: string,
+    @Query("province") province?: string,
+    @Query("installation") installation?: string
   ) {
     await this.auth.requireUser(req);
     const values = bbox?.split(",").map(Number) ?? [];
@@ -462,7 +470,9 @@ export class AtlasController {
       provinceCode,
       importFilter(importId, importIds),
       company?.trim() || undefined,
-      view === "geometry"
+      view === "geometry",
+      province,
+      installation
     );
   }
 

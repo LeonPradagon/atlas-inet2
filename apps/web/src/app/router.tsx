@@ -84,6 +84,14 @@ const bookingPricesRoute = createRoute({
     "BookingPricesPage"
   ),
 });
+const priceEstimateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/estimasi-harga",
+  component: lazyRouteComponent(
+    () => import("../features/core-booking/PriceEstimate"),
+    "PriceEstimatePage"
+  ),
+});
 const auditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/audit-trails",
@@ -118,6 +126,7 @@ const routeTree = rootRoute.addChildren([
   surveysRoute,
   bookingRoute,
   bookingPricesRoute,
+  priceEstimateRoute,
   auditRoute,
   profileRoute,
   settingsRoute,

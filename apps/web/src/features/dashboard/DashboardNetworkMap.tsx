@@ -37,16 +37,17 @@ function cableColor(asset: NetworkAsset) {
   return routeColors[routeType(asset)];
 }
 
-export function DashboardNetworkMap({ company }: { company: string }) {
+export function DashboardNetworkMap({ company, province, installation }: { company: string; province: string; installation: string }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [satelliteEnabled, setSatelliteEnabled] = useState(false);
+  const filters = new URLSearchParams({ company, province, installation });
   const assetsQuery = useQuery({
-    queryKey: ["dashboard-map-assets", company],
+    queryKey: ["dashboard-map-assets", company, province, installation],
     queryFn: () =>
       api<NetworkAsset[]>(
-        `/assets/map?bbox=${indonesiaBounds}&zoom=5${company ? `&company=${encodeURIComponent(company)}` : ""}`
+        `/assets/map?bbox=${indonesiaBounds}&zoom=5&${filters}`
       ),
     staleTime: 30_000,
     retry: 0,
@@ -187,7 +188,7 @@ export function DashboardNetworkMap({ company }: { company: string }) {
       {assetsQuery.isPending && <div className="dashboard-map-message"><span className="spinner-border spinner-border-sm" /> Memuat jalur jaringan...</div>}
       {assetsQuery.isError && <div className="dashboard-map-message">Peta jaringan tidak dapat dimuat.</div>}
       {!assetsQuery.isPending && !assetsQuery.isError && !features.length && (
-        <div className="dashboard-map-message">Belum ada geometri jalur untuk perusahaan ini.</div>
+        <div className="dashboard-map-message">Belum ada jalur yang sesuai dengan pilihan ini.</div>
       )}
     </div>
   );

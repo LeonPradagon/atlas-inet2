@@ -3066,7 +3066,8 @@ body {
   color: #1b2942;
 }
 .dashboard-company-picker {
-  width: min(100%, 460px);
+  flex: 1 1 180px;
+  min-width: 0;
 }
 .dashboard-company-picker .form-label {
   margin-bottom: 6px;

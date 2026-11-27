@@ -69,6 +69,9 @@ const assetImportId = `COALESCE(a.attributes->>'__atlasImportId', (SELECT legacy
 const assetCompany = `COALESCE(NULLIF(btrim(a.attributes->>'Company'),''),NULLIF(btrim(a.attributes->>'company'),''),
   CASE WHEN upper(package_import.file_name) ~ '^RTFTTH_[A-Z0-9]+_' THEN
     substring(upper(package_import.file_name) FROM '^RTFTTH_([^_]+)_') END)`;
+const dashboardProvince = "COALESCE(NULLIF(btrim(p.name),''),NULLIF(btrim(a.attributes->>'Province'),''),NULLIF(btrim(a.attributes->>'Provinsi'),''),'Provinsi belum dicatat')";
+const dashboardInstallation = "COALESCE(NULLIF(btrim(a.installation), ''), 'Belum diketahui')";
+
 const provinceMatch = (provinceParam: number) =>
   `a.attributes->>'__atlasProvinceCode'=$${provinceParam}`;
 type RegionName = {
@@ -1279,7 +1282,9 @@ export class AtlasService {
     provinceCode?: string,
     importId?: string,
     company?: string,
-    geometryOnly = false
+    geometryOnly = false,
+    province?: string,
+    installation?: string
   ) {
     // Display geometry only; original geometry stays available for editing and exports.
     const tolerance = zoom >= 16 ? 0 : 360 / (512 * 2 ** zoom);
@@ -1296,6 +1301,7 @@ export class AtlasService {
       ST_AsGeoJSON(CASE WHEN $5::float8 > 0 AND a.source<>'kml' THEN ST_SimplifyPreserveTopology(a.geometry,$5::float8) ELSE a.geometry END,6)::json AS geometry,
       GeometryType(a.geometry) AS "geometryType",a.attributes,a.created_at AS "createdAt"
       FROM network_assets a ${coreJoin}
+      LEFT JOIN indonesia_provinces p ON $9::text IS NOT NULL AND p.code=a.attributes->>'__atlasProvinceCode'
       LEFT JOIN LATERAL (
         SELECT l.details->>'fileName' AS file_name
         FROM audit_logs l
@@ -1311,8 +1317,10 @@ export class AtlasService {
         AND ($8::text IS NULL OR CASE WHEN $8='__unassigned__'
           THEN ${assetCompany} IS NULL
           ELSE lower(${assetCompany})=lower($8) END)
+        AND ($9::text IS NULL OR ${dashboardProvince}=$9)
+        AND ($10::text IS NULL OR (${dashboardInstallation})=$10)
       ${grouping} ORDER BY a.name`,
-      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null]
+      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null]
     );
     const pattern = new RegExp((await this.getCableNamePattern()).pattern);
     return rows.map((asset) => ({
@@ -2942,7 +2950,7 @@ export class AtlasService {
       return { assetId, coreNumber, status: current[0].status };
     });
   }
-  async dashboard(company?: string, page = 1, pageSize = 10) {
+  async dashboard(company?: string, page = 1, pageSize = 10, province?: string, installation?: string) {
     const selectedCompany = company?.trim() || null;
     const unassignedCompany = selectedCompany === "__unassigned__";
     const companyValue = unassignedCompany ? null : selectedCompany;
@@ -2967,8 +2975,9 @@ export class AtlasService {
         ), base AS MATERIALIZED (
           SELECT a.id,a.name,
             COALESCE(NULLIF(btrim(a.area),''),NULLIF(btrim(a.attributes->>'Region'),''),NULLIF(btrim(a.attributes->>'region'),''),NULLIF(btrim(a.attributes->>'Wilayah'),''),NULLIF(btrim(a.attributes->>'wilayah'),''),NULLIF(btrim(a.attributes->>'Kota'),''),NULLIF(btrim(a.attributes->>'kota'),''),'Wilayah belum dicatat') AS area,
-            COALESCE(NULLIF(btrim(p.name),''),NULLIF(btrim(a.attributes->>'Province'),''),NULLIF(btrim(a.attributes->>'Provinsi'),''),'Provinsi belum dicatat') AS province,
+            ${dashboardProvince} AS province,
             a.cable_type AS "cableType",
+            ${dashboardInstallation} AS installation,
             ${assetCompany} AS company,
             COALESCE(ST_Length(a.geometry::geography),0)::float8 AS "lengthMeters",
             COALESCE(a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true',false) AS verified,
@@ -2990,13 +2999,17 @@ export class AtlasService {
         ), company_totals AS (
           SELECT company,count(*)::int AS "segmentCount",sum("lengthMeters")::float8 AS "lengthMeters"
           FROM base GROUP BY company
-        ), filtered AS MATERIALIZED (
+        ), company_segments AS (
           SELECT * FROM base
           WHERE CASE
             WHEN $1::boolean THEN company IS NULL
             WHEN $2::text IS NULL THEN true
             ELSE lower(company)=lower($2)
           END
+        ), province_segments AS (
+          SELECT * FROM company_segments WHERE ($5::text IS NULL OR province=$5)
+        ), filtered AS MATERIALIZED (
+          SELECT * FROM province_segments WHERE ($6::text IS NULL OR installation=$6)
         ), area_totals AS (
           SELECT area,province,count(*)::int AS "segmentCount",sum("lengthMeters")::float8 AS "lengthMeters"
           FROM filtered GROUP BY area,province
@@ -3025,12 +3038,14 @@ export class AtlasService {
             'area',area,'province',province,'segmentCount',"segmentCount",'lengthMeters',"lengthMeters"
           ) ORDER BY "segmentCount" DESC,"lengthMeters" DESC,area)
             FROM (SELECT * FROM area_totals ORDER BY "segmentCount" DESC,"lengthMeters" DESC,area LIMIT 8) areas),'[]'::jsonb) AS regions,
+          ARRAY(SELECT DISTINCT province FROM base ORDER BY province) AS provinces,
+          ARRAY(SELECT DISTINCT installation FROM province_segments ORDER BY installation) AS installations,
           (SELECT count(*)::int FROM filtered) AS "segmentTotal",
           COALESCE((SELECT jsonb_agg(to_jsonb(segments)) FROM (
-            SELECT id,name,area,province,"cableType","lengthMeters","totalCores","usedCores","bookedCores","idleCores"
+            SELECT id,name,area,province,"cableType",installation,"lengthMeters","totalCores","usedCores","bookedCores","idleCores"
             FROM filtered ORDER BY "lengthMeters" DESC,name LIMIT $3 OFFSET $4
           ) segments),'[]'::jsonb) AS "segmentItems"`,
-        [unassignedCompany, companyValue, safePageSize, offset]
+        [unassignedCompany, companyValue, safePageSize, offset, province?.trim() || null, installation?.trim() || null]
       ),
     ]);
     return {

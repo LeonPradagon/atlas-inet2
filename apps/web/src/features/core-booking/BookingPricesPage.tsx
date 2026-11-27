@@ -1,36 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import ExcelJS from "exceljs";
+import { PriceEstimate, type BookingPrice } from "./PriceEstimate";
 import { PageHeader } from "../../components/PageHeader";
-import { notify } from "../../components/Snackbar";
-import { api, type Booking } from "../../lib/api";
+import { api } from "../../lib/api";
 
-type BookingPrice = { id?: string; name: string; unit: string; price: number; cableCores?: number };
 const defaultPrices: BookingPrice[] = [
   { name: "Kabel fiber optik", unit: "meter", price: 0 },
   { name: "Tiang", unit: "unit", price: 0 },
 ];
 
-function formatRupiah(cents: number) {
-  return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
-}
-
-function bookingCoreAllocationCount(booking: Booking) {
-  const route = booking.pathRequest;
-  if (!route) return booking.cores;
-  return route.priceSnapshot?.allocationCount ||
-    (route.spanCoreCounts?.length
-      ? route.spanCoreCounts.reduce((sum, count) => sum + count, 0)
-      : route.requestedCores * route.cableIds.length);
-}
-
 export function BookingPricesPage() {
   const client = useQueryClient();
+  const [estimateVersion, setEstimateVersion] = useState(0);
   const [prices, setPrices] = useState(defaultPrices);
-  const [procurementQuantities, setProcurementQuantities] = useState<Record<number, string>>({});
-  const [procurementSpecifications, setProcurementSpecifications] = useState<Record<number, string>>({});
-  const [procurementReference, setProcurementReference] = useState("");
-  const [procurementBookingId, setProcurementBookingId] = useState("");
   const { data: user } = useQuery({
     queryKey: ["me"],
     queryFn: () => api<{ role: string }>("/me"),
@@ -38,10 +20,6 @@ export function BookingPricesPage() {
   const pricesQuery = useQuery({
     queryKey: ["booking-prices"],
     queryFn: () => api<{ items: BookingPrice[] }>("/settings/booking-prices"),
-  });
-  const bookingsQuery = useQuery({
-    queryKey: ["bookings"],
-    queryFn: () => api<Booking[]>("/bookings"),
   });
   const save = useMutation({
     meta: {
@@ -51,8 +29,7 @@ export function BookingPricesPage() {
     mutationFn: (items: BookingPrice[]) => api<{ items: BookingPrice[] }>("/settings/booking-prices", { method: "PATCH", data: { items } }),
     onSuccess: async ({ items }) => {
       setPrices(items);
-      setProcurementQuantities({});
-      setProcurementSpecifications({});
+      setEstimateVersion((version) => version + 1);
       await client.invalidateQueries({ queryKey: ["booking-prices"] });
     },
   });
@@ -66,59 +43,6 @@ export function BookingPricesPage() {
     (item.cableCores === undefined || (Number.isInteger(item.cableCores) && item.cableCores >= 1 && item.cableCores <= 4096)) &&
     item.name.trim() && item.unit.trim() && Number.isFinite(item.price) && item.price >= 0 && item.price <= Number.MAX_SAFE_INTEGER && Math.round(item.price * 100) / 100 === item.price
   );
-  const selectedBooking = bookingsQuery.data?.find((booking) => booking.id === procurementBookingId);
-  const selectedBookingCoreQuantity = selectedBooking ? bookingCoreAllocationCount(selectedBooking) : undefined;
-  const procurementLines = savedPrices.map((item, index) => {
-    const linkedCoreQuantity = selectedBooking && item.unit.trim().toLowerCase() === "core"
-      ? selectedBookingCoreQuantity
-      : undefined;
-    const quantity = linkedCoreQuantity ?? Number(procurementQuantities[index] ?? 0);
-    return { item, index, quantity, linkedCoreQuantity, specification: procurementSpecifications[index] ?? "", subtotalCents: Math.round(quantity * item.price * 100) };
-  });
-  const totalProcurementCents = procurementLines.reduce((sum, line) => sum + line.subtotalCents, 0);
-  const exportProcurement = async () => {
-    const lines = procurementLines.filter((line) => line.quantity > 0);
-    if (!lines.length) return;
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "ATLAS";
-    workbook.created = new Date();
-    const sheet = workbook.addWorksheet("Estimasi Procurement");
-    sheet.addRow(["ESTIMASI PROCUREMENT"]);
-    sheet.addRow(["Referensi", procurementReference || "—"]);
-    sheet.addRow(["Booking", selectedBooking ? `${selectedBooking.id} · ${selectedBooking.customer}` : "Tidak ditautkan"]);
-    sheet.addRow(["Jumlah alokasi core booking", selectedBookingCoreQuantity ?? "—"]);
-    sheet.addRow([]);
-    sheet.addRow(["Item", "Spesifikasi / Beamwidth", "Kuantitas", "Satuan", "Harga satuan (Rp)", "Status harga", "Subtotal (Rp)"]);
-    const firstLineRow = sheet.rowCount + 1;
-    for (const line of lines) {
-      const rowNumber = sheet.rowCount + 1;
-      const row = sheet.addRow([line.item.name, line.specification, line.quantity, line.item.unit, line.item.price, line.item.price > 0 ? "Tersedia" : "Belum ditetapkan", { formula: `C${rowNumber}*E${rowNumber}`, result: line.subtotalCents / 100 }]);
-      row.getCell(5).numFmt = "#,##0.00";
-      row.getCell(7).numFmt = "#,##0.00";
-    }
-    const totalRow = sheet.addRow(["TOTAL", "", "", "", "", "", lines.length ? { formula: `SUM(G${firstLineRow}:G${sheet.rowCount})`, result: totalProcurementCents / 100 } : 0]);
-    totalRow.font = { bold: true };
-    totalRow.getCell(7).numFmt = '"Rp" #,##0.00';
-    sheet.getRow(1).font = { bold: true, size: 14 };
-    sheet.getRow(6).font = { bold: true, color: { argb: "FFFFFFFF" } };
-    sheet.getRow(6).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF3454D1" } };
-    sheet.views = [{ state: "frozen", ySplit: 6 }];
-    sheet.columns = [{ width: 30 }, { width: 34 }, { width: 14 }, { width: 14 }, { width: 22 }, { width: 20 }, { width: 22 }];
-    sheet.autoFilter = { from: "A6", to: `G${sheet.rowCount - 1}` };
-    try {
-      const buffer = await workbook.xlsx.writeBuffer();
-      const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `ATLAS-estimasi-procurement${procurementReference ? `-${procurementReference.trim().replace(/[^a-z0-9_-]+/giu, "-")}` : ""}.xlsx`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notify("Estimasi procurement berhasil diunduh.");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "File estimasi procurement gagal dibuat.", "error");
-    }
-  };
-
   return (
     <div className="pricing-page">
       <PageHeader subtitle="Kelola referensi harga satuan untuk kabel, kapasitas core, dan material jaringan." title="Manajemen Harga" />
@@ -172,22 +96,7 @@ export function BookingPricesPage() {
           </>}
         </div>
       </section>
-      <section className="card panel-card procurement-card">
-        <div className="card-header procurement-card-header">
-          <div><span className="pricing-eyebrow">KALKULASI & KELUARAN</span><h3>Estimasi procurement</h3><p>Masukkan kuantitas material; biaya dihitung dari tarif tersimpan.</p></div>
-          <button className="btn btn-outline-primary atlas-secondary-action" disabled={!procurementLines.some((line) => line.quantity > 0) || pricesQuery.isPending || pricesQuery.isError || bookingsQuery.isPending} onClick={() => void exportProcurement()} type="button"><i aria-hidden="true" className="bi bi-file-earmark-spreadsheet atlas-secondary-action-icon" />Unduh XLSX</button>
-        </div>
-        <div className="card-body procurement-card-body">
-          {hasChanges && <div className="alert alert-warning py-2">Simpan perubahan harga terlebih dahulu. Kalkulasi memakai tarif yang sudah tersimpan.</div>}
-          <div className="row g-3 mb-4">
-            <div className="col-md-6"><label className="form-label" htmlFor="procurement-reference">Referensi procurement</label><input className="form-control" id="procurement-reference" maxLength={100} onChange={(event) => setProcurementReference(event.target.value)} placeholder="Nama proyek atau nomor dokumen" value={procurementReference} /></div>
-          <div className="col-md-6"><label className="form-label" htmlFor="procurement-booking">Tautkan booking core (opsional)</label><select className="form-select" id="procurement-booking" onChange={(event) => setProcurementBookingId(event.target.value)} value={procurementBookingId}><option value="">Isi kuantitas core manual</option>{bookingsQuery.data?.filter((booking) => !["Rejected", "Released", "Expired"].includes(booking.status)).map((booking) => <option key={booking.id} value={booking.id}>{booking.id} · {booking.customer} · {bookingCoreAllocationCount(booking)} alokasi core · {booking.status}</option>)}</select><div className="form-text">Jika dipilih, kuantitas tarif bersatuan core mengikuti total alokasi core pada booking.</div></div>
-          </div>
-          {pricesQuery.isError || bookingsQuery.isError ? <div className="alert alert-danger">Tarif atau daftar booking gagal dimuat, kalkulasi belum tersedia.</div> : <div className="table-responsive procurement-table-wrap"><table className="table align-middle procurement-table"><thead><tr><th>Item</th><th>Kuantitas</th><th>Satuan</th><th>Harga satuan</th><th>Spesifikasi / beamwidth</th><th>Status harga</th><th>Subtotal</th></tr></thead><tbody>{procurementLines.map((line) => <tr key={`${line.index}-${line.item.name}`}><td><strong>{line.item.name}</strong></td><td>{line.linkedCoreQuantity !== undefined ? <span className="procurement-linked-quantity">{line.quantity.toLocaleString("id-ID")} <i className="bi bi-link-45deg" title="Dari booking core" /></span> : <input aria-label={`Kuantitas ${line.item.name}`} className="form-control procurement-quantity" min="0" onChange={(event) => setProcurementQuantities((current) => ({ ...current, [line.index]: event.target.value }))} step="0.01" type="number" value={procurementQuantities[line.index] ?? ""} />}</td><td><span className="pricing-unit-badge">{line.item.unit}</span></td><td className="text-nowrap">{formatRupiah(Math.round(line.item.price * 100))}</td><td><input aria-label={`Spesifikasi ${line.item.name}`} className="form-control procurement-specification" maxLength={120} onChange={(event) => setProcurementSpecifications((current) => ({ ...current, [line.index]: event.target.value }))} placeholder={/beamwidth/iu.test(line.item.name) ? "Contoh: 18 GHz · beamwidth 3°" : "Catatan opsional"} value={line.specification} /></td><td>{line.item.price > 0 ? <span className="procurement-price-status is-set">Tersedia</span> : <span className="procurement-price-status">Belum diatur</span>}</td><td className="text-nowrap fw-semibold">{formatRupiah(line.subtotalCents)}</td></tr>)}{!procurementLines.length && <tr><td className="text-muted py-4 text-center" colSpan={7}>Tambahkan tarif di atas untuk mulai membuat estimasi.</td></tr>}</tbody><tfoot><tr><th colSpan={6} className="text-end">Total estimasi</th><th className="text-nowrap">{formatRupiah(totalProcurementCents)}</th></tr></tfoot></table></div>}
-          {procurementLines.some((line) => line.quantity > 0 && line.item.price <= 0) && <div className="alert alert-warning mt-3 mb-0 py-2">Ada item berkuantitas yang harganya belum diatur. Total sementara belum mencakup biaya item tersebut.</div>}
-          <div className="procurement-note"><i className="bi bi-info-circle" /><span>Kuantitas core dapat diambil dari booking; panjang kabel dan jumlah material lain diisi sesuai rencana. Spesifikasi mencakup beamwidth atau catatan teknis lain.</span></div>
-        </div>
-      </section>
+      <PriceEstimate allowBookingLink key={estimateVersion} pricesQuery={pricesQuery} hasChanges={hasChanges} />
     </div>
   );
 }

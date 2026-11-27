@@ -1117,6 +1117,17 @@ export function MapPage() {
   const provinceSelectRef = useRef<HTMLSelectElement>(null);
   const packageMenuRef = useRef<HTMLDetailsElement>(null);
   const packageBoundsRequest = useRef(0);
+  useEffect(() => {
+    const closePackageMenuOnOutsidePointer = (event: PointerEvent) => {
+      const menu = packageMenuRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
+        menu.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", closePackageMenuOnOutsidePointer);
+    return () =>
+      document.removeEventListener("pointerdown", closePackageMenuOnOutsidePointer);
+  }, []);
   const importPackages = mapImportsQuery.data ?? [];
   const provinceImportPackages = useMemo(
     () => importPackages.filter((item) => item.provinceCodes?.includes(provinceCode)),
