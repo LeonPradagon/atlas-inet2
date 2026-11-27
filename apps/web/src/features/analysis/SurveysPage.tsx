@@ -7,6 +7,8 @@ import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { PageHeader } from "../../components/PageHeader";
 import { TablePagination } from "../../components/TablePagination";
 import { api } from "../../lib/api";
+import { prepareAnalysisBookings, segmentBookingDraft } from "../core-booking/analysisBookingDraft";
+import { connectionBookingDraft, type ConnectionResult } from "./ConnectionAnalysisResult";
 import {
   NearestNetworkMap,
   type NetworkSearchResult,
@@ -18,11 +20,28 @@ type Survey = {
   address: string;
   status: string;
   requester: string;
+  requested_by: string;
+  history_id: string;
   row_number: number;
   verified_at: string | null;
   findings: Record<string, string>;
-  analysis: NetworkSearchResult;
+  analysis: NetworkSearchResult & { inputMode?: string; selectedRouteId?: string };
 };
+
+function verifiedSurveyBookingDraft(survey: Survey) {
+  if (survey.status !== "VERIFIED" || !survey.history_id) return null;
+  const { analysis } = survey;
+  if (analysis.inputMode === "connection") {
+    const connection = analysis as unknown as ConnectionResult;
+    const route = connection.routes?.find((entry) => entry.id === analysis.selectedRouteId);
+    return route && connection.start && connection.end
+      ? connectionBookingDraft(connection, route, survey.history_id)
+      : null;
+  }
+  const draft = segmentBookingDraft(survey.address, analysis.network,
+    analysis.terminationPlan?.sourceCable?.id, analysis.terminations?.points, analysis.terminationPlan?.cables);
+  return draft && { ...draft, source: { historyId: survey.history_id, rowNumber: survey.row_number } };
+}
 type SurveyChange = {
   survey: Survey;
   status: string;
@@ -319,7 +338,7 @@ export function SurveysPage() {
   const imageReadId = useRef(0);
   const me = useQuery({
     queryKey: ["me"],
-    queryFn: () => api<{ role: string }>("/me"),
+    queryFn: () => api<{ id: string; role: string }>("/me"),
   });
   const surveys = useQuery({
     queryKey: ["surveys"],
@@ -544,8 +563,9 @@ export function SurveysPage() {
                 key: "action",
                 header: "Aksi",
                 className: "text-nowrap",
-                render: (survey: Survey) =>
-                  survey.status === "WAITING" ||
+                render: (survey: Survey) => {
+                  const draft = me.data?.id === survey.requested_by ? verifiedSurveyBookingDraft(survey) : null;
+                  return survey.status === "WAITING" ||
                   survey.status === "REVISION" ? (
                     <button
                       className="btn btn-sm btn-outline-primary atlas-secondary-action"
@@ -564,11 +584,17 @@ export function SurveysPage() {
                         : "Perbaiki survei"}
                     </button>
                   ) : (
+                    <div className="d-flex flex-wrap gap-2">
                     <button
                       className="btn btn-sm btn-outline-primary"
                       onClick={() => {
                         openSurvey(survey);
-                        if (survey.status === "IN_PROGRESS") setFormScrollRequest((request) => request + 1);
+                        if (
+                          survey.status === "IN_PROGRESS" ||
+                          (survey.status === "REVIEW" && me.data?.role === "ADMIN")
+                        ) {
+                          setFormScrollRequest((request) => request + 1);
+                        }
                       }}
                       type="button"
                     >
@@ -579,7 +605,14 @@ export function SurveysPage() {
                           ? "Verifikasi hasil"
                           : "Lihat hasil"}
                     </button>
-                  ),
+                    {draft && (
+                      <button className="btn btn-sm btn-primary" type="button" onClick={() => prepareAnalysisBookings([draft])}>
+                        Siapkan booking
+                      </button>
+                    )}
+                    </div>
+                  );
+                },
               },
             ]}
             emptyState={
