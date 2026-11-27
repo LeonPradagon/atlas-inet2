@@ -398,6 +398,127 @@ type CoreItem = {
   picPresales?: string;
   expiresAt?: string;
 };
+function CableTubePanel({ cores }: { cores: CoreItem[] }) {
+  const [statusFilter, setStatusFilter] = useState<CoreItem["status"] | "all">("all");
+  const coresPerTube = 12;
+  const tubes = new Map<number, CoreItem[]>();
+  for (const core of [...cores].sort((a, b) => a.coreNumber - b.coreNumber)) {
+    const tube = Math.ceil(core.coreNumber / coresPerTube);
+    const group = tubes.get(tube) ?? [];
+    group.push(core);
+    tubes.set(tube, group);
+  }
+  const statusLabels = { Available: "Tersedia", Booked: "Dibooking", Used: "Terpakai" };
+
+  const statusStyles = { Available: "success", Booked: "warning", Used: "primary" };
+  const visibleTubes = [...tubes].filter(([, group]) =>
+    statusFilter === "all" || group.some((core) => core.status === statusFilter)
+  );
+
+  return (
+    <section aria-label="Tube kabel" className="tube-monitor my-3">
+      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+          <h3 className="h6 mb-1">Monitoring tube</h3>
+          <p className="small text-body-secondary mb-0">{tubes.size} tube tercatat · {cores.length} core</p>
+        </div>
+        <div>
+          <label className="form-label small mb-1" htmlFor="tube-core-status">Status pemakaian</label>
+          <select className="form-select form-select-sm" id="tube-core-status" value={statusFilter} onChange={(event) => {
+            setStatusFilter(event.currentTarget.value as typeof statusFilter);
+          }}>
+            <option value="all">Semua status</option>
+            <option value="Used">Terpakai</option>
+            <option value="Booked">Dibooking</option>
+            <option value="Available">Tersedia</option>
+          </select>
+        </div>
+      </div>
+      <div className="tube-monitor-coverage mb-3">
+        <span className="tube-monitor-icon"><i className="bi bi-activity" aria-hidden="true" /></span>
+        <div>
+          <strong>Belum terpantau</strong>
+          <div className="small text-body-secondary">Sumber alarm belum terhubung.</div>
+        </div>
+        <span className="tube-monitor-count"><strong>0 / {cores.length}</strong><small>core terpantau</small></span>
+      </div>
+      {!visibleTubes.length && <p className="small mb-0" role="status">Tidak ada core dengan status ini.</p>}
+      {visibleTubes.map(([tube, group]) => {
+        const counts = { Available: 0, Booked: 0, Used: 0 };
+        for (const core of group) counts[core.status]++;
+        const visibleCores = statusFilter === "all" ? group : group.filter((core) => core.status === statusFilter);
+        return (
+          <details className="tube-monitor-card" key={tube} name="map-tube-monitor">
+            <summary>
+              <div className="tube-monitor-title">
+                <span className="tube-monitor-icon"><i className="bi bi-diagram-3" aria-hidden="true" /></span>
+                <div><strong>Tube {tube}</strong><small>{group.length} core</small></div>
+                <i className="bi bi-chevron-down tube-monitor-chevron" aria-hidden="true" />
+              </div>
+              <div className="tube-monitor-bar" aria-hidden="true">
+                {(["Used", "Booked", "Available"] as const).map((status) => (
+                  <span key={status} className={`bg-${statusStyles[status]}`} style={{ flexGrow: counts[status] }} />
+                ))}
+              </div>
+              <div className="tube-monitor-legend">
+                {(["Used", "Booked", "Available"] as const).map((status) => (
+                  <span key={status}><i className={`bg-${statusStyles[status]}`} aria-hidden="true" />{counts[status]} {statusLabels[status].toLowerCase()}</span>
+                ))}
+              </div>
+            </summary>
+            <div className="table-responsive tube-monitor-table">
+              <table aria-label={`Rincian core Tube ${tube}`} className="table table-hover table-sm small align-middle mb-0">
+                <thead>
+                  <tr><th scope="col">Core di tube</th><th scope="col">Pemakaian</th><th scope="col">Sambungan</th><th scope="col">Monitoring</th></tr>
+                </thead>
+                <tbody>
+                  {visibleCores.map((core) => {
+                    const connections = [
+                      { key: "A", label: "Ujung A", node: core.endA },
+                      { key: "B", label: "Ujung B", node: core.endB },
+                      ...(core.midspanConnections ?? []).map((node) => ({
+                        key: node.id,
+                        label: "Tengah jalur",
+                        node,
+                      })),
+                    ].filter(({ node }) => node && (node.nodeAssetId || node.nodeAssetName || node.portReference || node.peerSegmentId));
+                    return (
+                      <tr key={core.coreNumber}>
+                        <th scope="row">
+                          Core {(core.coreNumber - 1) % coresPerTube + 1}
+                        </th>
+                        <td><span className={`badge text-bg-${statusStyles[core.status]}`}>{statusLabels[core.status]}</span></td>
+                        <td>
+                          {connections.map(({ key, label, node }) => (
+                            <div key={key}>
+                              {label} · {node?.nodeAssetName || node?.nodeAssetId || "Aset belum dicatat"}
+                              {node?.portReference ? ` · Port ${node.portReference}` : node?.connectionType === "device_port" ? " · Port belum dicatat" : !node?.connectionType ? " · Sambungan core belum dicatat" : ""}
+                              {node?.peerSegmentName && ` → ${node.peerSegmentName}${node.peerCoreNumber ? ` · Core ${node.peerCoreNumber}` : ""}`}
+                              {node && ("connectionVerificationStatus" in node
+                                ? node.connectionVerificationStatus
+                                : node.verificationStatus) === "needs_review" && (
+                                <small className="d-block text-body-secondary">Sambungan perlu verifikasi</small>
+                              )}
+                            </div>
+                          ))}
+                          {!connections.length && (core.legacyConnectedAssetName
+                            ? `${core.legacyConnectedAssetName} · Sambungan lama belum diverifikasi`
+                            : "Belum dicatat")}
+                        </td>
+                        <td><span className="badge text-bg-secondary">Belum terpantau</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        );
+      })}
+    </section>
+  );
+}
+
 type PendingCoreChange = {
   status: "Available" | "Used";
   endConnections?: Partial<Record<CoreSide, CoreEndDraft>>;
@@ -1320,6 +1441,7 @@ export function MapPage() {
   provincesRef.current = provinces;
   const [linkedCableId] = useState(() => new URLSearchParams(window.location.search).get("kabel"));
   const [selectedId, setSelectedId] = useState(linkedCableId ?? "");
+  const [cableTab, setCableTab] = useState<{ id: string; tab: "tube" | "details" }>();
   const coreDetailsRef = useRef<HTMLDetailsElement>(null);
   const openedLinkedCable = useRef(false);
   const [confirmedRoutes, setConfirmedRoutes] = useState<RouteLine[]>([]);
@@ -1633,13 +1755,16 @@ export function MapPage() {
   ]);
   const selectedSegment =
     cableDetail && selectedAsset?.assetType === "segment" ? selectedAsset : undefined;
+  const activeCableTab = cableTab && cableTab.id === selectedSegment?.id
+    ? cableTab.tab
+    : linkedCableId && linkedCableId === selectedSegment?.id ? "details" : "tube";
   useEffect(() => {
-    if (!linkedCableId || selectedSegment?.id !== linkedCableId || openedLinkedCable.current) return;
+    if (!linkedCableId || selectedSegment?.id !== linkedCableId || openedLinkedCable.current || activeCableTab !== "details") return;
     const details = coreDetailsRef.current;
     if (!details) return;
     openedLinkedCable.current = true;
     details.scrollIntoView({ block: "start" });
-  }, [linkedCableId, selectedSegment?.id]);
+  }, [linkedCableId, selectedSegment?.id, activeCableTab]);
   const selectedLegend = selectedAsset ? legendStyle(selectedAsset) : undefined;
   const selectedSegmentGeometry = useQuery({
     queryKey: ["asset-geometry", selectedSegment?.id],
@@ -5191,32 +5316,6 @@ export function MapPage() {
                   {selectedSegment.cableType || "Jenis kabel belum dicantumkan"}
                 </p>
                 <section
-                  aria-label="Titik ujung kabel"
-                  className="segment-endpoints-summary"
-                >
-                  {(["A", "B"] as const).map((side) => {
-                    const geometry = selectedCableGeometry;
-                    const point = geometry?.type === "LineString"
-                      ? geometry.coordinates.at(side === "A" ? 0 : -1)
-                      : undefined;
-                    const endpointState = coreEndpointsQuery.data?.find((item) => item.side === side);
-                    const linked = endpointState?.endpoint;
-                    const nearby = endpointState?.candidates[0];
-
-                    return (
-                      <div className="segment-endpoint-field" key={side}>
-                        <strong>Ujung {side}</strong>
-                        <div>{point ? `${point[1]}, ${point[0]}` : "Koordinat belum tersedia"}</div>
-                        {linked?.verificationStatus === "confirmed" ? (
-                          <small className="segment-endpoint-meta">Aset tercatat: {linked.nodeAssetName}</small>
-                        ) : nearby && (
-                          <small className="segment-endpoint-meta">Aset terdekat: {nearby.name}</small>
-                        )}
-                      </div>
-                    );
-                  })}
-                </section>
-                <section
                   aria-label="Ringkasan kapasitas kabel"
                   className="segment-capacity-summary"
                 >
@@ -5254,6 +5353,70 @@ export function MapPage() {
                       <b className="capacity-unverified">Belum diverifikasi</b>
                     )}
                   </div>
+                </section>
+                <div className="nav nav-tabs mb-2" role="tablist" aria-label="Detail kabel">
+                  {(["tube", "details"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      id={`map-cable-tab-${tab}`}
+                      aria-controls={`map-cable-panel-${tab}`}
+                      aria-selected={activeCableTab === tab}
+                      className={`nav-link${activeCableTab === tab ? " active" : ""}`}
+                      onClick={() => setCableTab({ id: selectedSegment.id, tab })}
+                      onKeyDown={(event) => {
+                        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                        event.preventDefault();
+                        const next = event.key === "Home" ? "tube" : event.key === "End" ? "details" : tab === "tube" ? "details" : "tube";
+                        setCableTab({ id: selectedSegment.id, tab: next });
+                        document.getElementById(`map-cable-tab-${next}`)?.focus();
+                      }}
+                      role="tab"
+                      tabIndex={activeCableTab === tab ? 0 : -1}
+                      type="button"
+                    >
+                      {tab === "tube" ? "Tube & Core" : "Detail & verifikasi"}
+                    </button>
+                  ))}
+                </div>
+                <div id="map-cable-panel-tube" role="tabpanel" aria-labelledby="map-cable-tab-tube" hidden={activeCableTab !== "tube"} tabIndex={0}>
+                  {!isCoreUsageVerified(selectedSegment) ? (
+                    <p className="small text-body-secondary">Verifikasi core di tab Detail &amp; verifikasi untuk melihat rincian tiap tube.</p>
+                  ) : coresQuery.isPending ? (
+                    <p className="small" role="status">Memuat data core…</p>
+                  ) : coresQuery.isError ? (
+                    <p className="small text-danger" role="status">Data core gagal dimuat.</p>
+                  ) : coresQuery.data?.length ? (
+                    <CableTubePanel key={selectedSegment.id} cores={coresQuery.data} />
+                  ) : (
+                    <p className="small text-body-secondary">Belum ada core yang tercatat untuk kabel ini.</p>
+                  )}
+                </div>
+                <div id="map-cable-panel-details" role="tabpanel" aria-labelledby="map-cable-tab-details" hidden={activeCableTab !== "details"} tabIndex={0}>
+                <section
+                  aria-label="Titik ujung kabel"
+                  className="segment-endpoints-summary"
+                >
+                  {(["A", "B"] as const).map((side) => {
+                    const geometry = selectedCableGeometry;
+                    const point = geometry?.type === "LineString"
+                      ? geometry.coordinates.at(side === "A" ? 0 : -1)
+                      : undefined;
+                    const endpointState = coreEndpointsQuery.data?.find((item) => item.side === side);
+                    const linked = endpointState?.endpoint;
+                    const nearby = endpointState?.candidates[0];
+
+                    return (
+                      <div className="segment-endpoint-field" key={side}>
+                        <strong>Ujung {side}</strong>
+                        <div>{point ? `${point[1]}, ${point[0]}` : "Koordinat belum tersedia"}</div>
+                        {linked?.verificationStatus === "confirmed" ? (
+                          <small className="segment-endpoint-meta">Aset tercatat: {linked.nodeAssetName}</small>
+                        ) : nearby && (
+                          <small className="segment-endpoint-meta">Aset terdekat: {nearby.name}</small>
+                        )}
+                      </div>
+                    );
+                  })}
                 </section>
                 <div className="detail-section-heading">
                   Kapasitas dan penggunaan
@@ -6409,6 +6572,7 @@ export function MapPage() {
                   <i aria-hidden="true" className="bi bi-diagram-3 atlas-secondary-action-icon" />
                   Kelola booking core
                 </Link>
+                </div>
               </>
             ) : selectedImported ? (
               <>
