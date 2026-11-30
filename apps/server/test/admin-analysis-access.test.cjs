@@ -9,7 +9,10 @@ test("analysis read endpoints grant cross-user access only to admins", async () 
   const record = (name) => async (...args) => { calls.push([name, ...args]); };
   const atlas = { listAnalysisHistory: record("list"), getAnalysisHistory: record("detail") };
   const bulk = { progress: record("progress"), page: record("page"), mapPoints: record("map") };
-  const auth = { requireUser: async (req) => req.user };
+  const auth = {
+    requireUser: async (req) => req.user,
+    requireAnalysisUser: async (req) => req.user,
+  };
   const controller = new AtlasController(atlas, auth, {}, {}, {}, bulk);
   for (const role of ["ADMIN", "PRESALES"]) {
     const req = { user: { id: "viewer", role } };

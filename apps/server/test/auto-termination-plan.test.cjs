@@ -220,7 +220,7 @@ test("service count does not imply a cable capacity without topology", () => {
 
 test("analysis rejects malformed demand before processing", async () => {
   const instance = controller(10);
-  instance.auth = { requireUser: async () => ({ id: "presales" }) };
+  instance.auth = { requireAnalysisUser: async () => ({ id: "presales" }) };
   for (const coreRequirement of [
     { reserve: 0, services: 0 },
     { reserve: -1, services: 1 },
@@ -235,7 +235,7 @@ test("analysis rejects malformed demand before processing", async () => {
 
 test("service demand is retained without inferring distribution cores", async () => {
   const instance = controller(1000);
-  instance.auth = { requireUser: async () => ({ id: "presales" }) };
+  instance.auth = { requireAnalysisUser: async () => ({ id: "presales" }) };
   instance.atlas.saveAnalysisHistory = async () => "history-id";
   const body = {
     address: "Test",
@@ -261,7 +261,7 @@ test("service demand is retained without inferring distribution cores", async ()
 
 test("automatic capacity follows recorded sources with explicit verification state", async () => {
   const instance = controller(1000);
-  instance.auth = { requireUser: async () => ({ id: "presales" }) };
+  instance.auth = { requireAnalysisUser: async () => ({ id: "presales" }) };
   instance.atlas.saveAnalysisHistory = async () => "history-id";
   const body = {
     address: "Test",

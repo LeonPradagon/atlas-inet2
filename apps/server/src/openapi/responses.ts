@@ -259,6 +259,38 @@ const schemas: Record<string, SchemaObject> = {
       nearbyEndpointNames: nullableObject,
     })
   ),
+  BookingController_bookableDevices: list(
+    object({
+      id: string,
+      name: string,
+      type: nullableString,
+      area: nullableString,
+      latitude: number,
+      longitude: number,
+      cables: list(
+        object({
+          id: string,
+          name: string,
+          startId: nullableString,
+          endId: nullableString,
+        })
+      ),
+      hasCandidateRoute: boolean,
+    })
+  ),
+  BookingController_confirmedCorePaths: object({
+    truncated: boolean,
+    options: list(dynamic),
+  }),
+  BookingController_listCablePlans: list(
+    object({ id: string, customer: string, estimate: dynamic })
+  ),
+  BookingController_createCablePlan: object({ id: string, price: dynamic }),
+  BookingController_createPathBooking: object({
+    id: string,
+    status: string,
+    allocatedSections: integer,
+  }),
   BookingController_bookings: list(booking),
   BookingController_createBooking: object({
     id: string,
@@ -284,6 +316,8 @@ const schemas: Record<string, SchemaObject> = {
   BookingController_purchaseOrderIssued: status,
   BookingController_duration: duration,
   BookingController_setDuration: duration,
+  BookingController_prices: object({ items: list(dynamic) }),
+  BookingController_setPrices: object({ items: list(dynamic) }),
   AtlasController_dashboard: object({
     segments: integer,
     totalCores: integer,
@@ -431,6 +465,31 @@ const schemas: Record<string, SchemaObject> = {
   }),
   AtlasController_updateAsset: asset,
   AtlasController_cores: list(core),
+  AtlasController_coreInventory: dynamic,
+  AtlasController_coreTrace: dynamic,
+  AtlasController_tubeTemplate: object({
+    coresPerTube: integer,
+    colors: list(string),
+    confirmed: boolean,
+  }),
+  AtlasController_setTubeTemplate: object({
+    coresPerTube: integer,
+    colors: list(string),
+    confirmed: boolean,
+  }),
+  AtlasController_configureCoreTubes: object({ saved: boolean }),
+  AtlasController_inspectCores: object({ checked: integer }),
+  AtlasController_searchEndpointAssets: list(
+    object({
+      id: string,
+      name: string,
+      longitude: number,
+      latitude: number,
+      distance: number,
+    })
+  ),
+  AtlasController_saveCoreConnections: dynamic,
+  AtlasController_nearbyAnalysisTerminations: dynamic,
   AtlasController_coreDestinations: list(destination),
   AtlasController_coreEndpoints: list(
     object({
