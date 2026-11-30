@@ -544,6 +544,61 @@ export class AtlasController {
     return this.atlas.listCoreDestinations(id);
   }
 
+  @Get("assets/:id/cores/inventory")
+  async coreInventory(@Req() req: IncomingMessage, @Param("id") id: string) {
+    await this.auth.requireUser(req);
+    return this.atlas.coreInventory(id);
+  }
+
+  @Get("assets/:id/cores/:coreNumber/trace")
+  async coreTrace(@Req() req: IncomingMessage, @Param("id") id: string, @Param("coreNumber") coreNumber: string) {
+    await this.auth.requireUser(req);
+    return this.atlas.traceCore(id, Number(coreNumber));
+  }
+
+  @Get("settings/tube-template")
+  async tubeTemplate(@Req() req: IncomingMessage) {
+    await this.auth.requireUser(req);
+    return this.atlas.getTubeTemplate();
+  }
+
+  @Patch("settings/tube-template")
+  async setTubeTemplate(@Req() req: IncomingMessage, @Body() body: Record<string, unknown>) {
+    const user = await this.auth.requireAdmin(req);
+    return this.atlas.configureGlobalTubeTemplate(body, user.id);
+  }
+
+  @Patch("assets/:id/cores/tubes")
+  async configureCoreTubes(@Req() req: IncomingMessage, @Param("id") id: string, @Body() body: Record<string, unknown>) {
+    const user = await this.auth.requireAdmin(req);
+    return this.atlas.configureCoreTubes(id, body, user.id);
+  }
+
+  @Post("assets/:id/cores/inspections")
+  async inspectCores(@Req() req: IncomingMessage, @Param("id") id: string, @Body() body: { coreNumbers?: number[]; expectedRevision?: number }) {
+    const user = await this.auth.requireUser(req);
+    return this.atlas.inspectCores(id, body, user.id);
+  }
+
+  @Get("assets/:id/cores/endpoint-assets")
+  async searchEndpointAssets(@Req() req: IncomingMessage, @Param("id") id: string, @Query("side") side: string, @Query("search") search?: string) {
+    await this.auth.requireUser(req);
+    return this.atlas.searchEndpointAssets(id, side, search);
+  }
+
+  @Post("assets/:id/cores/connections")
+  async saveCoreConnections(@Req() req: IncomingMessage, @Param("id") id: string,
+    @Body() body: Parameters<AtlasService["verifyCoreUsage"]>[6] & {
+      source?: string; note?: string;
+      coreStatuses?: Parameters<AtlasService["verifyCoreUsage"]>[4];
+      segmentEndpoints?: Parameters<AtlasService["verifyCoreUsage"]>[5];
+    }) {
+    const user = await this.auth.requireUser(req);
+    if (!Number.isInteger(body.expectedRevision)) throw new BadRequestException("Muat ulang data kabel sebelum menyimpan.");
+    return this.atlas.verifyCoreUsage(id, body.source, body.note, user.id, body.coreStatuses, body.segmentEndpoints,
+      { ...body, finalize: false, admin: user.role === "ADMIN" });
+  }
+
   @Get("assets/:id/cores/endpoints")
   @ApiUnauthorizedResponse({ description: "Sesi login diperlukan." })
   @ApiForbiddenResponse({ description: "Peran akun tidak diizinkan." })
@@ -631,6 +686,7 @@ export class AtlasController {
     @Req() req: IncomingMessage,
     @Param("id") id: string,
     @Body() body: {
+      expectedRevision?: number;
       source?: string;
       note?: string;
       segmentEndpoints?: Partial<Record<"A" | "B", string | null>>;
@@ -673,13 +729,17 @@ export class AtlasController {
     }
   ) {
     const user = await this.auth.requireUser(req);
+    if (!Number.isInteger(body?.expectedRevision)) {
+      throw new BadRequestException("Muat ulang data core sebelum verifikasi.");
+    }
     return this.atlas.verifyCoreUsage(
       id,
       body?.source,
       body?.note,
       user.id,
       body?.coreStatuses,
-      body?.segmentEndpoints
+      body?.segmentEndpoints,
+      { expectedRevision: body?.expectedRevision, finalize: true, admin: user.role === "ADMIN" }
     );
   }
 

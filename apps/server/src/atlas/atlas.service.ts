@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { type CoreEditOptions, configureGlobalTubes, configureTubes, inventory, markInspected, readTubeConfig, tubeColors, tubeReference } from "./tube-inventory";
+import { buildCoreTrace, type TraceCoreNode } from "./core-trace";
 import {
   BadRequestException,
   ConflictException,
@@ -1996,6 +1998,99 @@ export class AtlasService {
     return rows;
   }
 
+  async coreInventory(assetId: string) {
+    return this.db.transaction(async client => {
+      const { rows } = await client.query(
+        `SELECT total_cores AS "totalCores" FROM network_assets WHERE id=$1 AND asset_type='segment' FOR UPDATE`, [assetId]);
+      if (!rows[0]) throw new NotFoundException("Kabel tidak ditemukan.");
+      await client.query(`INSERT INTO network_cores(asset_id,core_number)
+        SELECT $1,n FROM generate_series(1,$2::integer) n ON CONFLICT(asset_id,core_number) DO NOTHING`,
+        [assetId, rows[0].totalCores]);
+      return inventory(client, assetId);
+    });
+  }
+
+  async traceCore(assetId: string, coreNumber: number) {
+    if (!Number.isInteger(coreNumber) || coreNumber < 1) throw new BadRequestException("Nomor core tidak valid.");
+    return this.db.transaction(async client => {
+      const { rows: globalRows } = await client.query("SELECT value FROM app_settings WHERE key='tube_config'");
+      const globalConfig = globalRows[0]?.value;
+      const loadCore = async (segmentId: string, number: number): Promise<TraceCoreNode | null> => {
+        const { rows } = await client.query(`SELECT a.id AS "assetId",a.name AS "assetName",a.total_cores AS "totalCores",
+          a.core_revision AS revision,a.attributes,ST_Length(a.geometry::geography) AS "lengthMeters",
+          ST_AsGeoJSON(a.geometry)::json AS geometry,c.id AS "coreId",c.core_number AS "coreNumber",
+          COALESCE(s.status,c.status,'Available') AS status,
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('side',endpoint.side,'assetId',endpoint.node_asset_id,
+            'name',endpoint_node.name,'longitude',ST_X(endpoint_node.geometry),'latitude',ST_Y(endpoint_node.geometry)) ORDER BY endpoint.side)
+            FROM network_segment_endpoints endpoint JOIN network_assets endpoint_node ON endpoint_node.id=endpoint.node_asset_id
+            WHERE endpoint.segment_id=a.id),'[]'::jsonb) AS endpoints,
+          COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'id',e.id,'connectionGroupId',e.connection_group_id,'side',e.side,
+            'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,
+            'connectionType',e.connection_type,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
+            'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),'portReference',e.port_reference,
+            'verificationStatus',e.verification_status,'peerAssetId',p.asset_id,'peerAssetName',pa.name,
+            'peerCoreId',p.id,'peerCoreNumber',p.core_number,'peerSide',e.peer_side,
+            'peerRouteMeasureM',e.peer_route_measure_m,'peerRoutePhysicalSide',e.peer_route_physical_side,
+            'reciprocalRecorded',EXISTS(SELECT 1 FROM network_core_end_connections reciprocal
+              WHERE reciprocal.connection_group_id=e.connection_group_id
+                AND reciprocal.core_id=e.peer_core_id AND reciprocal.peer_core_id=e.core_id
+                AND reciprocal.node_asset_id=e.node_asset_id AND reciprocal.side=e.peer_side
+                AND reciprocal.peer_side=e.side
+                AND reciprocal.route_measure_m IS NOT DISTINCT FROM e.peer_route_measure_m
+                AND reciprocal.peer_route_measure_m IS NOT DISTINCT FROM e.route_measure_m
+                AND reciprocal.route_physical_side IS NOT DISTINCT FROM e.peer_route_physical_side
+                AND reciprocal.peer_route_physical_side IS NOT DISTINCT FROM e.route_physical_side)
+          ) ORDER BY e.side,e.route_measure_m,e.id)
+            FROM network_core_end_connections e JOIN network_assets n ON n.id=e.node_asset_id
+            LEFT JOIN network_cores p ON p.id=e.peer_core_id LEFT JOIN network_assets pa ON pa.id=p.asset_id
+            WHERE e.core_id=c.id),'[]'::jsonb) AS connections
+          FROM network_assets a JOIN network_cores c ON c.asset_id=a.id
+          LEFT JOIN network_core_booking_status s ON s.id=c.id
+          WHERE a.id=$1 AND a.asset_type='segment' AND c.core_number=$2`, [segmentId, number]);
+        const asset = rows[0];
+        if (!asset) return null;
+        const config = asset.attributes?.__tubeConfig ?? globalConfig ?? readTubeConfig({});
+        return { ...asset, config, ...tubeReference(number, config),
+          connections: asset.connections } as TraceCoreNode;
+      };
+      const root = await loadCore(assetId, coreNumber);
+      if (!root) throw new NotFoundException("Core pada kabel tidak ditemukan.");
+      return buildCoreTrace(root, loadCore, { states: 100, hops: 20 });
+    });
+  }
+
+  async getTubeTemplate() {
+    const { rows } = await this.db.query("SELECT value FROM app_settings WHERE key='tube_config'");
+    return rows[0]?.value ?? { coresPerTube: 12, colors: tubeColors, confirmed: false };
+  }
+
+  async configureGlobalTubeTemplate(input: Record<string, unknown>, userId: string) {
+    return configureGlobalTubes(this.db, input, userId);
+  }
+
+  async configureCoreTubes(assetId: string, input: Record<string, unknown>, userId: string) {
+    return configureTubes(this.db, assetId, input, userId);
+  }
+
+  async inspectCores(assetId: string, input: { coreNumbers?: number[]; expectedRevision?: number }, userId: string) {
+    return markInspected(this.db, assetId, input, userId);
+  }
+
+  async searchEndpointAssets(assetId: string, side: string, search = "") {
+    if (!["A", "B"].includes(side)) throw new BadRequestException("Pilih Ujung A atau B.");
+    const { rows } = await this.db.query(
+      `SELECT point.id,point.name,ST_X(point.geometry) AS longitude,ST_Y(point.geometry) AS latitude,
+        round(ST_DistanceSphere(point.geometry,CASE $2 WHEN 'A' THEN ST_StartPoint(c.geometry) ELSE ST_EndPoint(c.geometry) END)::numeric,1) AS distance
+       FROM network_assets c JOIN network_assets point ON point.asset_type='asset' AND GeometryType(point.geometry)='POINT'
+       WHERE c.id=$1 AND GeometryType(c.geometry)='LINESTRING'
+        AND upper(COALESCE(point.attributes->>'Tipe Perangkat',point.attributes->>'Perangkat',point.attributes->>'Tipe_Perangkat'))=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
+        AND ST_DistanceSphere(point.geometry,CASE $2 WHEN 'A' THEN ST_StartPoint(c.geometry) ELSE ST_EndPoint(c.geometry) END)<=25
+        AND (point.name ILIKE '%' || $3 || '%' OR point.id=$3) ORDER BY distance,point.name LIMIT 100`,
+      [assetId, side, search.slice(0, 120)]);
+    return rows;
+  }
+
   async listCoreEndpoints(assetId: string) {
     const { rows: segment } = await this.db.query(
       "SELECT id FROM network_assets WHERE id=$1 AND asset_type='segment' AND GeometryType(geometry)='LINESTRING'",
@@ -2049,7 +2144,7 @@ export class AtlasService {
             lower(btrim(point.attributes->>'Company'))=lower(btrim(segment.company))) AS "matchesCompany"
         FROM segment JOIN network_assets point ON point.asset_type='asset'
           AND GeometryType(point.geometry)='POINT' AND point.geometry && ST_Expand(segment.geometry,0.001)
-        WHERE upper(point.attributes->>'Tipe Perangkat')=ANY(ARRAY[
+        WHERE upper(COALESCE(NULLIF(point.attributes->>'Tipe Perangkat',''),NULLIF(point.attributes->>'Perangkat',''),point.attributes->>'Tipe_Perangkat'))=ANY(ARRAY[
             'OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'
           ])
           AND ST_DistanceSphere(point.geometry,segment.geometry)<=25
@@ -2124,7 +2219,7 @@ export class AtlasService {
           segment.attributes->>'Company' AS company,segment.attributes->>'Distribution ID' AS distribution_id
         FROM network_assets segment
         JOIN network_assets node ON node.id=$3 AND node.asset_type='asset' AND GeometryType(node.geometry)='POINT'
-          AND upper(node.attributes->>'Tipe Perangkat')=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
+          AND upper(COALESCE(NULLIF(node.attributes->>'Tipe Perangkat',''),NULLIF(node.attributes->>'Perangkat',''),node.attributes->>'Tipe_Perangkat'))=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
         WHERE segment.id=$1 AND segment.asset_type='segment' AND GeometryType(segment.geometry)='LINESTRING'
           AND CASE $2 WHEN 'A' THEN ST_DistanceSphere(node.geometry,ST_StartPoint(segment.geometry))<=25
             WHEN 'B' THEN ST_DistanceSphere(node.geometry,ST_EndPoint(segment.geometry))<=25
@@ -2165,11 +2260,21 @@ export class AtlasService {
       )
       SELECT peerPosition.segment_id AS "peerSegmentId",peerPosition.name AS "peerSegmentName",
         peerPosition.side AS "peerSide",peerPosition.route_measure_m AS "peerRouteMeasureM",
-        peerCore.core_number AS "peerCoreNumber",peerCore.status AS "peerStatus",
+        peerCore.core_number AS "peerCoreNumber",
+        (SELECT status FROM network_core_booking_status WHERE id=peerCore.id) AS "peerStatus",
         existing.connection_type AS "existingConnectionType",existing.peer_core_id AS "existingPeerCoreId",
         existing.peer_side AS "existingPeerSide",existing.connection_group_id AS "connectionGroupId",
         connectedCore.asset_id AS "connectedSegmentId",connectedCore.core_number AS "connectedCoreNumber",
         existing.peer_side AS "connectedSide",existing.peer_route_measure_m AS "connectedRouteMeasureM",
+        (SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=peerPosition.segment_id) AS "peerConfig",
+        (SELECT core_revision FROM network_assets WHERE id=peerPosition.segment_id) AS "peerRevision",
+        (SELECT name FROM network_assets WHERE id=connectedCore.asset_id) AS "connectedSegmentName",
+        (SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=connectedCore.asset_id) AS "connectedConfig",
+        COALESCE((SELECT jsonb_agg(booking) FROM (
+          SELECT b.id AS "bookingId",b.customer,bs.status FROM booking_core_sections bs JOIN bookings b ON b.id=bs.booking_id
+            WHERE bs.core_id IN (peerCore.id,connectedCore.id) AND bs.status IN ('Booked','Used')
+          UNION SELECT b.id,b.customer,b.status FROM booking_cores bc JOIN bookings b ON b.id=bc.booking_id
+            WHERE bc.core_id IN (peerCore.id,connectedCore.id) AND b.status IN ('Booked','Used')) booking),'[]'::jsonb) AS "affectedBookings",
         (existing.id IS NOT NULL) AS "isOccupied",
         peerPosition.recorded_node_asset_id AS "recordedNodeAssetId",
         (NULLIF(btrim(peerPosition.distribution_id),'') IS NOT NULL AND
@@ -2314,7 +2419,8 @@ export class AtlasService {
     note: string | undefined,
     userId: string,
     coreStatuses: CoreStatusUpdate[] = [],
-    segmentEndpoints: SegmentEndpointUpdate = {}
+    segmentEndpoints: SegmentEndpointUpdate = {},
+    options: CoreEditOptions = {}
   ) {
     const allowedSources = [
       "Survei lapangan",
@@ -2326,6 +2432,11 @@ export class AtlasService {
       .slice(0, 500);
     if (!allowedSources.includes(String(source))) {
       throw new BadRequestException({ message: "Pilih sumber verifikasi." });
+    }
+    if (options.replaceGroupIds !== undefined &&
+        (!Array.isArray(options.replaceGroupIds) || options.replaceGroupIds.length > 128 ||
+          options.replaceGroupIds.some(id => typeof id !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)))) {
+      throw new BadRequestException("Referensi sambungan pengganti tidak valid.");
     }
     const connectionFieldsValid = (connection: CoreEndConnectionInput) => {
       if (connection === null) return true;
@@ -2392,7 +2503,7 @@ export class AtlasService {
           typeof entry !== "object" ||
           !Number.isInteger(entry.coreNumber) ||
           entry.coreNumber < 1 ||
-          !["Available", "Used"].includes(entry.status) ||
+          !["Available", "Used", "Booked"].includes(entry.status) ||
           !endConnectionFieldsValid(entry) ||
           !midspanConnectionsValid(entry)
       ) ||
@@ -2416,9 +2527,14 @@ export class AtlasService {
               : []
           );
         });
-        const segmentIdsToLock = [...new Set([assetId, ...referencedSegmentIds])];
+        const { rows: oldPeers } = await client.query(
+          `SELECT DISTINCT p.asset_id AS id FROM network_core_end_connections e
+           JOIN network_cores c ON c.id=e.core_id JOIN network_cores p ON p.id=e.peer_core_id
+           WHERE c.asset_id=$1 OR e.connection_group_id=ANY($2::uuid[])`,
+          [assetId, options.replaceGroupIds ?? []]);
+        const segmentIdsToLock = [...new Set([assetId, ...referencedSegmentIds, ...oldPeers.map(peer => peer.id)])];
         const { rows: assets } = await client.query(
-          `SELECT id,total_cores FROM network_assets
+          `SELECT id,total_cores,core_revision,attributes FROM network_assets
            WHERE id=ANY($1::text[]) AND asset_type='segment' AND GeometryType(geometry)='LINESTRING'
            ORDER BY id FOR UPDATE`,
           [segmentIdsToLock]
@@ -2429,6 +2545,18 @@ export class AtlasService {
         const sourceSegment = assets.find((asset) => asset.id === assetId);
         if (!sourceSegment) {
           throw new NotFoundException({ message: "Segmen tidak ditemukan." });
+        }
+        if (options.expectedRevision !== undefined && sourceSegment.core_revision !== options.expectedRevision) {
+          throw new ConflictException("Data kabel berubah. Muat ulang sebelum menyimpan.");
+        }
+        for (const peerId of referencedSegmentIds) {
+          const peer = assets.find(asset => asset.id === peerId);
+          if (options.expectedRevision !== undefined && options.peerRevisions?.[peerId] !== peer?.core_revision) {
+            throw new ConflictException("Data kabel tujuan berubah. Muat ulang pilihan tujuan sebelum menyimpan.");
+          }
+        }
+        if (Object.keys(segmentEndpoints).length && !options.admin) {
+          throw new ForbiddenException("Hanya admin yang dapat mengubah aset ujung kabel.");
         }
         const total = Number(sourceSegment.total_cores);
         const requestedNumbers = coreStatuses.map(({ coreNumber }) => coreNumber);
@@ -2454,8 +2582,12 @@ export class AtlasService {
         }[] = [];
         for (const entry of coreStatuses) {
           const current = currentByNumber.get(entry.coreNumber)!;
-          if (current.status === "Booked") {
-            throw new ConflictException({ message: `Core ${entry.coreNumber} sedang dibooking dan tidak dapat diubah.` });
+          if (entry.status === "Booked" && current.status !== "Booked") throw new BadRequestException("Status dibooking ditetapkan melalui booking.");
+          const editsConnection = entry.endConnections !== undefined || entry.midspanConnections !== undefined;
+          const { rows: activeSource } = await client.query(
+            "SELECT 1 FROM network_core_booking_status WHERE id=$1 AND status IN ('Booked','Used')", [current.id]);
+          if ((editsConnection || current.status !== entry.status) && activeSource.length && (!options.admin || !cleanNote)) {
+            throw new ForbiddenException("Perubahan sambungan core aktif memerlukan admin dan alasan perubahan.");
           }
           if (entry.endConnections) {
             for (const side of ["A", "B"] as const) {
@@ -2490,7 +2622,9 @@ export class AtlasService {
           }
           if (current.status !== entry.status) {
             const { rows: allocated } = await client.query(
-              "SELECT 1 FROM booking_core_sections WHERE core_id=$1 AND status IN ('Booked','Used') LIMIT 1",
+              `SELECT 1 FROM booking_core_sections WHERE core_id=$1 AND status IN ('Booked','Used')
+               UNION ALL SELECT 1 FROM booking_cores bc JOIN bookings b ON b.id=bc.booking_id
+                 WHERE bc.core_id=$1 AND b.status IN ('Booked','Used') LIMIT 1`,
               [current.id]
             );
             if (allocated.length) {
@@ -2510,19 +2644,45 @@ export class AtlasService {
         }
 
         const oldGroupIds = new Set<string>();
+        const affectedCoreIds = new Set<number>(currentCores.map(core => Number(core.id)));
+        for (const groupId of options.replaceGroupIds ?? []) {
+          const { rows: occupied } = await client.query(
+            `SELECT e.core_id,e.peer_core_id,c.asset_id,c.core_number,e.side,e.route_measure_m
+             FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+             WHERE e.connection_group_id=$1 FOR UPDATE OF e`, [groupId]);
+          if (!occupied.length) throw new ConflictException("Sambungan tujuan berubah. Muat ulang sebelum mengganti.");
+          const targets = coreStatuses.flatMap(entry => [
+            ...Object.values(entry.endConnections ?? {}),
+            ...(entry.midspanConnections ?? []).map(connection => connection.connection),
+          ]).filter(connection => connection?.connectionType === "splice");
+          const matchesTarget = occupied.some(row => targets.some(target =>
+            target?.connectionType === "splice" && target.peerSegmentId === row.asset_id &&
+            target.peerCoreNumber === row.core_number && target.peerSide === row.side &&
+            (row.side !== "R" || Number(target.peerRouteMeasureM) === Number(row.route_measure_m))));
+          if (!matchesTarget) throw new BadRequestException("Sambungan pengganti harus sesuai core dan posisi tujuan yang dipilih.");
+          const { rows: occupiedStatus } = await client.query(
+            "SELECT 1 FROM network_core_booking_status WHERE id=ANY($1::bigint[]) AND status IN ('Booked','Used')",
+            [occupied.flatMap(row => [row.core_id, row.peer_core_id].filter(Boolean))]);
+          if (occupiedStatus.length && (!options.admin || !cleanNote)) throw new ForbiddenException("Penggantian sambungan aktif memerlukan admin dan alasan.");
+          oldGroupIds.add(groupId);
+          for (const row of occupied) {
+            affectedCoreIds.add(Number(row.core_id));
+            if (row.peer_core_id) affectedCoreIds.add(Number(row.peer_core_id));
+          }
+        }
         for (const { coreId, side } of changedConnections) {
           const { rows: allocated } = await client.query(
-            `SELECT 1 FROM booking_core_sections section
-             WHERE section.status IN ('Booked','Used') AND (
-               section.core_id=$1 OR section.core_id IN (
+            `SELECT 1 FROM network_core_booking_status core
+             WHERE core.status IN ('Booked','Used') AND (
+               core.id=$1 OR core.id IN (
                  SELECT peer_core_id FROM network_core_end_connections
                  WHERE core_id=$1 AND side=$2 AND peer_core_id IS NOT NULL
                )
              ) LIMIT 1`,
             [coreId, side]
           );
-          if (allocated.length) {
-            throw new ConflictException({ message: "Sambungan memiliki alokasi booking aktif dan tidak dapat diubah." });
+          if (allocated.length && (!options.admin || !cleanNote)) {
+            throw new ForbiddenException("Sambungan memiliki booking aktif. Admin wajib mengisi alasan perubahan.");
           }
           const { rows } = await client.query(
             "SELECT connection_group_id AS \"groupId\" FROM network_core_end_connections WHERE core_id=$1 AND side=$2 FOR UPDATE",
@@ -2533,6 +2693,15 @@ export class AtlasService {
           }
         }
         if (oldGroupIds.size) {
+          const { rows: previousConnections } = await client.query(
+            "SELECT * FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [[...oldGroupIds]]);
+          await audit(client, userId, "CORE_CONNECTIONS_PREVIOUS", "ASSET", assetId, { connections: previousConnections });
+          const { rows: affected } = await client.query(
+            "SELECT core_id,peer_core_id FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [[...oldGroupIds]]);
+          for (const row of affected) {
+            affectedCoreIds.add(Number(row.core_id));
+            if (row.peer_core_id) affectedCoreIds.add(Number(row.peer_core_id));
+          }
           await client.query(
             "DELETE FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])",
             [[...oldGroupIds]]
@@ -2548,14 +2717,30 @@ export class AtlasService {
           );
           if ((currentEndpoint[0]?.nodeAssetId ?? null) !== nodeAssetId) {
             const { rows: activeSections } = await client.query(
-              `SELECT 1 FROM booking_core_sections section
-               JOIN network_cores core ON core.id=section.core_id
-               WHERE core.asset_id=$1 AND section.status IN ('Booked','Used') LIMIT 1`,
-              [assetId]
+              `SELECT 1 FROM network_core_booking_status core
+               WHERE core.status IN ('Booked','Used') AND (core.asset_id=$1 OR core.id IN (
+                 SELECT e.peer_core_id FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+                 WHERE c.asset_id=$1 AND e.side=$2 AND e.peer_core_id IS NOT NULL)) LIMIT 1`,
+              [assetId, side]
             );
-            if (activeSections.length) {
+            if (activeSections.length && (!options.admin || !cleanNote)) {
               throw new ConflictException({ message: `Ujung ${side} tidak dapat diubah selama kabel memiliki alokasi booking aktif.` });
             }
+          }
+          if ((currentEndpoint[0]?.nodeAssetId ?? null) !== nodeAssetId && options.reviewedEndpoints) {
+            const { rows: attachedGroups } = await client.query(
+              `SELECT e.connection_group_id AS id FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+               WHERE c.asset_id=$1 AND e.side=$2`, [assetId, side]);
+            const groups = attachedGroups.map(row => row.id);
+            const { rows: previousConnections } = await client.query(
+              "SELECT * FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [groups]);
+            if (previousConnections.length) {
+              await audit(client, userId, "CABLE_ENDPOINT_CONNECTIONS_PREVIOUS", "ASSET", assetId, { side, connections: previousConnections });
+            }
+            const { rows: attachedCores } = await client.query(
+              "SELECT core_id FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [groups]);
+            for (const row of attachedCores) affectedCoreIds.add(Number(row.core_id));
+            await client.query("DELETE FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [groups]);
           }
           if (nodeAssetId === null) {
             const { rows: attached } = await client.query(
@@ -2581,7 +2766,7 @@ export class AtlasService {
             `SELECT point.id FROM network_assets segment JOIN network_assets point
               ON point.id=$3 AND point.asset_type='asset' AND GeometryType(point.geometry)='POINT'
               WHERE segment.id=$1 AND segment.asset_type='segment'
-                AND upper(point.attributes->>'Tipe Perangkat')=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
+                AND upper(COALESCE(NULLIF(point.attributes->>'Tipe Perangkat',''),NULLIF(point.attributes->>'Perangkat',''),point.attributes->>'Tipe_Perangkat'))=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
                 AND CASE $2 WHEN 'A' THEN ST_DistanceSphere(point.geometry,ST_StartPoint(segment.geometry))<=25
                   ELSE ST_DistanceSphere(point.geometry,ST_EndPoint(segment.geometry))<=25 END`,
             [assetId, side, nodeAssetId]
@@ -2633,7 +2818,7 @@ export class AtlasService {
                FROM network_assets segment JOIN network_assets point
                  ON point.id=$3 AND point.asset_type='asset' AND GeometryType(point.geometry)='POINT'
                WHERE segment.id=$1 AND segment.asset_type='segment'
-                 AND upper(point.attributes->>'Tipe Perangkat')=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
+                 AND upper(COALESCE(NULLIF(point.attributes->>'Tipe Perangkat',''),NULLIF(point.attributes->>'Perangkat',''),point.attributes->>'Tipe_Perangkat'))=ANY(ARRAY['OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK / COIL','TIANG','POLE'])
                  AND ST_DistanceSphere(point.geometry,segment.geometry)<=25
                  AND $2::numeric>25
                  AND $2::numeric<ST_Length(segment.geometry::geography)-25
@@ -2705,12 +2890,13 @@ export class AtlasService {
               });
             }
             const peerCoreId = Number(peer[0].coreId);
+            affectedCoreIds.add(peerCoreId);
             const { rows: activePeerSection } = await client.query(
               `SELECT 1 FROM booking_core_sections
                WHERE core_id=$1 AND status IN ('Booked','Used') LIMIT 1`,
               [peerCoreId]
             );
-            if (activePeerSection.length) {
+            if ((activePeerSection.length || peer[0].status !== "Available") && (!options.admin || !cleanNote)) {
               throw new ConflictException({ message: `Core ${connection.peerCoreNumber} pada kabel tujuan memiliki alokasi booking aktif dan tidak dapat disambungkan ulang.` });
             }
             if (connection.peerSide !== "R") {
@@ -2786,6 +2972,37 @@ export class AtlasService {
           }
         }
 
+      if (changedConnections.length || Object.keys(segmentEndpoints).length || coreStatuses.length) {
+        const { rows: ownAffected } = await client.query(
+          `SELECT id FROM network_cores WHERE asset_id=$1 AND
+            ($2::boolean OR core_number=ANY($3::int[]))`,
+          [assetId, Object.keys(segmentEndpoints).length > 0, requestedNumbers]);
+        for (const core of ownAffected) affectedCoreIds.add(Number(core.id));
+        await client.query("DELETE FROM network_core_inspections WHERE core_id=ANY($1::bigint[])", [[...affectedCoreIds]]);
+        const { rows: affectedAssets } = await client.query(
+          "SELECT DISTINCT asset_id AS id FROM network_cores WHERE id=ANY($1::bigint[])", [[...affectedCoreIds]]);
+        for (const affected of affectedAssets) {
+          await client.query(
+            `UPDATE network_assets SET attributes=COALESCE(attributes,'{}') || jsonb_build_object(
+              '__coreUsageVerified',false,
+              '__coreUsageVerification',COALESCE(attributes->'__coreUsageVerification','{}') ||
+                '{"verified":false,"reviewRequired":true}'::jsonb),core_revision=core_revision+1,updated_at=now() WHERE id=$1`, [affected.id]);
+        }
+      }
+      if (options.finalize === false) {
+        await audit(client, userId, "CORE_CONNECTIONS_SAVED", "ASSET", assetId, {
+          source, note: cleanNote, affectedCoreIds: [...affectedCoreIds], replacedGroups: [...oldGroupIds],
+        });
+        return { assetId, saved: true };
+      }
+      const { rows: unchecked } = await client.query(
+        `SELECT count(*)::int AS count FROM network_cores c
+         LEFT JOIN network_core_inspections i ON i.core_id=c.id WHERE c.asset_id=$1 AND i.core_id IS NULL`, [assetId]);
+      if (unchecked[0].count) throw new BadRequestException("Tandai seluruh core yang sudah diperiksa sebelum verifikasi kabel.");
+      const { rows: invalidConnections } = await client.query(
+        `SELECT 1 FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+         WHERE c.asset_id=$1 AND e.verification_status<>'confirmed' LIMIT 1`, [assetId]);
+      if (invalidConnections.length) throw new BadRequestException("Periksa kembali sambungan yang belum dikonfirmasi.");
       const { rows: counts } = await client.query(
         `SELECT count(*)::int AS total,
         count(*) FILTER (WHERE status='Available')::int AS available,
@@ -2801,6 +3018,7 @@ export class AtlasService {
         });
       }
       const verification = {
+        reviewRequired: false,
         availableCores: counts[0].available,
         bookedCores: counts[0].booked,
         note: cleanNote,
@@ -2811,8 +3029,11 @@ export class AtlasService {
         verifiedAt: new Date().toISOString(),
         verifiedBy: userId,
       };
+      await audit(client, userId, "CORE_VERIFICATION_PREVIOUS", "ASSET", assetId, {
+        previous: sourceSegment.attributes?.__coreUsageVerification ?? null,
+      });
       await client.query(
-        `UPDATE network_assets SET attributes=jsonb_set(COALESCE(attributes,'{}'::jsonb),'{__coreUsageVerification}',$2::jsonb,true),updated_at=now() WHERE id=$1`,
+        `UPDATE network_assets SET attributes=jsonb_set(COALESCE(attributes,'{}'::jsonb),'{__coreUsageVerification}',$2::jsonb,true),core_revision=core_revision+1,updated_at=now() WHERE id=$1`,
         [assetId, JSON.stringify(verification)]
       );
       await audit(
@@ -2918,7 +3139,9 @@ export class AtlasService {
         });
       }
       const { rows: allocated } = await client.query(
-        "SELECT 1 FROM booking_core_sections WHERE core_id=$1 AND status IN ('Booked','Used') LIMIT 1",
+        `SELECT 1 FROM booking_core_sections WHERE core_id=$1 AND status IN ('Booked','Used')
+               UNION ALL SELECT 1 FROM booking_cores bc JOIN bookings b ON b.id=bc.booking_id
+                 WHERE bc.core_id=$1 AND b.status IN ('Booked','Used') LIMIT 1`,
         [rows[0].id]
       );
       if (allocated.length && rows[0].status !== status) {
@@ -2929,9 +3152,10 @@ export class AtlasService {
         [assetId, coreNumber, status]
       );
       await client.query(
-        `UPDATE network_assets SET attributes=attributes-'__coreUsageVerified' || jsonb_build_object('__coreUsageVerification',COALESCE(attributes->'__coreUsageVerification','{}'::jsonb) || '{"verified":false}'::jsonb),updated_at=now() WHERE id=$1`,
+        `UPDATE network_assets SET attributes=attributes-'__coreUsageVerified' || jsonb_build_object('__coreUsageVerification',COALESCE(attributes->'__coreUsageVerification','{}'::jsonb) || '{"verified":false,"reviewRequired":true}'::jsonb),updated_at=now() WHERE id=$1`,
         [assetId]
       );
+      await client.query("DELETE FROM network_core_inspections WHERE core_id=$1", [rows[0].id]);
       await audit(
         client,
         userId,

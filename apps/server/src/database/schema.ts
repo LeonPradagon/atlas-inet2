@@ -143,6 +143,7 @@ export const networkAssets = pgTable(
     source: text().default("managed").notNull(),
     sourceGeometry: jsonb("source_geometry"),
     totalCores: integer("total_cores").default(0).notNull(),
+    coreRevision: integer("core_revision").default(0).notNull(),
     updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -222,6 +223,13 @@ export const networkCores = pgTable(
     ),
   ]
 );
+
+export const networkCoreInspections = pgTable("network_core_inspections", {
+  coreId: bigint("core_id", { mode: "number" }).primaryKey()
+    .references(() => networkCores.id, { onDelete: "cascade" }),
+  checkedBy: text("checked_by").notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
 
 export const networkSegmentEndpoints = pgTable(
   "network_segment_endpoints",
