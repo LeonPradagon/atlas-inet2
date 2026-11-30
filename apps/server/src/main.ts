@@ -1,10 +1,12 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { apiReference } from "@scalar/nestjs-api-reference";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { Pool } from "pg";
 import { AtlasService } from "./atlas/atlas.service";
 import { migrateDatabase } from "./database/migration-runner";
+import { createAnalysisReference } from "./openapi/analysis-reference";
 import { addResponseSchemas } from "./openapi/responses";
 
 async function bootstrap() {
@@ -120,7 +122,7 @@ async function bootstrap() {
       "AnalysisApiKey"
     )
     .build();
-  SwaggerModule.setup("api/docs", app, () => {
+  const createOpenApiDocument = () => {
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     document.paths["/api/auth/sign-in/email"] = {
       post: {
@@ -181,7 +183,19 @@ async function bootstrap() {
     };
     addResponseSchemas(document);
     return document;
-  });
+  };
+  SwaggerModule.setup("api/docs", app, createOpenApiDocument);
+  const analysisDocument = createAnalysisReference(createOpenApiDocument());
+  app.use("/api/analysis-reference", apiReference({
+    content: analysisDocument,
+    pageTitle: "API Analisis ATLAS",
+    persistAuth: false,
+    telemetry: false,
+  }));
+  app.use("/api/reference", apiReference({
+    url: "/api/docs-json",
+    persistAuth: false,
+  }));
   app.enableShutdownHooks();
   const authHandler = toNodeHandler(auth);
   app
