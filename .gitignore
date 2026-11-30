@@ -4,6 +4,7 @@ dist/
 !.env.example
 var/
 outputs/
+.impeccable/
 .vite/
 .DS_Store
 /docs/research/

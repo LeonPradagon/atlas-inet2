@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="id" data-bs-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ATLAS | Pratinjau snackbar</title>
+<link rel="stylesheet" href="/node_modules/bootstrap/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="/node_modules/bootstrap-icons/font/bootstrap-icons.css">
+<link rel="stylesheet" href="/src/dark-theme.css">
+<style>
+body{background:var(--bs-tertiary-bg);color:var(--bs-body-color);font-family:"Source Sans 3",system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:32px 20px 140px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:24px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+.examples{border-top:1px solid var(--bs-border-color);margin-top:32px}
+.example{display:flex;gap:14px;align-items:center;padding:16px 0;border-bottom:1px solid var(--bs-border-color)}
+.example span{flex:1}.muted{color:var(--bs-secondary-color)}
+.snackbar{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;translate:-50% 0;display:flex;gap:12px;align-items:center;width:max-content;max-width:min(560px,calc(100vw - 32px));padding:10px 12px 10px 16px;background:var(--bs-body-bg);color:var(--bs-body-color);border:1px solid var(--bs-border-color);border-radius:6px;box-shadow:0 8px 24px rgb(0 0 0 / .18);z-index:1060;animation:enter 160ms ease-out}
+.snackbar[hidden]{display:none}
+.snackbar p{margin:0;flex:1;font-size:14px;line-height:1.5}
+.status {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+}
+[data-kind=success] .status { color: #137349; background-color: #e4f5eb; }
+[data-kind=error] .status { color: #bc3040; background-color: #fcebee; }
+[data-kind=warning] .status { color: #886000; background-color: #fff2c9; }
+[data-bs-theme=dark] [data-kind=success] .status { color: #85d7af; background-color: #19392e; }
+[data-bs-theme=dark] [data-kind=error] .status { color: #ff929d; background-color: #442633; }
+[data-bs-theme=dark] [data-kind=warning] .status { color: #f1cb69; background-color: #3f3421; }
+.snackbar button:not(.btn-close){background:transparent;border:0;min-height:40px;min-width:40px;border-radius:4px;color:var(--bs-body-color)}
+.snackbar button:hover{background-color:color-mix(in srgb,var(--bs-body-color) 8%,var(--bs-body-bg))}
+.snackbar #dismiss {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin-inline-start: 2px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.snackbar #dismiss .btn-close {
+  padding: 0;
+  font-size: 12px;
+  pointer-events: none;
+}
+.snackbar #dismiss:is(:hover, :focus-visible) .btn-close {
+  opacity: 1;
+}
+.snackbar .retry{color:var(--bs-primary-text-emphasis);font-size:14px;font-weight:600;white-space:nowrap}
+button:focus-visible{outline:2px solid var(--bs-primary-text-emphasis);outline-offset:2px}
+nav{display:none}
+@keyframes enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:767px){main{padding-top:20px}.snackbar{bottom:calc(82px + env(safe-area-inset-bottom));width:calc(100vw - 24px);max-width:none;gap:8px;padding-left:12px}nav{display:flex;position:fixed;bottom:0;left:0;right:0;justify-content:space-around;padding:16px 8px calc(16px + env(safe-area-inset-bottom));background:var(--bs-body-bg);border-top:1px solid var(--bs-border-color);font-size:12px}}
+@media(prefers-reduced-motion:reduce){.snackbar{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<header><div><span class="fw-bold">ATLAS</span><span class="muted ms-2 small">Pratinjau snackbar</span></div><button id="theme" class="btn btn-sm btn-outline-primary">Tema gelap</button></header>
+<h1 class="h3">Umpan balik setelah tindakan</h1>
+<p class="muted">Pesan muncul di bawah tengah. Coba beberapa aksi untuk melihat antreannya.</p>
+<div class="controls">
+<button class="btn btn-outline-primary" id="success">Simpan perubahan</button>
+<button class="btn btn-outline-primary" id="error">Simulasikan gagal</button>
+<button class="btn btn-outline-primary" id="warning">Kapasitas tidak cukup</button>
+<button class="btn btn-outline-primary" id="queue">Coba 3 pesan</button>
+</div>
+<p id="queue-state" class="small muted" role="status">Tidak ada pesan dalam antrean.</p>
+<div class="examples">
+<div class="example" data-kind="success"><i class="bi bi-check-circle status" aria-hidden="true"></i><span>Perubahan berhasil disimpan.</span><small class="muted">4 detik</small></div>
+<div class="example" data-kind="error"><i class="bi bi-exclamation-circle status" aria-hidden="true"></i><span>Perubahan gagal disimpan.</span><small class="muted">Aksi: Coba lagi</small></div>
+<div class="example" data-kind="warning"><i class="bi bi-exclamation-triangle status" aria-hidden="true"></i><span>Kapasitas tidak cukup. Booking masuk daftar tunggu.</span><small class="muted">Sampai ditutup</small></div>
+</div>
+<p class="small muted mt-3">Arahkan kursor atau fokus keyboard ke pesan untuk menghentikan timer. Tombol Coba lagi pada contoh gagal hanya menjalankan simulasi.</p>
+</main>
+<nav aria-label="Contoh navigasi mobile"><span>Dashboard</span><span>Peta jaringan</span><strong>Booking core</strong></nav>
+<aside class="snackbar" id="snack" hidden aria-label="Notifikasi tindakan">
+<i class="bi status" id="status-icon" aria-hidden="true"></i><p id="message" role="status" aria-live="polite"></p><button class="retry" id="retry" hidden>Coba lagi</button>
+<button id="dismiss" aria-label="Tutup notifikasi" type="button"><span class="btn-close" aria-hidden="true"></span></button>
+</aside>
+<script>
+const snack=document.querySelector("#snack");
+const list=[];
+let current=null,timer=null,remaining=4000,started=0,pointer=false,focused=false;
+const configs={
+success:{kind:"success",text:"Perubahan berhasil disimpan."},
+error:{kind:"error",text:"Perubahan gagal disimpan."},
+warning:{kind:"warning",text:"Kapasitas tidak cukup. Booking masuk daftar tunggu."}
+};
+function updateQueue(){document.querySelector("#queue-state").textContent=list.length ? `${list.length} pesan menunggu giliran.` : "Tidak ada pesan dalam antrean.";}
+function pause(){if(timer){clearTimeout(timer);timer=null;remaining=Math.max(0,remaining-(performance.now()-started));}}
+function resume(){if(current?.kind==="success"&&!pointer&&!focused&&!timer){started=performance.now();timer=setTimeout(close,remaining);}}
+function showNext(){
+ if(current||!list.length)return;
+ current=list.shift();remaining=4000;pointer=false;focused=false;
+ snack.dataset.kind=current.kind;
+ document.querySelector("#message").textContent=current.text;
+ document.querySelector("#message").setAttribute("aria-live",current.kind==="error"?"assertive":"polite");
+ document.querySelector("#status-icon").className="bi status "+({success:"bi-check-circle",error:"bi-exclamation-circle",warning:"bi-exclamation-triangle"}[current.kind]);
+ document.querySelector("#retry").hidden=current.kind!=="error";
+ snack.hidden=false;updateQueue();resume();
+}
+function add(item){if(current?.text===item.text||list.some(x=>x.text===item.text))return;list.push(item);showNext();updateQueue();}
+function close(){pause();const hadFocus=snack.contains(document.activeElement);current=null;snack.hidden=true;showNext();if(hadFocus){(snack.hidden?document.querySelector("#success"):document.querySelector("#dismiss")).focus();}}
+document.querySelector("#dismiss").onclick=close;
+document.querySelector("#retry").onclick=()=>{close();add(configs.success);};
+for(const key of ["success","error","warning"])document.querySelector("#"+key).onclick=()=>add(configs[key]);
+document.querySelector("#queue").onclick=()=>{add({kind:"success",text:"Booking berhasil diajukan."});add({kind:"success",text:"Data aktivitas berhasil dimuat ulang."});add({kind:"success",text:"Pengaturan berhasil disimpan."});};
+snack.onpointerenter=()=>{pointer=true;pause();};snack.onpointerleave=()=>{pointer=false;resume();};
+snack.onfocusin=()=>{focused=true;pause();};snack.onfocusout=()=>{queueMicrotask(()=>{focused=snack.contains(document.activeElement);resume();});};
+document.querySelector("#theme").onclick=(event)=>{const dark=document.documentElement.dataset.bsTheme!=="dark";document.documentElement.dataset.bsTheme=dark?"dark":"light";event.currentTarget.textContent=dark?"Tema terang":"Tema gelap";};
+add(configs.success);
+</script>
+</body></html>
