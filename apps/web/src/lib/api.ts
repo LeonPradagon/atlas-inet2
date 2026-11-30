@@ -105,7 +105,10 @@ export type Booking = {
   expiresAt: string | null;
   segmentName: string;
   area: string;
+  connectionReviewRequired?: boolean;
   pathRequest?: {
+    tubeConfigs?: Record<string, import("./core-reference").TubeConfig>;
+    connectionReviewRequired?: boolean;
     startNodeId: string;
     endNodeId: string;
     startName: string;

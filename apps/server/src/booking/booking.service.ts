@@ -11,6 +11,7 @@ import {
 import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
+import type { TubeConfig } from "../atlas/tube-inventory";
 import { audit } from "../database/audit";
 import { Database } from "../database/database";
 import { buildRecordedTopology, findCorePaths, groupCorePaths, selectDisjointCorePaths, type RecordedCoreConnection } from "./core-paths";
@@ -514,6 +515,11 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         segmentId: bookings.segmentId,
         segmentName: networkAssets.name,
         status: bookings.status,
+        connectionReviewRequired: sql<boolean>`EXISTS(
+          SELECT 1 FROM network_assets cable
+          WHERE (cable.id=${bookings.segmentId} OR EXISTS(
+            SELECT 1 FROM booking_segments s WHERE s.booking_id=${bookings.id} AND s.segment_id=cable.id))
+            AND cable.attributes->'__coreUsageVerification'->>'reviewRequired'='true')`,
       })
       .from(bookings)
       .innerJoin(networkAssets, eq(networkAssets.id, bookings.segmentId))
@@ -527,6 +533,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       plannedSplices: PlannedSplice[];
       spanCoreCounts: number[];
       priceSnapshot: BookingPriceSnapshot;
+      tubeConfigs: Record<string, TubeConfig>;
+      connectionReviewRequired: boolean;
       intermediateNames: (string | null)[];
     }>(`
       SELECT request.booking_id AS "bookingId",request.start_node_id AS "startNodeId",
@@ -535,6 +543,11 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         request.proposed_allocations AS "proposedAllocations",request.route_key AS "routeKey",start_node.name AS "startName",
         end_node.name AS "endName",request.planned_splices AS "plannedSplices",request.span_core_counts AS "spanCoreCounts",
         request.price_snapshot AS "priceSnapshot",
+        (SELECT COALESCE(jsonb_object_agg(cable.id,cable.attributes->'__tubeConfig')
+          FILTER (WHERE cable.attributes->'__tubeConfig' IS NOT NULL),'{}'::jsonb)
+          FROM network_assets cable WHERE request.route_cable_ids ? cable.id) AS "tubeConfigs",
+        EXISTS(SELECT 1 FROM network_assets cable WHERE request.route_cable_ids ? cable.id
+          AND cable.attributes->'__coreUsageVerification'->>'reviewRequired'='true') AS "connectionReviewRequired",
         ARRAY(
           SELECT (
             SELECT max(node.name)
@@ -604,6 +617,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
           requestedCores: pathRequest.requestedCores,
           spanCoreCounts: pathRequest.spanCoreCounts,
           priceSnapshot: pathRequest.priceSnapshot,
+          tubeConfigs: pathRequest.tubeConfigs,
+          connectionReviewRequired: pathRequest.connectionReviewRequired,
           lengthMeters: Number(pathRequest.routeLengthMeters),
           proposedAllocations: isAdmin ? pathRequest.proposedAllocations : [],
           allocatedSections: isAdmin ? sectionsByBooking.filter((section) => section.bookingId === row.id) : [],
