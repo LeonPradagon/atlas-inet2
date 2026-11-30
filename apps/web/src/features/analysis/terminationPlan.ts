@@ -97,12 +97,12 @@ export function describeSourceCable(plan: TerminationPlan): string {
   }
   const relation =
     source.recorded === false
-      ? "kandidat dekat tujuan, relasi belum tercatat · "
+      ? "kandidat dekat tujuan, relasi belum tercatat, "
       : "";
   if (source.verified === false) {
-    return `${source.name} · ${relation}pemakaian core belum terverifikasi`;
+    return `${source.name}, ${relation}pemakaian core belum terverifikasi`;
   }
-  return `${source.name} · ${relation}${source.availableCount == null ? "" : `${source.availableCount} core tersedia tercatat saat analisis · `}nomor core belum dipilih`;
+  return `${source.name}, ${relation}${source.availableCount == null ? "" : `${source.availableCount} core tersedia tercatat saat analisis, `}nomor core belum dipilih`;
 }
 
 export function describeCableEndpoints(plan: TerminationPlan, networkName?: string): { from: string; to: string } {
@@ -169,10 +169,10 @@ export function describeNodeCableRows(plan: TerminationPlan, name: string, netwo
   const outgoing = spans.find((span) => span.from === name);
   if (!incoming && !outgoing) return [];
   const rows: [string, string][] = [];
-  if (incoming) rows.push(["Ruas masuk", `${incoming.name}: ${incoming.from} → ${name} · ${Math.round(incoming.distanceMeters)} m`]);
-  if (outgoing) rows.push(["Ruas keluar", `${outgoing.name}: ${name} → ${outgoing.to} · ${Math.round(outgoing.distanceMeters)} m`]);
+  if (incoming) rows.push(["Ruas masuk", `${incoming.name}: ${incoming.from} → ${name}, ${Math.round(incoming.distanceMeters)} m`]);
+  if (outgoing) rows.push(["Ruas keluar", `${outgoing.name}: ${name} → ${outgoing.to}, ${Math.round(outgoing.distanceMeters)} m`]);
   const cable = plan.cables[0];
-  rows.push(["Kabel usulan", `${cableName(0)} · ${cable.type} · ${cable.cores == null ? "kapasitas belum ditentukan" : `${cable.cores} core`}`]);
+  rows.push(["Kabel usulan", `${cableName(0)}, ${cable.type}, ${cable.cores == null ? "kapasitas belum ditentukan" : `${cable.cores} core`}`]);
   if (incoming) rows.push(["Core rencana ruas masuk", `${incoming.requiredCores} core`]);
   if (outgoing) rows.push(["Core rencana ruas keluar", `${outgoing.requiredCores} core`]);
   rows.push(["Catatan ruas", "Port ODP dan core kabel berbeda. Titik dan sambungan ini masih simulasi."]);

@@ -55,7 +55,7 @@ export function SubmitSurveyButton({
       void client.invalidateQueries({ queryKey: ["surveys"] });
     },
   });
-  if (survey) return <div className="my-2"><AnalysisSurveyStatus source={source} /> · <a href="/survei-verifikasi">Lihat survei</a></div>;
+  if (survey) return <div className="my-2"><AnalysisSurveyStatus source={source} />, <a href="/survei-verifikasi">Lihat survei</a></div>;
   return (
     <div className={compact ? "bulk-survey-submit" : "my-3"}>
       {!planRequired && (

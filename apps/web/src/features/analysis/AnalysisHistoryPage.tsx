@@ -512,7 +512,7 @@ function BulkHistoryDetail({
   return (
     <>
       <div className="alert alert-light border">
-        File: <b>{String(detail.input.fileName ?? detail.title)}</b> ·{" "}
+        File: <b>{String(detail.input.fileName ?? detail.title)}</b>,{" "}
         {rowCount.toLocaleString("id-ID")} baris tersimpan.
       </div>
       {drafts.length > 0 && (
@@ -535,7 +535,7 @@ function BulkHistoryDetail({
                   <div className="flex-grow-1">
                     <b>
                       {sourceAddress
-                        ? `Baris ${sourceRow} · ${sourceAddress}`
+                        ? `Baris ${sourceRow}, ${sourceAddress}`
                         : draft.title}
                     </b>
                     <small className="d-block text-secondary">
@@ -544,13 +544,13 @@ function BulkHistoryDetail({
                           (feature) => feature.geometry.type === "Point"
                         ).length
                       }{" "}
-                      aset ·{" "}
+                      aset,{" "}
                       {
                         features.filter(
                           (feature) => feature.geometry.type === "LineString"
                         ).length
                       }{" "}
-                      jalur kabel · {dateTime(draft.createdAt)}
+                      jalur kabel, {dateTime(draft.createdAt)}
                     </small>
                   </div>
                   <button
@@ -760,7 +760,7 @@ export function AnalysisHistoryPage() {
                   savedMapPoint(
                     feature.geometry.coordinates[1],
                     feature.geometry.coordinates[0],
-                    `${feature.kind} · ${feature.name}`,
+                    `${feature.kind}, ${feature.name}`,
                     feature.kind
                   ),
                 ].filter((point): point is SavedMapPoint => point !== null)
@@ -774,7 +774,7 @@ export function AnalysisHistoryPage() {
                   savedMapPoint(
                     feature.geometry.coordinates[1],
                     feature.geometry.coordinates[0],
-                    `${feature.kind} · ${feature.name}`,
+                    `${feature.kind}, ${feature.name}`,
                     feature.kind
                   ),
                 ].filter((point): point is SavedMapPoint => point !== null)
@@ -795,7 +795,7 @@ export function AnalysisHistoryPage() {
                     savedMapPoint(
                       feature.geometry.coordinates[1],
                       feature.geometry.coordinates[0],
-                      `${feature.kind} · ${feature.name}`,
+                      `${feature.kind}, ${feature.name}`,
                       feature.kind
                     ),
                   ].filter((point): point is SavedMapPoint => point !== null)
@@ -927,7 +927,7 @@ export function AnalysisHistoryPage() {
             const kind = feature.kind ?? feature.properties?.kind ?? "Aset";
             const name = feature.name ?? feature.properties?.name ?? "";
             sheet.addRow([
-              `${kind}${name ? ` · ${name}` : ""}`,
+              `${kind}${name ? `, ${name}` : ""}`,
               geometry.coordinates[1],
               geometry.coordinates[0],
               "Tidak dihitung untuk draft FTTH",
@@ -1087,7 +1087,7 @@ export function AnalysisHistoryPage() {
                     <td>
                       {item.bulkJobId ? (
                         <>
-                          {item.processedRows ?? 0}/{item.itemCount} ·{" "}
+                          {item.processedRows ?? 0}/{item.itemCount},{" "}
                           {bulkJobStatusLabel(item.jobStatus)}
                         </>
                       ) : (
@@ -1269,9 +1269,9 @@ export function AnalysisHistoryPage() {
                             <div className="flex-grow-1">
                               <b>{draft.title}</b>
                               <small className="d-block text-secondary">
-                                {Number(draft.result.assetCount ?? 0)} aset ·{" "}
+                                {Number(draft.result.assetCount ?? 0)} aset,{" "}
                                 {Number(draft.result.routeCount ?? 0)} jalur
-                                kabel · {dateTime(draft.createdAt)}
+                                kabel, {dateTime(draft.createdAt)}
                               </small>
                             </div>
                             <button
@@ -1357,10 +1357,10 @@ export function AnalysisHistoryPage() {
                       <div className="alert alert-primary d-flex align-items-center justify-content-between flex-wrap gap-2">
                         <span>
                           Status:{" "}
-                          <b>{bulkJobStatusLabel(detail.data.jobStatus)}</b> ·{" "}
+                          <b>{bulkJobStatusLabel(detail.data.jobStatus)}</b>,{" "}
                           {detail.data.processedRows ?? 0}/
-                          {detail.data.totalRows ?? 0} diproses ·{" "}
-                          {detail.data.succeededRows ?? 0} berhasil ·{" "}
+                          {detail.data.totalRows ?? 0} diproses,{" "}
+                          {detail.data.succeededRows ?? 0} berhasil,{" "}
                           {detail.data.failedRows ?? 0} perlu diperiksa.
                         </span>
                         <button
@@ -1390,8 +1390,7 @@ export function AnalysisHistoryPage() {
                       Draft FTTH tersimpan:{" "}
                       <b>
                         {Number(result.assetCount ?? mapPoints.length)} aset
-                      </b>{" "}
-                      ·{" "}
+                      </b>,{" "}
                       <b>
                         {Number(result.routeCount ?? mapRoutes.length)} jalur
                         kabel

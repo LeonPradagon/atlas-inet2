@@ -230,7 +230,7 @@ function getTerminationReferences(plan: TerminationPlan) {
       id: `asset-${point.id}`,
       name: point.name,
       location: `${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`,
-      detail: `${point.type} · ${Math.round(point.distanceToRouteMeters)} m dari jalur · ${point.recordedCables} kabel tercatat`,
+      detail: `${point.type}, ${Math.round(point.distanceToRouteMeters)} m dari jalur, ${point.recordedCables} kabel tercatat`,
     });
   });
 
@@ -239,7 +239,7 @@ function getTerminationReferences(plan: TerminationPlan) {
       id: `connection-${point.cableId}-${index}`,
       name: point.cableName,
       location: `${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`,
-      detail: `${point.recommendedKind ? `Potensi ${point.recommendedKind}` : "Jenis terminasi belum ditentukan"} · ${formatDistance(point.distanceMeters)} dari jalur`,
+      detail: `${point.recommendedKind ? `Potensi ${point.recommendedKind}` : "Jenis terminasi belum ditentukan"}, ${formatDistance(point.distanceMeters)} dari jalur`,
     });
   });
 
@@ -539,9 +539,8 @@ export function SurveysPage() {
                     </small>
                     <small className="d-block text-secondary fw-normal">
                       {survey.row_number
-                        ? `Massal · Baris ${survey.row_number}`
-                        : "Tunggal"}{" "}
-                      · {survey.requester}
+                        ? `Massal, Baris ${survey.row_number}`
+                        : "Tunggal"}, {survey.requester}
                     </small>
                   </>
                 ),
@@ -661,7 +660,7 @@ export function SurveysPage() {
               <p>
                 <SurveyStatusTag status={selected.status} />
                 {selected.verified_at
-                  ? ` · ${new Date(selected.verified_at).toLocaleString("id-ID")}`
+                  ? `, ${new Date(selected.verified_at).toLocaleString("id-ID")}`
                   : ""}
               </p>
             </div>
@@ -735,11 +734,10 @@ export function SurveysPage() {
             )}
             {selected.analysis.proposal && (
               <div className="alert alert-warning">
-                Usulan {selected.analysis.proposal.kind} pelanggan · kabel{" "}
+                Usulan {selected.analysis.proposal.kind} pelanggan, kabel{" "}
                 {selected.analysis.proposal.cores === null
                   ? "core belum ditentukan"
-                  : `${selected.analysis.proposal.cores} core`}{" "}
-                · lokasi {selected.analysis.proposal.latitude},{" "}
+                  : `${selected.analysis.proposal.cores} core`}, lokasi {selected.analysis.proposal.latitude},{" "}
                 {selected.analysis.proposal.longitude}. Rencana belum menjadi
                 aset aktif.
               </div>

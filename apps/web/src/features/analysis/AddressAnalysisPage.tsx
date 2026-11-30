@@ -1169,8 +1169,7 @@ function AddressAnalysisEditor({
                                           suggestion.location,
                                         ]
                                           .filter(Boolean)
-                                          .join(", ") || "Kandidat Photon"}{" "}
-                                        · periksa pin pada peta
+                                          .join(", ") || "Kandidat Photon"}. Periksa pin pada peta.
                                       </small>
                                     </button>
                                   ))}

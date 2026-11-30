@@ -63,13 +63,13 @@ function terminationDetails(kind: string): [string, unknown][] {
         .map((item) =>
           category === "ODP" ? item.folder : `${item.name} (${item.folder})`
         )
-        .join(" · "),
+        .join(", "),
     ],
     [
       "Spesifikasi",
       choices.length === 1
         ? choices[0].folder
-        : "Kapasitas belum ditentukan · perlu verifikasi",
+        : "Kapasitas belum ditentukan, perlu verifikasi",
     ],
   ];
 }
@@ -387,7 +387,7 @@ export function NearestNetworkMap({
         properties: {
           kind: "route-option",
           routeId: route.id,
-          label: `Rute ${route.id} · ${route.destination.name}`,
+          label: `Rute ${route.id}, ${route.destination.name}`,
           destinationName: route.destination.name,
           destinationType: route.destination.type,
           distance: route.distanceMeters,
@@ -509,7 +509,7 @@ export function NearestNetworkMap({
           geometry: part.geometry,
           properties: {
             kind: "plan-route",
-            label: `${part.name} · ${cable.type}`,
+            label: `${part.name}, ${cable.type}`,
             from: part.from,
             to: part.to,
             distance: part.distanceMeters,
@@ -1261,7 +1261,7 @@ export function NearestNetworkMap({
                   ],
                   [
                     "Kebutuhan sambungan",
-                    "Belum diketahui · periksa saat survei",
+                    "Belum diketahui, periksa saat survei",
                   ],
                   [
                     "Catatan",
@@ -1294,7 +1294,7 @@ export function NearestNetworkMap({
                       ...terminationDetails(
                         String(feature.properties.deviceType)
                       ),
-                      ["Status", "Usulan awal · perlu survei"],
+                      ["Status", "Usulan awal, perlu survei"],
                       ["Lokasi", "Titik pelanggan"],
                       [
                         "Dasar",
@@ -1331,7 +1331,7 @@ export function NearestNetworkMap({
                         [
                           "Status",
                           feature.properties.basis === "PLANNING"
-                            ? "Usulan awal · perlu survei"
+                            ? "Usulan awal, perlu survei"
                             : "Opsi berdasarkan aset terdata; kebutuhan dan sambungan belum dipastikan.",
                         ],
                       ]
@@ -1360,7 +1360,7 @@ export function NearestNetworkMap({
                             ["Jenis", "Kandidat closure"],
                             [
                               "Status",
-                              "Usulan berdasarkan jarak jalur · perlu survei",
+                              "Usulan berdasarkan jarak jalur, perlu survei",
                             ],
                             [
                               "Koordinat",
@@ -1485,7 +1485,7 @@ export function NearestNetworkMap({
                 "Hubungan",
                 cable.recorded
                   ? "Relasi tercatat"
-                  : `Kabel dekat pada peta · perlu verifikasi · ${formatDistance(cable.distanceMeters)}`
+                  : `Kabel dekat pada peta, perlu verifikasi, ${formatDistance(cable.distanceMeters)}`
               );
               appendTableRow(
                 "Total core",
@@ -1643,9 +1643,7 @@ export function NearestNetworkMap({
       <small className="d-block text-secondary mb-2" role="status">
         {assetsLoading
           ? "Memuat aset pada area peta…"
-          : assetCount.toLocaleString("id-ID") + " aset pada area peta"}{" "}
-        · Perbesar peta untuk menampilkan label. Aset duplikat identik
-        ditampilkan satu kali.
+          : `${assetCount.toLocaleString("id-ID")} aset pada area peta`}. Perbesar peta untuk menampilkan label. Aset duplikat identik ditampilkan satu kali.
       </small>
       {assetError && <div className="alert alert-warning">{assetError}</div>}
       {result.terminationPlan?.routeEvidenceIncomplete && (
@@ -1734,7 +1732,7 @@ export function NearestNetworkMap({
                     ? `${type}: ${Math.round(pattern.medianMeters)} m (${pattern.sampleSize} titik)`
                     : `${type}: data belum cukup`;
                 })
-                .join(" · ")}
+                .join(", ")}
             </span>
           )}
           {result.terminationPlan &&

@@ -606,12 +606,12 @@ export function ConnectionAnalysisResult({
               .filter((gap) => gap.gapMeters > 0)
               .map((gap) => ({
                 label: gap.name,
-                value: `${meters(gap.gapMeters)} · Perlu survei`,
+                value: `${meters(gap.gapMeters)}, Perlu survei`,
               }))}
           />
         </details>
       )}
-      <h4 className="h6 mt-4">Rincian ruas · Rute {route.id}</h4>
+      <h4 className="h6 mt-4">Rincian ruas, Rute {route.id}</h4>
       <DataTableShell label={`Rincian ruas Rute ${route.id}`}>
         <table className="table atlas-detail-table">
           <caption className="visually-hidden">Ruas rute {route.id}</caption>
