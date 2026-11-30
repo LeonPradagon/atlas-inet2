@@ -278,7 +278,7 @@ export function AuditTrailsPage() {
                               {status && (
                                 <small className="d-block mt-1">
                                   <span className={`badge ${status.tone}`}>
-                                    HTTP {status.code} · {status.label}
+                                    HTTP {status.code}, {status.label}
                                   </span>
                                 </small>
                               )}

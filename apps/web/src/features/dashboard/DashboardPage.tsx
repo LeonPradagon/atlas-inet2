@@ -263,7 +263,7 @@ export function DashboardPage() {
                   <option value="">Semua perusahaan</option>
                   {value?.companies.map((company) => (
                     <option key={company.value} value={company.value}>
-                      {company.name} · {company.segmentCount} segmen
+                      {company.name}, {company.segmentCount} segmen
                     </option>
                   ))}
                 </select>
@@ -298,7 +298,7 @@ export function DashboardPage() {
             <Metric color="blue" detail="pada pilihan ini" icon="bi-bezier2" label="Segmen kabel" value={Number(companySummary?.segmentCount ?? 0).toLocaleString("id-ID")} />
             <Metric color="purple" detail="panjang berdasarkan geometri" icon="bi-rulers" label="Total panjang kabel" value={formatCableLength(companySummary?.lengthMeters ?? 0)} />
             <Metric color="green" detail={`${companySummary?.areaCount ?? 0} wilayah`} icon="bi-geo-alt" label="Cakupan provinsi" value={Number(companySummary?.provinceCount ?? 0).toLocaleString("id-ID")} />
-            <Metric color="orange" detail={`${companySummary?.verifiedCores ?? 0} terverifikasi · ${companySummary?.unverifiedCores ?? 0} belum diverifikasi · ${companySummary?.usedCores ?? 0} dipakai · ${companySummary?.bookedCores ?? 0} dibooking`} icon="bi-cpu" label="Core terpasang" value={Number(companySummary?.totalCores ?? 0).toLocaleString("id-ID")} />
+            <Metric color="orange" detail={`${companySummary?.verifiedCores ?? 0} terverifikasi, ${companySummary?.unverifiedCores ?? 0} belum diverifikasi, ${companySummary?.usedCores ?? 0} dipakai, ${companySummary?.bookedCores ?? 0} dibooking`} icon="bi-cpu" label="Core terpasang" value={Number(companySummary?.totalCores ?? 0).toLocaleString("id-ID")} />
           </div>
 
           <section className="card panel-card mb-4">
@@ -358,7 +358,7 @@ export function DashboardPage() {
                           <td className="text-nowrap">{formatCableLength(segment.lengthMeters)}</td>
                           <td className="text-nowrap">
                             <b>{segment.totalCores}</b>
-                            <small className="d-block text-body-secondary">{segment.usedCores} dipakai · {segment.bookedCores} dibooking · {segment.idleCores} tersedia</small>
+                            <small className="d-block text-body-secondary">{segment.usedCores} dipakai, {segment.bookedCores} dibooking, {segment.idleCores} tersedia</small>
                           </td>
                           <td>
                             <div className="util-cell">
