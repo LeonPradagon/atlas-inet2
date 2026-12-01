@@ -1,5 +1,7 @@
 import { notify } from "../../components/Snackbar";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CableInventoryPanel } from "./CableInventoryPanel";
+import { GlobalTubeTemplate } from "./GlobalTubeTemplate";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import ExcelJS from "exceljs";
 import type {
@@ -64,17 +66,6 @@ type MapProvinceOption = {
 };
 type CoreSide = "A" | "B";
 type CorePosition = CoreSide | "R";
-type CoreDestination = {
-  id: string;
-  name: string;
-  type: string | null;
-  side: CoreSide;
-  distanceFromEndpoint: number | string | null;
-  distanceToRoute: number | string;
-  distanceFromStart: number | string;
-  longitude: number | string;
-  latitude: number | string;
-};
 type CoreEndRecord = {
   nodeAssetId: string | null;
   nodeAssetName: string | null;
@@ -97,266 +88,6 @@ type CoreEndRecord = {
   connectionSource: string | null;
   connectionNote: string | null;
 };
-type CoreEndpoint = {
-  side: CoreSide;
-  endpoint: {
-    nodeAssetId: string;
-    nodeAssetName: string;
-    nodeAssetType: string | null;
-    longitude: number;
-    latitude: number;
-    verificationStatus: "confirmed" | "needs_review";
-    source: string;
-    note: string;
-    updatedAt: string;
-  } | null;
-  candidates: CoreDestination[];
-};
-type CorePeer = {
-  peerSegmentId: string;
-  peerSegmentName: string;
-  peerSide: CorePosition;
-  peerRouteMeasureM: number | string | null;
-  peerCoreNumber: number;
-  peerStatus: "Available" | "Booked" | "Used";
-  existingConnectionType: "splice" | "termination" | "device_port" | null;
-  existingPeerCoreId: number | null;
-  existingPeerSide: CorePosition | null;
-  connectionGroupId: string | null;
-  recordedNodeAssetId: string | null;
-  connectedSegmentId: string | null;
-  connectedCoreNumber: number | null;
-  connectedSide: CorePosition | null;
-  connectedRouteMeasureM: number | string | null;
-  isOccupied: boolean;
-  matchesDistribution: boolean;
-  matchesCompany: boolean;
-};
-type CoreEndDraft =
-  | {
-      connectionType: "splice";
-      peerSegmentId?: string;
-      peerCoreNumber?: number;
-      peerSide?: CorePosition;
-      peerRouteMeasureM?: number;
-      peerRoutePhysicalSide?: "toward_A" | "toward_B" | null;
-    }
-  | { connectionType: "termination" }
-  | { connectionType: "device_port"; portReference: string }
-  | null;
-type CoreSpliceDraft = Extract<CoreEndDraft, { connectionType: "splice" }>;
-type CorePeerPositionOption = {
-  key: string;
-  peerSegmentId: string;
-  peerSegmentName: string;
-  peerSide: CorePosition;
-  peerRouteMeasureM: number | null;
-  cores: CorePeer[];
-};
-
-function corePeerPositionKey(peer: Pick<CorePeer, "peerSegmentId" | "peerSide" | "peerRouteMeasureM">) {
-  const routeMeasureM = peer.peerSide === "R" && peer.peerRouteMeasureM != null
-    ? Number(peer.peerRouteMeasureM).toFixed(2)
-    : null;
-  return JSON.stringify([peer.peerSegmentId, peer.peerSide, routeMeasureM]);
-}
-
-function CorePeerSelector({
-  idPrefix,
-  peers,
-  connection,
-  onChange,
-  disabled,
-  loading,
-  error,
-}: {
-  idPrefix: string;
-  peers: CorePeer[];
-  connection: CoreSpliceDraft | null;
-  onChange: (connection: CoreSpliceDraft) => void;
-  disabled: boolean;
-  loading: boolean;
-  error: boolean;
-}) {
-  const positions = useMemo(() => {
-    const grouped = new Map<string, CorePeerPositionOption>();
-    for (const peer of peers) {
-      const key = corePeerPositionKey(peer);
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.cores.push(peer);
-      } else {
-        grouped.set(key, {
-          key,
-          peerSegmentId: peer.peerSegmentId,
-          peerSegmentName: peer.peerSegmentName,
-          peerSide: peer.peerSide,
-          peerRouteMeasureM: peer.peerSide === "R" && peer.peerRouteMeasureM != null
-            ? Number(peer.peerRouteMeasureM)
-            : null,
-          cores: [peer],
-        });
-      }
-    }
-    return [...grouped.values()].map((position) => ({
-      ...position,
-      cores: position.cores.sort((a, b) => a.peerCoreNumber - b.peerCoreNumber),
-    }));
-  }, [peers]);
-
-  const savedPositionKey = connection?.peerSegmentId && connection.peerSide
-    ? corePeerPositionKey({
-        peerSegmentId: connection.peerSegmentId,
-        peerSide: connection.peerSide,
-        peerRouteMeasureM: connection.peerRouteMeasureM ?? null,
-      })
-    : "";
-  const selectedPosition = positions.find((position) => position.key === savedPositionKey) ??
-    (!connection?.peerSegmentId && positions.length === 1 ? positions[0] : undefined);
-  const isSinglePosition = positions.length === 1 && Boolean(selectedPosition);
-  const positionDescription = selectedPosition?.peerSide === "R"
-    ? `Bertemu di jalur kabel tujuan · ${Number(selectedPosition.peerRouteMeasureM).toFixed(0)} m dari Ujung A`
-    : selectedPosition
-      ? `Bertemu di Ujung ${selectedPosition.peerSide} kabel tujuan`
-      : "";
-  const selectedCoreNumber = selectedPosition?.cores.some(
-    (peer) => peer.peerCoreNumber === connection?.peerCoreNumber
-  )
-    ? String(connection?.peerCoreNumber)
-    : "";
-
-  if (loading && positions.length === 0) {
-    return <small className="text-secondary">Mencari kabel di titik sambungan…</small>;
-  }
-  if (error) {
-    return <small className="text-danger">Daftar kabel tujuan tidak dapat dimuat.</small>;
-  }
-  if (positions.length === 0) {
-    return <small className="text-secondary">Tidak ada core tujuan yang belum tersambung di titik ini.</small>;
-  }
-
-  const updatePosition = (position: CorePeerPositionOption | undefined) => {
-    if (!position) {
-      onChange({ connectionType: "splice" });
-      return;
-    }
-    onChange({
-      connectionType: "splice",
-      peerSegmentId: position.peerSegmentId,
-      peerSide: position.peerSide,
-      ...(position.peerSide === "R" && position.peerRouteMeasureM !== null
-        ? { peerRouteMeasureM: position.peerRouteMeasureM }
-        : {}),
-    });
-  };
-
-  return (
-    <div className="core-peer-selector">
-      <div className="core-peer-selector-field">
-        <label htmlFor={`${idPrefix}-cable`}>Kabel yang tersambung</label>
-        {isSinglePosition ? (
-          <span
-            className="core-peer-cable-summary"
-            title={selectedPosition?.peerSegmentName}
-          >
-            {selectedPosition?.peerSegmentName}
-          </span>
-        ) : (
-          <select
-            className="form-select form-select-sm"
-            disabled={disabled}
-            id={`${idPrefix}-cable`}
-            onChange={(event) => updatePosition(positions.find((position) => position.key === event.target.value))}
-            value={selectedPosition?.key ?? ""}
-          >
-            <option value="">Pilih kabel yang tersambung</option>
-            {positions.map((position) => {
-              const sameCablePositions = positions.filter(
-                (item) => item.peerSegmentId === position.peerSegmentId
-              ).length;
-              const location = position.peerSide === "R"
-                ? `Jalur kabel tujuan · ${Number(position.peerRouteMeasureM).toFixed(0)} m dari Ujung A`
-                : `Ujung ${position.peerSide} kabel tujuan`;
-              return (
-                <option key={position.key} value={position.key}>
-                  {position.peerSegmentName}{sameCablePositions > 1 ? ` · ${location}` : ""}
-                </option>
-              );
-            })}
-          </select>
-        )}
-        {selectedPosition && (
-          <small>{positionDescription}</small>
-        )}
-      </div>
-      <div className="core-peer-selector-field">
-        <label htmlFor={`${idPrefix}-core`}>Core pada kabel tujuan</label>
-        <select
-          className="form-select form-select-sm"
-          disabled={disabled || !selectedPosition}
-          id={`${idPrefix}-core`}
-          onChange={(event) => {
-            const peerCoreNumber = Number(event.target.value);
-            onChange({
-              connectionType: "splice",
-              peerSegmentId: selectedPosition?.peerSegmentId,
-              peerSide: selectedPosition?.peerSide,
-              ...(selectedPosition?.peerSide === "R" && selectedPosition.peerRouteMeasureM !== null
-                ? {
-                    peerRouteMeasureM: selectedPosition.peerRouteMeasureM,
-                    peerRoutePhysicalSide: connection?.peerSegmentId === selectedPosition.peerSegmentId
-                      ? connection.peerRoutePhysicalSide ?? null
-                      : null,
-                  }
-                : {}),
-              ...(peerCoreNumber > 0 ? { peerCoreNumber } : {}),
-            });
-          }}
-          value={selectedCoreNumber}
-        >
-          <option value="">Pilih core pada kabel tujuan</option>
-          {selectedPosition?.cores.map((peer) => (
-            <option key={peer.peerCoreNumber} value={peer.peerCoreNumber}>
-              Core {peer.peerCoreNumber}
-            </option>
-          ))}
-        </select>
-      </div>
-      {selectedPosition?.peerSide === "R" && (
-        <div className="core-peer-selector-field">
-          <label htmlFor={`${idPrefix}-physical-side`}>Sisi core kabel tujuan</label>
-          <select
-            className="form-select form-select-sm"
-            disabled={disabled}
-            id={`${idPrefix}-physical-side`}
-            value={connection?.peerRoutePhysicalSide ?? ""}
-            onChange={(event) => onChange({
-              ...connection,
-              connectionType: "splice",
-              peerRoutePhysicalSide: event.target.value === "toward_A" || event.target.value === "toward_B"
-                ? event.target.value
-                : null,
-            })}
-          >
-            <option value="">Belum diketahui</option>
-            <option value="toward_A">Sisi menuju ujung A kabel tujuan</option>
-            <option value="toward_B">Sisi menuju ujung B kabel tujuan</option>
-          </select>
-        </div>
-      )}
-    </div>
-  );
-}
-type CoreRouteNode = {
-  id: string;
-  name: string;
-  type: string | null;
-  routeMeasureM: number | string;
-  routeLengthM: number | string;
-  distanceToRoute: number | string;
-  matchesDistribution: boolean;
-  matchesCompany: boolean;
-};
 type MidspanConnectionRecord = {
   id: string;
   nodeAssetId: string;
@@ -377,13 +108,6 @@ type MidspanConnectionRecord = {
   source: string;
   note: string;
 };
-type MidspanConnectionDraft = {
-  draftId: string;
-  nodeAssetId: string;
-  routeMeasureM: number | null;
-  routePhysicalSide?: "toward_A" | "toward_B" | null;
-  connection: CoreEndDraft;
-};
 type CoreItem = {
   coreNumber: number;
   status: "Available" | "Booked" | "Used";
@@ -397,132 +121,6 @@ type CoreItem = {
   picCustomer?: string;
   picPresales?: string;
   expiresAt?: string;
-};
-function CableTubePanel({ cores }: { cores: CoreItem[] }) {
-  const [statusFilter, setStatusFilter] = useState<CoreItem["status"] | "all">("all");
-  const coresPerTube = 12;
-  const tubes = new Map<number, CoreItem[]>();
-  for (const core of [...cores].sort((a, b) => a.coreNumber - b.coreNumber)) {
-    const tube = Math.ceil(core.coreNumber / coresPerTube);
-    const group = tubes.get(tube) ?? [];
-    group.push(core);
-    tubes.set(tube, group);
-  }
-  const statusLabels = { Available: "Tersedia", Booked: "Dibooking", Used: "Terpakai" };
-
-  const statusStyles = { Available: "success", Booked: "warning", Used: "primary" };
-  const visibleTubes = [...tubes].filter(([, group]) =>
-    statusFilter === "all" || group.some((core) => core.status === statusFilter)
-  );
-
-  return (
-    <section aria-label="Tube kabel" className="tube-monitor my-3">
-      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-        <div>
-          <h3 className="h6 mb-1">Monitoring tube</h3>
-          <p className="small text-body-secondary mb-0">{tubes.size} tube tercatat · {cores.length} core</p>
-        </div>
-        <div>
-          <label className="form-label small mb-1" htmlFor="tube-core-status">Status pemakaian</label>
-          <select className="form-select form-select-sm" id="tube-core-status" value={statusFilter} onChange={(event) => {
-            setStatusFilter(event.currentTarget.value as typeof statusFilter);
-          }}>
-            <option value="all">Semua status</option>
-            <option value="Used">Terpakai</option>
-            <option value="Booked">Dibooking</option>
-            <option value="Available">Tersedia</option>
-          </select>
-        </div>
-      </div>
-      <div className="tube-monitor-coverage mb-3">
-        <span className="tube-monitor-icon"><i className="bi bi-activity" aria-hidden="true" /></span>
-        <div>
-          <strong>Belum terpantau</strong>
-          <div className="small text-body-secondary">Sumber alarm belum terhubung.</div>
-        </div>
-        <span className="tube-monitor-count"><strong>0 / {cores.length}</strong><small>core terpantau</small></span>
-      </div>
-      {!visibleTubes.length && <p className="small mb-0" role="status">Tidak ada core dengan status ini.</p>}
-      {visibleTubes.map(([tube, group]) => {
-        const counts = { Available: 0, Booked: 0, Used: 0 };
-        for (const core of group) counts[core.status]++;
-        const visibleCores = statusFilter === "all" ? group : group.filter((core) => core.status === statusFilter);
-        return (
-          <details className="tube-monitor-card" key={tube} name="map-tube-monitor">
-            <summary>
-              <div className="tube-monitor-title">
-                <span className="tube-monitor-icon"><i className="bi bi-diagram-3" aria-hidden="true" /></span>
-                <div><strong>Tube {tube}</strong><small>{group.length} core</small></div>
-                <i className="bi bi-chevron-down tube-monitor-chevron" aria-hidden="true" />
-              </div>
-              <div className="tube-monitor-bar" aria-hidden="true">
-                {(["Used", "Booked", "Available"] as const).map((status) => (
-                  <span key={status} className={`bg-${statusStyles[status]}`} style={{ flexGrow: counts[status] }} />
-                ))}
-              </div>
-              <div className="tube-monitor-legend">
-                {(["Used", "Booked", "Available"] as const).map((status) => (
-                  <span key={status}><i className={`bg-${statusStyles[status]}`} aria-hidden="true" />{counts[status]} {statusLabels[status].toLowerCase()}</span>
-                ))}
-              </div>
-            </summary>
-            <div className="table-responsive tube-monitor-table">
-              <table aria-label={`Rincian core Tube ${tube}`} className="table table-hover table-sm small align-middle mb-0">
-                <thead>
-                  <tr><th scope="col">Core di tube</th><th scope="col">Pemakaian</th><th scope="col">Sambungan</th><th scope="col">Monitoring</th></tr>
-                </thead>
-                <tbody>
-                  {visibleCores.map((core) => {
-                    const connections = [
-                      { key: "A", label: "Ujung A", node: core.endA },
-                      { key: "B", label: "Ujung B", node: core.endB },
-                      ...(core.midspanConnections ?? []).map((node) => ({
-                        key: node.id,
-                        label: "Tengah jalur",
-                        node,
-                      })),
-                    ].filter(({ node }) => node && (node.nodeAssetId || node.nodeAssetName || node.portReference || node.peerSegmentId));
-                    return (
-                      <tr key={core.coreNumber}>
-                        <th scope="row">
-                          Core {(core.coreNumber - 1) % coresPerTube + 1}
-                        </th>
-                        <td><span className={`badge text-bg-${statusStyles[core.status]}`}>{statusLabels[core.status]}</span></td>
-                        <td>
-                          {connections.map(({ key, label, node }) => (
-                            <div key={key}>
-                              {label} · {node?.nodeAssetName || node?.nodeAssetId || "Aset belum dicatat"}
-                              {node?.portReference ? ` · Port ${node.portReference}` : node?.connectionType === "device_port" ? " · Port belum dicatat" : !node?.connectionType ? " · Sambungan core belum dicatat" : ""}
-                              {node?.peerSegmentName && ` → ${node.peerSegmentName}${node.peerCoreNumber ? ` · Core ${node.peerCoreNumber}` : ""}`}
-                              {node && ("connectionVerificationStatus" in node
-                                ? node.connectionVerificationStatus
-                                : node.verificationStatus) === "needs_review" && (
-                                <small className="d-block text-body-secondary">Sambungan perlu verifikasi</small>
-                              )}
-                            </div>
-                          ))}
-                          {!connections.length && (core.legacyConnectedAssetName
-                            ? `${core.legacyConnectedAssetName} · Sambungan lama belum diverifikasi`
-                            : "Belum dicatat")}
-                        </td>
-                        <td><span className="badge text-bg-secondary">Belum terpantau</span></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        );
-      })}
-    </section>
-  );
-}
-
-type PendingCoreChange = {
-  status: "Available" | "Used";
-  endConnections?: Partial<Record<CoreSide, CoreEndDraft>>;
-  midspanConnections?: MidspanConnectionDraft[];
 };
 type MapProvinceResponse = {
   items: MapProvinceOption[];
@@ -1103,6 +701,8 @@ function SegmentCoreSummary({
 }
 function isCoreUsageVerified(asset: NetworkAsset) {
   const verification = asset.attributes?.__coreUsageVerification;
+    if (verification && typeof verification === "object" &&
+        (verification as Record<string, unknown>).reviewRequired === true) return false;
   return (
     asset.source === "managed" ||
     (verification &&
@@ -1341,20 +941,6 @@ export function MapPage() {
   const [cableFamilyFilter, setCableFamilyFilter] = useState("all");
   const [cableStatusFilter, setCableStatusFilter] = useState("all");
   const [networkKindFilter, setNetworkKindFilter] = useState("all");
-  const [coreVerificationSource, setCoreVerificationSource] =
-    useState("Survei lapangan");
-  const [coreVerificationNote, setCoreVerificationNote] = useState("");
-  const [isCoreVerificationExpanded, setIsCoreVerificationExpanded] =
-    useState(false);
-  const [pendingCoreStatuses, setPendingCoreStatuses] = useState<
-    Record<number, PendingCoreChange>
-  >({});
-  const [expandedCoreConnections, setExpandedCoreConnections] = useState<
-    Record<number, boolean>
-  >({});
-
-  const [corePageSize, setCorePageSize] = useState(5);
-  const [corePage, setCorePage] = useState(1);
   const catalogCoreFilter =
     assetListTab === "network"
       ? "all"
@@ -1442,7 +1028,7 @@ export function MapPage() {
   const [linkedCableId] = useState(() => new URLSearchParams(window.location.search).get("kabel"));
   const [selectedId, setSelectedId] = useState(linkedCableId ?? "");
   const [cableTab, setCableTab] = useState<{ id: string; tab: "tube" | "details" }>();
-  const coreDetailsRef = useRef<HTMLDetailsElement>(null);
+  const coreDetailsRef = useRef<HTMLDivElement>(null);
   const openedLinkedCable = useRef(false);
   const [confirmedRoutes, setConfirmedRoutes] = useState<RouteLine[]>([]);
   const [routePreview, setRoutePreview] = useState<RouteLine | null>(null);
@@ -1789,53 +1375,6 @@ export function MapPage() {
       : undefined;
   const imported = networkSegments.filter((item) => item.source !== "managed");
   const selectedName = selectedAsset?.name ?? "Pilih aset jaringan";
-  const utilization = (item: NetworkAsset) =>
-    item.totalCores
-      ? Math.round(
-          ((item.usedCores + item.bookedCores) / item.totalCores) * 100
-        )
-      : 0;
-  const occupiedCores = selectedSegment
-    ? selectedSegment.usedCores + selectedSegment.bookedCores
-    : 0;
-  const selectedUtilization = selectedSegment
-    ? utilization(selectedSegment)
-    : 0;
-  const utilizationVerified = selectedSegment
-    ? isCoreUsageVerified(selectedSegment)
-    : false;
-  const usedMeterWidth = selectedSegment?.totalCores
-    ? (Math.min(
-        Math.max(selectedSegment.usedCores, 0),
-        selectedSegment.totalCores
-      ) /
-        selectedSegment.totalCores) *
-      100
-    : 0;
-  const bookedMeterWidth = selectedSegment?.totalCores
-    ? (Math.min(
-        Math.max(selectedSegment.bookedCores, 0),
-        Math.max(
-          selectedSegment.totalCores - Math.max(selectedSegment.usedCores, 0),
-          0
-        )
-      ) /
-        selectedSegment.totalCores) *
-      100
-    : 0;
-  const availableMeterWidth = selectedSegment?.totalCores
-    ? (Math.min(
-        Math.max(selectedSegment.idleCores, 0),
-        Math.max(
-          selectedSegment.totalCores -
-            Math.max(selectedSegment.usedCores, 0) -
-            Math.max(selectedSegment.bookedCores, 0),
-          0
-        )
-      ) /
-        selectedSegment.totalCores) *
-      100
-    : 0;
   const coresQuery = useQuery({
     queryKey: ["cores", selectedSegment?.id],
     queryFn: () =>
@@ -1843,142 +1382,6 @@ export function MapPage() {
     enabled: Boolean(selectedSegment),
     refetchInterval: 30_000,
   });
-  const coreEndpointsQuery = useQuery({
-    queryKey: ["core-endpoints", selectedSegment?.id],
-    queryFn: () =>
-      api<CoreEndpoint[]>(`/assets/${selectedSegment?.id}/cores/endpoints`),
-    enabled: Boolean(selectedSegment),
-    staleTime: 30_000,
-  });
-  const coreRouteNodesQuery = useQuery({
-    queryKey: ["core-route-nodes", selectedSegment?.id],
-    queryFn: () =>
-      api<CoreRouteNode[]>(
-        `/assets/${selectedSegment?.id}/cores/route-nodes`
-      ),
-    enabled: Boolean(
-      selectedSegment &&
-      (isCoreVerificationExpanded || isCoreUsageVerified(selectedSegment))
-    ),
-    staleTime: 30_000,
-  });
-  const effectiveEndpointNodeId = (side: CoreSide) => {
-    const endpointState = coreEndpointsQuery.data?.find(
-      (endpoint) => endpoint.side === side
-    );
-    return endpointState?.endpoint?.nodeAssetId ?? endpointState?.candidates[0]?.id ?? "";
-  };
-  const corePeerAQuery = useQuery({
-    queryKey: [
-      "core-connection-peers",
-      selectedSegment?.id,
-      "A",
-      effectiveEndpointNodeId("A"),
-    ],
-    queryFn: () => {
-      const query = new URLSearchParams({
-        nodeAssetId: effectiveEndpointNodeId("A"),
-        side: "A",
-      });
-      return api<CorePeer[]>(
-        `/assets/${selectedSegment?.id}/cores/connection-peers?${query}`
-      );
-    },
-    enabled: Boolean(selectedSegment && effectiveEndpointNodeId("A")),
-    staleTime: 30_000,
-  });
-  const corePeerBQuery = useQuery({
-    queryKey: [
-      "core-connection-peers",
-      selectedSegment?.id,
-      "B",
-      effectiveEndpointNodeId("B"),
-    ],
-    queryFn: () => {
-      const query = new URLSearchParams({
-        nodeAssetId: effectiveEndpointNodeId("B"),
-        side: "B",
-      });
-      return api<CorePeer[]>(
-        `/assets/${selectedSegment?.id}/cores/connection-peers?${query}`
-      );
-    },
-    enabled: Boolean(selectedSegment && effectiveEndpointNodeId("B")),
-    staleTime: 30_000,
-  });
-  const corePageCount = Math.max(
-    1,
-    Math.ceil((coresQuery.data?.length ?? 0) / corePageSize)
-  );
-  const visibleCores = [...(coresQuery.data ?? [])]
-    .sort((a, b) => a.coreNumber - b.coreNumber)
-    .slice((corePage - 1) * corePageSize, corePage * corePageSize);
-  const midspanPeerQueryEntries = visibleCores.flatMap((core) => {
-    const pending = pendingCoreStatuses[core.coreNumber]?.midspanConnections;
-    const drafts = pending ?? (core.midspanConnections ?? []).map((record) => ({
-      draftId: record.id,
-      nodeAssetId: record.nodeAssetId,
-      routeMeasureM: Number(record.routeMeasureM),
-      routePhysicalSide: record.routePhysicalSide ?? null,
-      connection:
-        record.connectionType === "splice"
-          ? {
-              connectionType: "splice" as const,
-              peerSegmentId: record.peerSegmentId ?? undefined,
-              peerCoreNumber: record.peerCoreNumber ?? undefined,
-              peerSide: record.peerSide ?? undefined,
-              peerRoutePhysicalSide: record.peerRoutePhysicalSide ?? null,
-              peerRouteMeasureM: record.peerRouteMeasureM == null
-                ? undefined
-                : Number(record.peerRouteMeasureM),
-            }
-          : record.connectionType === "device_port"
-            ? { connectionType: "device_port" as const, portReference: record.portReference ?? "" }
-            : { connectionType: "termination" as const },
-    }));
-    return drafts
-      .filter(
-        (draft) =>
-          draft.connection?.connectionType === "splice" &&
-          Boolean(draft.nodeAssetId) &&
-          draft.routeMeasureM !== null
-      )
-      .map((draft) => ({
-        key: `${core.coreNumber}:${draft.draftId}`,
-        segmentId: selectedSegment?.id,
-        nodeAssetId: draft.nodeAssetId,
-        routeMeasureM: Number(draft.routeMeasureM),
-      }));
-  });
-  const midspanPeerResults = useQueries({
-    queries: midspanPeerQueryEntries.map((entry) => ({
-      queryKey: [
-        "core-connection-peers",
-        entry.segmentId,
-        "R",
-        entry.nodeAssetId,
-        entry.routeMeasureM,
-      ],
-      queryFn: () => {
-        const query = new URLSearchParams({
-          nodeAssetId: entry.nodeAssetId,
-          side: "R",
-          routeMeasureM: String(entry.routeMeasureM),
-        });
-        return api<CorePeer[]>(
-          `/assets/${entry.segmentId}/cores/connection-peers?${query}`
-        );
-      },
-      enabled: Boolean(entry.segmentId && entry.nodeAssetId),
-      staleTime: 30_000,
-    })),
-  });
-  const midspanPeerQueriesByKey = new Map(
-    midspanPeerQueryEntries.map((entry, index) => [
-      entry.key,
-      midspanPeerResults[index],
-    ])
-  );
   const coreConnectionSummary = useMemo(() => {
     const counts = new Map<string, {
       side: CorePosition;
@@ -2083,7 +1486,7 @@ export function MapPage() {
             type: "Feature",
             properties: {
               featureType: "core-direction-count",
-              label: `${destination.count} core · ${destination.side}`,
+              label: `${destination.count} core, ${destination.side}`,
               lineColor: selectedCableLineColor,
             },
             geometry: { type: "Point", coordinates: arrowCoordinate },
@@ -2119,7 +1522,7 @@ export function MapPage() {
             type: "Feature",
             properties: {
               featureType: "core-direction-count",
-              label: `${destination.count} core · jalur`,
+              label: `${destination.count} core, jalur`,
               lineColor: selectedCableLineColor,
             },
             geometry: { type: "Point", coordinates: arrowCoordinate },
@@ -2146,62 +1549,6 @@ export function MapPage() {
     selectedSegment?.id,
     coreConnectionSummary,
   ]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the selected segment and page size are triggers that reset paging
-  useEffect(() => {
-    setCorePage(1);
-  }, [selectedSegment?.id, corePageSize]);
-  useEffect(() => {
-    setCorePage((page) => Math.min(page, corePageCount));
-  }, [corePageCount]);
-  const verifyCoreUsage = useMutation({
-    meta: { successNotice: "Data core berhasil disimpan.", errorNotice: "Tindakan gagal diproses." },
-
-    mutationFn: (changes: {
-      coreStatuses: {
-        coreNumber: number;
-        status: "Available" | "Used";
-        endConnections?: Partial<Record<CoreSide, CoreEndDraft>>;
-        midspanConnections?: {
-          nodeAssetId: string;
-          routeMeasureM: number | null;
-          routePhysicalSide?: "toward_A" | "toward_B" | null;
-          connection: CoreEndDraft;
-        }[];
-      }[];
-      segmentEndpoints: Partial<Record<CoreSide, string | null>>;
-    }) =>
-      api<{
-        verifiedAt: string;
-      }>(`/assets/${selectedSegment?.id}/cores/verify`, {
-        method: "POST",
-        data: {
-          source: coreVerificationSource,
-          note: coreVerificationNote,
-          coreStatuses: changes.coreStatuses,
-          segmentEndpoints: changes.segmentEndpoints,
-        },
-      }),
-    onSuccess: async () => {
-      setCoreVerificationNote("");
-      setPendingCoreStatuses({});
-      setIsCoreVerificationExpanded(false);
-      await Promise.all([
-        invalidateNetwork(),
-        queryClient.invalidateQueries({
-          queryKey: ["cores", selectedSegment?.id],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["core-endpoints", selectedSegment?.id],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["core-connection-peers", selectedSegment?.id],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["core-route-nodes", selectedSegment?.id],
-        }),
-      ]);
-    },
-  });
   const updateAsset = useMutation({
     meta: { successNotice: "Detail aset berhasil diperbarui.", errorNotice: "Tindakan gagal diproses." },
 
@@ -2212,9 +1559,6 @@ export function MapPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: selectedSegment?.id is the trigger: clear mutation state when the selection changes
   useEffect(() => {
     updateAsset.reset();
-    setIsCoreVerificationExpanded(false);
-    setPendingCoreStatuses({});
-    setExpandedCoreConnections({});
   }, [selectedSegment?.id, updateAsset.reset]);
   const normalizedSearch = search.trim().toLocaleLowerCase("id-ID");
   const matchesCableFilters = (item: NetworkAsset) =>
@@ -2926,11 +2270,11 @@ export function MapPage() {
               : String(feature.properties?.area ?? "Jaringan");
         detail.textContent = isCluster
           ? "Klik untuk melihat lebih dekat"
-          : `${sourceLabel} · ${String(feature.properties?.geometryType ?? "Segmen")} · Klik untuk detail`;
+          : `${sourceLabel}, ${String(feature.properties?.geometryType ?? "Segmen")}, Klik untuk detail`;
         const properties = feature.properties;
         if (properties?.assetType === "segment") {
           content.className = "segment-hover";
-          detail.textContent = `Segmen kabel · ${sourceLabel}`;
+          detail.textContent = `Segmen kabel, ${sourceLabel}`;
           content.append(title, detail);
           const total = Number(properties.totalCores ?? 0);
           if (total > 0) {
@@ -3072,7 +2416,7 @@ export function MapPage() {
         const coreCount = proposal?.cores;
         addMarker(
           [markerLocation.longitude, markerLocation.latitude],
-          `Survei terverifikasi · ${proposal?.kind ?? "titik lokasi"} · ${survey.address}`,
+          `Survei terverifikasi, ${proposal?.kind ?? "titik lokasi"}, ${survey.address}`,
           createSurveyMapPopup("Lokasi survei terverifikasi", [
             ...sharedFacts,
             [
@@ -3112,7 +2456,7 @@ export function MapPage() {
         }
         addMarker(
           [point.longitude, point.latitude],
-          `Aset terdata ${point.type} · ${point.name}`,
+          `Aset terdata ${point.type}, ${point.name}`,
           createSurveyMapPopup("Aset terdata di dekat jalur", [
             ["Nama aset", point.name],
             ["Jenis aset", point.type],
@@ -3133,7 +2477,7 @@ export function MapPage() {
           [point.longitude, point.latitude],
           `${point.basis === "PLANNING" ? "Simulasi" : "Kandidat"} ${point.kind}`,
           createSurveyMapPopup(
-            `${point.basis === "PLANNING" ? "Titik simulasi" : "Kandidat aset"} · ${point.kind}`,
+            `${point.basis === "PLANNING" ? "Titik simulasi" : "Kandidat aset"}, ${point.kind}`,
             [
               ["Nomor titik", `${point.kind} ${String(index + 1).padStart(2, "0")}`],
               ["Koordinat titik", formatMapCoordinate(point.latitude, point.longitude)],
@@ -3148,7 +2492,7 @@ export function MapPage() {
       for (const point of plan.connectionCandidates ?? []) {
         addMarker(
           [point.longitude, point.latitude],
-          `Potensi sambungan · ${point.cableName}`,
+          `Potensi sambungan, ${point.cableName}`,
           createSurveyMapPopup("Potensi sambungan kabel", [
             ["Kabel", point.cableName],
             ["Jenis terminasi", point.recommendedKind ?? "Belum ditentukan"],
@@ -3489,7 +2833,7 @@ export function MapPage() {
       }
 
       if (!imported.length) {
-        const message = errors.join(" · ");
+        const message = errors.join(", ");
         setFileError(message);
         notify(message, "error");
         return;
@@ -3558,7 +2902,7 @@ export function MapPage() {
       }
       if (errors.length) {
         const message = `${imported.length} dari ${files.length} file berhasil; ${errors.length} gagal.`;
-        setFileError(`${message} ${errors.join(" · ")}`);
+        setFileError(`${message} ${errors.join(", ")}`);
         notify(message, "error");
       } else {
         notify(`${imported.length} file jaringan berhasil diimpor.`);
@@ -3956,7 +3300,7 @@ export function MapPage() {
               </option>
               {provinces.map((province) => (
                 <option key={province.code} value={province.code}>
-                  {province.name} ·{" "}
+                  {province.name},{" "}
                   {province.assetCount.toLocaleString("id-ID")} aset
                 </option>
               ))}
@@ -3968,7 +3312,7 @@ export function MapPage() {
             )}
             {selectedProvince && !selectedImportIds.length && (
               <small className="text-muted d-block mt-1">
-                {selectedProvince.assetCount.toLocaleString("id-ID")} aset ·{" "}
+                {selectedProvince.assetCount.toLocaleString("id-ID")} aset,{" "}
                 {selectedProvince.folderCount.toLocaleString("id-ID")} folder
                 KMZ
               </small>
@@ -4026,7 +3370,7 @@ export function MapPage() {
               <option value="">Pilih perusahaan</option>
               {companyOptions.map((company) => (
                 <option key={company} value={company}>
-                  {company} ·{" "}
+                  {company},{" "}
                   {
                     provinceImportPackages.filter((item) =>
                       item.companies?.includes(company)
@@ -4037,7 +3381,7 @@ export function MapPage() {
               ))}
               {hasUnassignedCompanyPackages && (
                 <option value="__unassigned__">
-                  Tanpa perusahaan ·{" "}
+                  Tanpa perusahaan,{" "}
                   {
                     provinceImportPackages.filter((item) => !item.companies?.length)
                       .length
@@ -4136,8 +3480,7 @@ export function MapPage() {
                           <span>
                             <b title={item.name}>{item.name}</b>
                             <small>
-                              {item.importedCount.toLocaleString("id-ID")} objek
-                              ·{" "}
+                              {item.importedCount.toLocaleString("id-ID")} objek,{" "}
                               {item.folderPaths.length.toLocaleString("id-ID")}{" "}
                               folder KMZ
                             </small>
@@ -4154,7 +3497,7 @@ export function MapPage() {
                             </summary>
                             <div>
                               <b>
-                                Folder dalam KMZ · {item.folderPaths.length}
+                                Folder dalam KMZ, {item.folderPaths.length}
                               </b>
                               {item.folderPaths.map((name) => (
                                 <small key={name} title={name}>
@@ -4179,7 +3522,7 @@ export function MapPage() {
             )}
             {selectedImportPackages.length > 0 && (
               <small className="map-package-summary">
-                {selectedImportPackages.length} paket ditampilkan · paket aktif
+                {selectedImportPackages.length} paket ditampilkan, paket aktif
                 digunakan untuk edit dan ekspor
               </small>
             )}
@@ -4218,7 +3561,7 @@ export function MapPage() {
                     <div className="map-import-history-item is-failed">
                       <b>Impor gagal</b>
                       <small>
-                        {importAttemptName} · {fileError}
+                        {importAttemptName}, {fileError}
                       </small>
                     </div>
                   )}
@@ -4237,8 +3580,8 @@ export function MapPage() {
                         <span>Berhasil</span>
                       </b>
                       <small>
-                        {item.importedCount.toLocaleString("id-ID")} objek ·{" "}
-                        {item.segmentCount.toLocaleString("id-ID")} kabel ·{" "}
+                        {item.importedCount.toLocaleString("id-ID")} objek,{" "}
+                        {item.segmentCount.toLocaleString("id-ID")} kabel,{" "}
                         {item.folderPaths.length.toLocaleString("id-ID")} folder
                         KMZ
                       </small>
@@ -4248,7 +3591,7 @@ export function MapPage() {
                           item.actorEmail ||
                           "Akun tidak diketahui"}
                         {item.actorName && item.actorEmail
-                          ? ` · ${item.actorEmail}`
+                          ? `, ${item.actorEmail}`
                           : ""}
                       </small>
                       <small>
@@ -4277,21 +3620,6 @@ export function MapPage() {
                   </button>
                 </footer>
               </section>
-            </div>
-          )}
-          {Boolean(
-            proposalSurveys.data?.some(
-              (survey) =>
-                survey.status === "VERIFIED" &&
-                (survey.analysis.proposal || survey.analysis.terminationPlan)
-            )
-          ) && (
-            <div className="alert alert-warning small">
-              Penanda oranye dan garis putus-putus menunjukkan usulan survei
-              terverifikasi yang belum menjadi aset aktif. Klik titik atau
-              jalur untuk melihat alamat, koordinat, dan hasil pemeriksaan.
-              Lingkaran biru kehijauan menandai aset terdata dekat jalur, bukan
-              bukti sambungan.
             </div>
           )}
           {((!mapReady && !mapError) ||
@@ -4544,7 +3872,7 @@ export function MapPage() {
                     <div className="map-asset-choice-list">
                       {visibleAssetChoices?.map((asset) => (
                         <button
-                          aria-label={`Pilih ${assetIconCategory(asset)} · ${asset.name}`}
+                          aria-label={`Pilih ${assetIconCategory(asset)}, ${asset.name}`}
                           className="map-asset-choice-option"
                           key={asset.id}
                           onClick={() => {
@@ -4563,7 +3891,7 @@ export function MapPage() {
                           </span>
                           <small>
                             {assetIconCategory(asset)}
-                            {asset.area ? ` · ${asset.area}` : ""}
+                            {asset.area ? `, ${asset.area}` : ""}
                           </small>
                         </button>
                       ))}
@@ -4742,6 +4070,22 @@ export function MapPage() {
               );
             })()}
         </section>
+          {Boolean(
+            proposalSurveys.data?.some(
+              (survey) =>
+                survey.status === "VERIFIED" &&
+                (survey.analysis.proposal || survey.analysis.terminationPlan)
+            )
+          ) && (
+            <div className="alert alert-warning small map-survey-legend">
+              Penanda oranye dan garis putus-putus menunjukkan usulan survei
+              terverifikasi yang belum menjadi aset aktif. Klik titik atau
+              jalur untuk melihat alamat, koordinat, dan hasil pemeriksaan.
+              Lingkaran biru kehijauan menandai aset terdata dekat jalur, bukan
+              bukti sambungan.
+            </div>
+          )}
+        <GlobalTubeTemplate admin={user?.role === "ADMIN"} />
         <aside className="map-sidebar">
           <div className="map-tools">
             <div className="map-search">
@@ -4902,11 +4246,11 @@ export function MapPage() {
                   <b>Map Package</b>
                   <small>{fileName}</small>
                   <strong>
-                    {(fileImportCount ?? 0).toLocaleString("id-ID")} objek ·{" "}
+                    {(fileImportCount ?? 0).toLocaleString("id-ID")} objek,{" "}
                     {(fileImportSegmentCount ?? 0).toLocaleString("id-ID")}{" "}
-                    kabel ·{" "}
+                    kabel,{" "}
                     {(fileImportFolderCount ?? 0).toLocaleString("id-ID")}{" "}
-                    folder ·{" "}
+                    folder,{" "}
                     {(
                       (fileImportCount ?? 0) - (fileImportSegmentCount ?? 0)
                     ).toLocaleString("id-ID")}{" "}
@@ -4942,7 +4286,7 @@ export function MapPage() {
                   </button>
                 </div>
                 <div className="route-point-count">
-                  {routePoints.length} titik dipilih ·{" "}
+                  {routePoints.length} titik dipilih,{" "}
                   {routeDistance === null
                     ? "Jalur akan dihitung dari jalan OSM"
                     : `Jarak jalan ${(routeDistance / 1000).toFixed(2)} km`}
@@ -5137,11 +4481,11 @@ export function MapPage() {
                       <span className="segment-meta">
                         <b>
                           <span className="segment-name">
-                            Draft FTTH · {segments[0]?.area || "Area desain"}
+                            Draft FTTH, {segments[0]?.area || "Area desain"}
                           </span>
                         </b>
                         <small>
-                          {segments.length} jalur ·{" "}
+                          {segments.length} jalur,{" "}
                           {getDraftFeatureCount(groupId)} aset dalam satu desain
                         </small>
                       </span>
@@ -5168,8 +4512,7 @@ export function MapPage() {
                             <small>
                               {segment.attributes?.routeType === "FEEDER"
                                 ? "Kabel feeder"
-                                : "Kabel distribusi"}{" "}
-                              · {segment.area}
+                                : "Kabel distribusi"}, {segment.area}
                             </small>
                             <SegmentCoreSummary asset={segment} />
                           </span>
@@ -5228,9 +4571,9 @@ export function MapPage() {
           {catalogQuery.data && (
               <div className="asset-pagination">
                 <small className="text-muted">
-                  Menampilkan {catalogQuery.data.items.length} dari {catalogQuery.data.total.toLocaleString("id-ID")} aset · Halaman {assetPage.toLocaleString("id-ID")} dari{" "}
+                  Menampilkan {catalogQuery.data.items.length} dari {catalogQuery.data.total.toLocaleString("id-ID")} aset, Halaman {assetPage.toLocaleString("id-ID")} dari{" "}
                   {catalogPageCount.toLocaleString("id-ID")}
-                  {catalogQuery.isFetching ? " · Memuat…" : ""}
+                  {catalogQuery.isFetching ? ", Memuat…" : ""}
                 </small>
                 <label className="d-flex align-items-center gap-2 small text-muted">
                   Per halaman
@@ -5312,7 +4655,7 @@ export function MapPage() {
             {selectedSegment ? (
               <>
                 <p className="text-secondary">
-                  {selectedSegment.area || "Area belum dicantumkan"} ·{" "}
+                  {selectedSegment.area || "Area belum dicantumkan"},{" "}
                   {selectedSegment.cableType || "Jenis kabel belum dicantumkan"}
                 </p>
                 <section
@@ -5378,919 +4721,15 @@ export function MapPage() {
                     </button>
                   ))}
                 </div>
-                <div id="map-cable-panel-tube" role="tabpanel" aria-labelledby="map-cable-tab-tube" hidden={activeCableTab !== "tube"} tabIndex={0}>
-                  {!isCoreUsageVerified(selectedSegment) ? (
-                    <p className="small text-body-secondary">Verifikasi core di tab Detail &amp; verifikasi untuk melihat rincian tiap tube.</p>
-                  ) : coresQuery.isPending ? (
-                    <p className="small" role="status">Memuat data core…</p>
-                  ) : coresQuery.isError ? (
-                    <p className="small text-danger" role="status">Data core gagal dimuat.</p>
-                  ) : coresQuery.data?.length ? (
-                    <CableTubePanel key={selectedSegment.id} cores={coresQuery.data} />
-                  ) : (
-                    <p className="small text-body-secondary">Belum ada core yang tercatat untuk kabel ini.</p>
-                  )}
+                <div ref={coreDetailsRef} style={{ scrollMarginTop: "7rem" }}>
+                <CableInventoryPanel key={selectedSegment.id} assetId={selectedSegment.id}
+                  tab={activeCableTab} admin={user?.role === "ADMIN"}
+                  onChangeTab={tab => setCableTab({ id: selectedSegment.id, tab })} />
                 </div>
-                <div id="map-cable-panel-details" role="tabpanel" aria-labelledby="map-cable-tab-details" hidden={activeCableTab !== "details"} tabIndex={0}>
-                <section
-                  aria-label="Titik ujung kabel"
-                  className="segment-endpoints-summary"
-                >
-                  {(["A", "B"] as const).map((side) => {
-                    const geometry = selectedCableGeometry;
-                    const point = geometry?.type === "LineString"
-                      ? geometry.coordinates.at(side === "A" ? 0 : -1)
-                      : undefined;
-                    const endpointState = coreEndpointsQuery.data?.find((item) => item.side === side);
-                    const linked = endpointState?.endpoint;
-                    const nearby = endpointState?.candidates[0];
-
-                    return (
-                      <div className="segment-endpoint-field" key={side}>
-                        <strong>Ujung {side}</strong>
-                        <div>{point ? `${point[1]}, ${point[0]}` : "Koordinat belum tersedia"}</div>
-                        {linked?.verificationStatus === "confirmed" ? (
-                          <small className="segment-endpoint-meta">Aset tercatat: {linked.nodeAssetName}</small>
-                        ) : nearby && (
-                          <small className="segment-endpoint-meta">Aset terdekat: {nearby.name}</small>
-                        )}
-                      </div>
-                    );
-                  })}
-                </section>
-                <div className="detail-section-heading">
-                  Kapasitas dan penggunaan
-                </div>
-                <div className="core-utilization">
-                  <div className="core-utilization-heading">
-                    <span>Utilisasi</span>
-                    <b
-                      className={
-                        selectedSegment.totalCores
-                          ? utilizationVerified
-                            ? ""
-                            : "is-unverified"
-                          : "is-empty"
-                      }
-                    >
-                      {selectedSegment.totalCores
-                        ? utilizationVerified
-                          ? `${selectedUtilization}%`
-                          : "Belum diverifikasi"
-                        : "—"}
-                    </b>
-                  </div>
-                  {selectedSegment.totalCores > 0 && utilizationVerified && (
-                    <>
-                      <div className="core-utilization-caption">
-                        {occupiedCores} dari {selectedSegment.totalCores} core
-                        terpakai atau dibooking
-                      </div>
-                      {/* biome-ignore lint/a11y/useSemanticElements: a stacked used/booked/idle bar, which a native <meter> cannot draw */}
-                      <div
-                        aria-label="Komposisi kapasitas kabel"
-                        aria-valuemax={100}
-                        aria-valuemin={0}
-                        aria-valuenow={Math.min(selectedUtilization, 100)}
-                        aria-valuetext={`${selectedUtilization}% utilisasi: ${selectedSegment.usedCores} core terpakai, ${selectedSegment.bookedCores} dibooking, ${selectedSegment.idleCores} tersedia dari ${selectedSegment.totalCores} core`}
-                        className="core-utilization-meter"
-                        role="meter"
-                      >
-                        <span
-                          className="core-utilization-used"
-                          style={{ width: `${usedMeterWidth}%` }}
-                        />
-                        <span
-                          className="core-utilization-booked"
-                          style={{ width: `${bookedMeterWidth}%` }}
-                        />
-                        <span
-                          className="core-utilization-available"
-                          style={{ width: `${availableMeterWidth}%` }}
-                        />
-                      </div>
-                      {occupiedCores > selectedSegment.totalCores && (
-                        <small
-                          className="core-utilization-warning"
-                          role="status"
-                        >
-                          Melebihi kapasitas sebesar{" "}
-                          {occupiedCores - selectedSegment.totalCores} core.
-                        </small>
-                      )}
-                    </>
-                  )}
-                </div>
-                {selectedDraftId && (
-                  <div className="alert alert-primary py-2">
-                    <i className="bi bi-bounding-box-circles me-2" />
-                    Radius desain FTTH {draftRadiusMeters} m ditampilkan pada
-                    peta.
-                  </div>
-                )}
-                {selectedSegment.totalCores === 0 && (
-                  <div className="alert alert-info py-2">
-                    Kapasitas belum diisi. Lengkapi jumlah core sebelum segmen
-                    dapat dibooking.
-                  </div>
-                )}
-                {selectedSegment.source !== "kml" &&
-                  selectedSegment.nameValid === false && (
-                    <div className="alert alert-warning py-2">
-                      Nama kabel belum sesuai pola standar.
-                    </div>
-                  )}
-                <details className="core-list-details" open ref={coreDetailsRef} style={{ scrollMarginTop: "7rem" }}>
-                  <summary>
-                    Status dan rincian {selectedSegment.totalCores} core
-                  </summary>
-                  {selectedSegment.source !== "managed" && (
-                    <div className="core-verification-panel small mt-2 mb-2 rounded border p-2">
-                      <b>
-                        {selectedSegment.attributes?.__coreUsageVerification &&
-                        typeof selectedSegment.attributes
-                          .__coreUsageVerification === "object" &&
-                        (
-                          selectedSegment.attributes
-                            .__coreUsageVerification as Record<string, unknown>
-                        ).verified === true
-                          ? "Kapasitas terverifikasi"
-                          : "Verifikasi pemakaian KMZ"}
-                      </b>
-                      {selectedSegment.attributes?.__coreUsageVerification &&
-                      typeof selectedSegment.attributes
-                        .__coreUsageVerification === "object" &&
-                      (
-                        selectedSegment.attributes
-                          .__coreUsageVerification as Record<string, unknown>
-                      ).verified === true ? (
-                        <small className="d-block text-secondary">
-                          Sumber:{" "}
-                          {String(
-                            (
-                              selectedSegment.attributes
-                                .__coreUsageVerification as Record<
-                                string,
-                                unknown
-                              >
-                            ).source ?? "—"
-                          )}{" "}
-                          ·{" "}
-                          {String(
-                            (
-                              selectedSegment.attributes
-                                .__coreUsageVerification as Record<
-                                string,
-                                unknown
-                              >
-                            ).verifiedAt ?? ""
-                          )}
-                        </small>
-                      ) : (
-                        <small className="d-block text-secondary">
-                          Periksa status setiap core dari catatan lapangan atau
-                          inventaris, lalu isi sumber dan catatan pemeriksaan.
-                        </small>
-                      )}
-                      <div className="mt-2">
-                        <div className="row g-2">
-                          <div className="col-sm-5">
-                            <select
-                              aria-label="Sumber verifikasi"
-                              className="form-select form-select-sm"
-                              onChange={(event) =>
-                                setCoreVerificationSource(event.target.value)
-                              }
-                              value={coreVerificationSource}
-                            >
-                              <option>Survei lapangan</option>
-                              <option>Data operasional</option>
-                              <option>Dokumen inventaris</option>
-                            </select>
-                          </div>
-                          <div className="col-sm-7">
-                            <input
-                              aria-label="Catatan verifikasi"
-                              className="form-control form-control-sm"
-                              maxLength={500}
-                              onChange={(event) =>
-                                setCoreVerificationNote(event.target.value)
-                              }
-                              placeholder="Catatan / referensi pemeriksaan (opsional)"
-                              value={coreVerificationNote}
-                            />
-                          </div>
-                        </div>
-                        <div className="d-flex align-items-center flex-wrap gap-2 mt-2">
-                          <button
-                            className="btn btn-sm btn-outline-primary"
-                            disabled={
-                              verifyCoreUsage.isPending ||
-                              Object.values(pendingCoreStatuses).some((change) =>
-                                Object.values(change.endConnections ?? {}).some(
-                                  (connection) =>
-                                    connection?.connectionType === "splice" &&
-                                    (!connection.peerSegmentId ||
-                                      !connection.peerCoreNumber ||
-                                      !connection.peerSide ||
-                                      (connection.peerSide === "R" &&
-                                        !Number.isFinite(connection.peerRouteMeasureM)))
-                                ) ||
-                                Object.values(change.endConnections ?? {}).some(
-                                  (connection) =>
-                                    connection?.connectionType === "device_port" &&
-                                    !connection.portReference.trim()
-                                ) ||
-                                change.midspanConnections?.some((draft) => {
-                                  if (
-                                    !draft.nodeAssetId ||
-                                    draft.routeMeasureM === null ||
-                                    !draft.connection
-                                  ) return true;
-                                  if (draft.connection.connectionType === "splice") {
-                                    return !draft.connection.peerSegmentId ||
-                                      !draft.connection.peerCoreNumber ||
-                                      !draft.connection.peerSide ||
-                                      (draft.connection.peerSide === "R" &&
-                                        !Number.isFinite(draft.connection.peerRouteMeasureM));
-                                  }
-                                  return draft.connection.connectionType === "device_port" &&
-                                    !draft.connection.portReference.trim();
-                                })
-                              ) ||
-                              (isCoreVerificationExpanded &&
-                                coresQuery.data?.length !==
-                                  selectedSegment.totalCores)
-                            }
-                            onClick={() => {
-                              if (
-                                !isCoreUsageVerified(selectedSegment) &&
-                                !isCoreVerificationExpanded
-                              ) {
-                                setIsCoreVerificationExpanded(true);
-                                return;
-                              }
-                              const endpointsToSave: Partial<Record<CoreSide, string>> = {};
-                              for (const change of Object.values(
-                                pendingCoreStatuses
-                              )) {
-                                for (const side of ["A", "B"] as const) {
-                                  const connection = change.endConnections?.[side];
-                                  const savedEndpoint = coreEndpointsQuery.data?.find(
-                                    (item) => item.side === side
-                                  )?.endpoint;
-                                  if (
-                                    connection &&
-                                    !Object.hasOwn(endpointsToSave, side) &&
-                                    !savedEndpoint
-                                  ) {
-                                    const suggestedNode = effectiveEndpointNodeId(side);
-                                    if (suggestedNode) endpointsToSave[side] = suggestedNode;
-                                  }
-                                }
-                              }
-                              verifyCoreUsage.mutate({
-                                coreStatuses: Object.entries(pendingCoreStatuses).map(
-                                  ([coreNumber, change]) => ({
-                                    coreNumber: Number(coreNumber),
-                                    status: change.status,
-                                    endConnections: change.endConnections,
-                                    midspanConnections: change.midspanConnections?.map(
-                                      ({ nodeAssetId, routeMeasureM, routePhysicalSide, connection }) => ({
-                                        nodeAssetId,
-                                        routeMeasureM,
-                                        routePhysicalSide,
-                                        connection,
-                                      })
-                                    ),
-                                  })
-                                ),
-                                segmentEndpoints: endpointsToSave,
-                              });
-                            }}
-                            type="button"
-                          >
-                            {verifyCoreUsage.isPending
-                              ? "Menyimpan..."
-                              : isCoreUsageVerified(selectedSegment)
-                                ? "Simpan perubahan"
-                                : isCoreVerificationExpanded
-                                  ? "Simpan dan verifikasi kabel"
-                                  : "Verifikasi kabel"}
-                          </button>
-                          {Object.keys(pendingCoreStatuses).length > 0 && (
-                            <small className="text-warning" role="status">
-                              Perubahan titik ujung atau sambungan core belum disimpan.
-                            </small>
-                          )}
-                        </div>
-                        {!coresQuery.isPending &&
-                          !coresQuery.isError &&
-                          coresQuery.data?.length !==
-                            selectedSegment.totalCores && (
-                          <small className="d-block text-warning mt-1">
-                            Jumlah core tercatat ({coresQuery.data?.length ?? 0}
-                            ) belum sama dengan total KMZ (
-                            {selectedSegment.totalCores}).
-                          </small>
-                        )}
-                        {verifyCoreUsage.error && (
-                          <small className="d-block text-danger mt-1">
-                            {verifyCoreUsage.error instanceof Error
-                              ? verifyCoreUsage.error.message
-                              : "Verifikasi gagal disimpan."}
-                          </small>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                  {isCoreUsageVerified(selectedSegment) ||
-                  isCoreVerificationExpanded ? (
-                    coresQuery.isPending ? (
-                      <small>Memuat status core...</small>
-                    ) : coresQuery.isError ? (
-                      <small className="text-danger">
-                        Status core tidak dapat dimuat.
-                      </small>
-                    ) : coresQuery.data?.length ? (
-                      <>
-                        <div className="core-status-list">
-                          {visibleCores.map((core) => {
-                            const change = pendingCoreStatuses[core.coreNumber];
-                            const status = change?.status ?? core.status;
-                            const getEndDraft = (side: CoreSide): CoreEndDraft => {
-                              if (
-                                change?.endConnections &&
-                                Object.hasOwn(change.endConnections, side)
-                              ) {
-                                return change.endConnections[side] ?? null;
-                              }
-                              const saved = side === "A" ? core.endA : core.endB;
-                              if (saved?.connectionType === "splice") {
-                                return {
-                                  connectionType: "splice",
-                                  peerSegmentId: saved.peerSegmentId ?? undefined,
-                                  peerCoreNumber: saved.peerCoreNumber ?? undefined,
-                                  peerSide: saved.peerSide ?? undefined,
-                                  peerRoutePhysicalSide: saved.peerRoutePhysicalSide ?? null,
-                                  peerRouteMeasureM: saved.peerRouteMeasureM == null
-                                    ? undefined
-                                    : Number(saved.peerRouteMeasureM),
-                                };
-                              }
-                              if (saved?.connectionType === "device_port") {
-                                return {
-                                  connectionType: "device_port",
-                                  portReference: saved.portReference ?? "",
-                                };
-                              }
-                              return saved?.connectionType === "termination"
-                                ? { connectionType: "termination" }
-                                : null;
-                            };
-                            const setEndDraft = (
-                              side: CoreSide,
-                              connection: CoreEndDraft
-                            ) =>
-                              setPendingCoreStatuses((current) => {
-                                const previous = current[core.coreNumber];
-                                return {
-                                  ...current,
-                                  [core.coreNumber]: {
-                                    status:
-                                      previous?.status ??
-                                      (core.status as "Available" | "Used"),
-                                    endConnections: {
-                                      ...previous?.endConnections,
-                                      [side]: connection,
-                                    },
-                                  },
-                                };
-                              });
-                            const getMidspanDrafts = (): MidspanConnectionDraft[] => {
-                              if (change?.midspanConnections) {
-                                return change.midspanConnections;
-                              }
-                              return (core.midspanConnections ?? []).map((record) => ({
-                                draftId: record.id,
-                                nodeAssetId: record.nodeAssetId,
-                                routeMeasureM: Number(record.routeMeasureM),
-                                routePhysicalSide: record.routePhysicalSide ?? null,
-                                connection:
-                                  record.connectionType === "splice"
-                                    ? {
-                                        connectionType: "splice" as const,
-                                        peerSegmentId: record.peerSegmentId ?? undefined,
-                                        peerCoreNumber: record.peerCoreNumber ?? undefined,
-                                        peerSide: record.peerSide ?? undefined,
-                                        peerRoutePhysicalSide: record.peerRoutePhysicalSide ?? null,
-                                        peerRouteMeasureM: record.peerRouteMeasureM == null
-                                          ? undefined
-                                          : Number(record.peerRouteMeasureM),
-                                      }
-                                    : record.connectionType === "device_port"
-                                      ? { connectionType: "device_port" as const, portReference: record.portReference ?? "" }
-                                      : { connectionType: "termination" as const },
-                              }));
-                            };
-                            const setMidspanDrafts = (
-                              drafts: MidspanConnectionDraft[]
-                            ) =>
-                              setPendingCoreStatuses((current) => {
-                                const previous = current[core.coreNumber];
-                                return {
-                                  ...current,
-                                  [core.coreNumber]: {
-                                    status:
-                                      previous?.status ??
-                                      (core.status as "Available" | "Used"),
-                                    endConnections: previous?.endConnections,
-                                    midspanConnections: drafts,
-                                  },
-                                };
-                              });
-                            return (
-                              <div
-                                className={`core-status-row${status === "Used" ? " is-used" : ""}${expandedCoreConnections[core.coreNumber] ? " is-expanded" : ""}`}
-                                key={core.coreNumber}
-                              >
-                                <div className="core-status-primary">
-                                  <span>Core {core.coreNumber}</span>
-                                  {core.status === "Booked" ? (
-                                    <span
-                                      className="status-pill is-booked"
-                                      title={`PIC customer: ${core.picCustomer ?? "—"} · PIC presales: ${core.picPresales ?? "—"}`}
-                                    >
-                                      Booked · {core.customer}
-                                    </span>
-                                  ) : (
-                                    <select
-                                      aria-label={`Status Core ${core.coreNumber}`}
-                                      className="form-select form-select-sm"
-                                      onChange={(event) => {
-                                        const nextStatus = event.target.value as
-                                          | "Available"
-                                          | "Used";
-                                        setPendingCoreStatuses((current) => ({
-                                          ...current,
-                                          [core.coreNumber]: {
-                                            status: nextStatus,
-                                            endConnections:
-                                              current[core.coreNumber]
-                                                ?.endConnections,
-                                            midspanConnections:
-                                              current[core.coreNumber]
-                                                ?.midspanConnections,
-                                          },
-                                        }));
-                                      }}
-                                      value={status}
-                                    >
-                                      <option value="Available">Tersedia</option>
-                                      <option value="Used">Terpakai</option>
-                                    </select>
-                                  )}
-                                </div>
-                                <details
-                                  className="core-end-connections-details"
-                                  onToggle={(event) => {
-                                    const isOpen = event.currentTarget.open;
-                                    setExpandedCoreConnections((current) => ({
-                                      ...current,
-                                      [core.coreNumber]: isOpen,
-                                    }));
-                                  }}
-                                  open={expandedCoreConnections[core.coreNumber] ?? false}
-                                >
-                                  <summary>
-                                    Sambungan core
-                                    <span>
-                                      {(["A", "B"] as const)
-                                        .map((side) => {
-                                          const end = side === "A" ? core.endA : core.endB;
-                                          const connection = getEndDraft(side);
-                                          const peerQuery = side === "A" ? corePeerAQuery : corePeerBQuery;
-                                          const selectedPeer = connection?.connectionType === "splice"
-                                            ? peerQuery.data?.find((peer) =>
-                                                peer.peerSegmentId === connection.peerSegmentId &&
-                                                peer.peerCoreNumber === connection.peerCoreNumber &&
-                                                peer.peerSide === connection.peerSide &&
-                                                (peer.peerSide !== "R" ||
-                                                  Math.abs(Number(peer.peerRouteMeasureM) - Number(connection.peerRouteMeasureM)) < 0.02)
-                                              )
-                                            : undefined;
-                                          const targetSegmentName = selectedPeer?.peerSegmentName ??
-                                            (connection?.connectionType === "splice" &&
-                                              end != null &&
-                                              connection.peerSegmentId === end.peerSegmentId
-                                              ? end.peerSegmentName
-                                              : null);
-                                          const target =
-                                            connection?.connectionType === "splice"
-                                              ? connection.peerSegmentId
-                                                ? connection.peerCoreNumber
-                                                  ? `Core ${connection.peerCoreNumber} pada ${targetSegmentName ?? "kabel tujuan"}`
-                                                  : `Pilih core pada ${targetSegmentName ?? "kabel tujuan"}`
-                                                : "Tujuan belum dipilih"
-                                              : connection?.connectionType === "device_port"
-                                                ? `Port ${connection.portReference || "belum diisi"}`
-                                                : connection?.connectionType === "termination"
-                                                  ? "Berakhir di aset"
-                                                  : end?.nodeAssetName
-                                                    ? "Belum dicatat"
-                                                    : "Titik ujung belum dipilih";
-                                          return `Ujung ${side} kabel ini: ${target}`;
-                                        })
-                                        .join(" · ")}
-                                      {` · ${getMidspanDrafts().length} titik di jalur`}
-                                    </span>
-                                  </summary>
-                                  <div className="core-end-editors">
-                                    {(["A", "B"] as const).map((side) => {
-                                      const savedEnd = side === "A" ? core.endA : core.endB;
-                                      const connection = getEndDraft(side);
-                                      const nodeAssetId = effectiveEndpointNodeId(side);
-                                      const peerQuery = side === "A" ? corePeerAQuery : corePeerBQuery;
-                                      const peerOptions = (peerQuery.data ?? []).filter((peer) => {
-                                        const isCurrentReciprocal =
-                                          peer.connectedSegmentId === selectedSegment.id &&
-                                          peer.connectedCoreNumber === core.coreNumber &&
-                                          peer.connectedSide === side;
-                                        return !peer.isOccupied || isCurrentReciprocal;
-                                      });
-                                      return (
-                                        <section className="core-end-editor" key={side}>
-                                          <div className="core-end-editor-heading">
-                                            <strong>Ujung {side} kabel ini</strong>
-                                            <span>
-                                              {savedEnd?.nodeAssetName ??
-                                                coreEndpointsQuery.data?.find((item) => item.side === side)?.candidates.find((item) => item.id === nodeAssetId)?.name ??
-                                                "Titik belum ditentukan"}
-                                            </span>
-                                          </div>
-                                          <label htmlFor={`core-${core.coreNumber}-${side}-connection`}>
-                                            Sambungan pada ujung kabel ini
-                                          </label>
-                                          <select
-                                            className="form-select form-select-sm"
-                                            disabled={!nodeAssetId || core.status === "Booked"}
-                                            id={`core-${core.coreNumber}-${side}-connection`}
-                                            onChange={(event) => {
-                                              const value = event.target.value;
-                                              if (!value) {
-                                                setEndDraft(side, null);
-                                              } else if (value === "splice") {
-                                                setEndDraft(
-                                                  side,
-                                                  connection?.connectionType === "splice"
-                                                    ? connection
-                                                    : { connectionType: "splice" }
-                                                );
-                                              } else {
-                                                setEndDraft(side, { connectionType: "termination" });
-                                              }
-                                            }}
-                                            value={connection?.connectionType ?? ""}
-                                          >
-                                            <option value="">Belum dicatat</option>
-                                            {connection?.connectionType === "device_port" && (
-                                              <option disabled value="device_port">Port perangkat · data lama</option>
-                                            )}
-                                            <option value="splice">Disambung ke core kabel lain</option>
-                                            <option value="termination">Berakhir di aset ini</option>
-                                          </select>
-                                          {connection?.connectionType === "splice" && (
-                                            <CorePeerSelector
-                                              connection={connection}
-                                              disabled={core.status === "Booked" || !nodeAssetId}
-                                              error={peerQuery.isError}
-                                              idPrefix={`core-${core.coreNumber}-${side}-peer`}
-                                              loading={peerQuery.isPending}
-                                              onChange={(nextConnection) => setEndDraft(side, nextConnection)}
-                                              peers={peerOptions}
-                                            />
-                                          )}
-                                          {connection?.connectionType === "device_port" && (
-                                            <small className="text-secondary">
-                                              Catatan port lama: {connection.portReference || "tanpa nomor"}. Pilihan ini tidak tersedia untuk sambungan baru.
-                                            </small>
-                                          )}
-                                          {connection?.connectionType === "termination" && (
-                                            <small className="text-secondary">
-                                              Core berakhir di {savedEnd?.nodeAssetName ?? "titik ujung yang dipilih"}.
-                                            </small>
-                                          )}
-                                        </section>
-                                      );
-                                    })}
-                                  </div>
-                                  <section className="core-midspan-editor">
-                                    <div className="core-midspan-heading">
-                                      <div>
-                                        <strong>Sambungan di sepanjang jalur</strong>
-                                        <small>
-                                          Catat tiap titik akses tengah kabel. Titik dipilih dari aset yang dekat dengan jalur.
-                                        </small>
-                                      </div>
-                                      <button
-                                        className="btn btn-sm btn-outline-primary"
-                                        disabled={core.status === "Booked"}
-                                        onClick={() =>
-                                          setMidspanDrafts([
-                                            ...getMidspanDrafts(),
-                                            {
-                                              draftId: crypto.randomUUID(),
-                                              nodeAssetId: "",
-                                              routeMeasureM: null,
-                                              connection: null,
-                                            },
-                                          ])
-                                        }
-                                        type="button"
-                                      >
-                                        Tambah titik sambungan
-                                      </button>
-                                    </div>
-                                    {coreRouteNodesQuery.isPending ? (
-                                      <small className="text-secondary">Memuat aset di sepanjang jalur…</small>
-                                    ) : coreRouteNodesQuery.isError ? (
-                                      <small className="text-danger">Daftar aset di sepanjang jalur tidak dapat dimuat.</small>
-                                    ) : coreRouteNodesQuery.data?.length ? (
-                                      getMidspanDrafts().length ? (
-                                        <div className="core-midspan-list">
-                                          {getMidspanDrafts().map((draft) => {
-                                            const peerQuery = midspanPeerQueriesByKey.get(
-                                              `${core.coreNumber}:${draft.draftId}`
-                                            );
-                                            const peerOptions = (peerQuery?.data ?? []).filter((peer) => {
-                                              const isCurrentReciprocal =
-                                                peer.connectedSegmentId === selectedSegment?.id &&
-                                                peer.connectedCoreNumber === core.coreNumber &&
-                                                peer.connectedSide === "R" &&
-                                                Math.abs(Number(peer.connectedRouteMeasureM) - Number(draft.routeMeasureM)) < 0.02;
-                                              return !peer.isOccupied || isCurrentReciprocal;
-                                            });
-                                            const updateDraft = (
-                                              update: Partial<MidspanConnectionDraft>
-                                            ) =>
-                                              setMidspanDrafts(
-                                                getMidspanDrafts().map((item) =>
-                                                  item.draftId === draft.draftId
-                                                    ? { ...item, ...update }
-                                                    : item
-                                                )
-                                              );
-                                            return (
-                                              <div className="core-midspan-row" key={draft.draftId}>
-                                                <div className="core-midspan-location">
-                                                  <label htmlFor={`core-${core.coreNumber}-midspan-${draft.draftId}-node`}>
-                                                    Titik sambungan
-                                                  </label>
-                                                  <select
-                                                    className="form-select form-select-sm"
-                                                    disabled={core.status === "Booked"}
-                                                    id={`core-${core.coreNumber}-midspan-${draft.draftId}-node`}
-                                                    onChange={(event) => {
-                                                      const node = coreRouteNodesQuery.data?.find(
-                                                        (candidate) => candidate.id === event.target.value
-                                                      );
-                                                      updateDraft({
-                                                        nodeAssetId: node?.id ?? "",
-                                                        routeMeasureM: node ? Number(node.routeMeasureM) : null,
-                                                        routePhysicalSide: null,
-                                                        connection: null,
-                                                      });
-                                                    }}
-                                                    value={draft.nodeAssetId}
-                                                  >
-                                                    <option value="">Pilih aset di sepanjang jalur</option>
-                                                    {coreRouteNodesQuery.data.map((node) => (
-                                                      <option key={node.id} value={node.id}>
-                                                        {node.name} · {node.type ?? "Aset"} · {Number(node.routeMeasureM).toFixed(0)} m dari Ujung A · {Number(node.distanceToRoute).toFixed(0)} m dari jalur
-                                                      </option>
-                                                    ))}
-                                                  </select>
-                                                  {draft.routeMeasureM !== null && (
-                                                    <small>
-                                                      Posisi jalur: {draft.routeMeasureM.toFixed(1)} m dari Ujung A
-                                                    </small>
-                                                  )}
-                                                </div>
-                                                <div className="core-midspan-connection">
-                                                  <label htmlFor={`core-${core.coreNumber}-midspan-${draft.draftId}-physical-side`}>
-                                                    Sisi core yang tersambung
-                                                  </label>
-                                                  <select
-                                                    className="form-select form-select-sm"
-                                                    disabled={!draft.nodeAssetId || core.status === "Booked"}
-                                                    id={`core-${core.coreNumber}-midspan-${draft.draftId}-physical-side`}
-                                                    value={draft.routePhysicalSide ?? ""}
-                                                    onChange={(event) => updateDraft({
-                                                      routePhysicalSide: event.target.value === "toward_A" || event.target.value === "toward_B"
-                                                        ? event.target.value
-                                                        : null,
-                                                    })}
-                                                  >
-                                                    <option value="">Belum diketahui</option>
-                                                    <option value="toward_A">Sisi menuju ujung A kabel ini</option>
-                                                    <option value="toward_B">Sisi menuju ujung B kabel ini</option>
-                                                  </select>
-                                                  <label htmlFor={`core-${core.coreNumber}-midspan-${draft.draftId}-type`}>
-                                                    Sambungan di titik ini
-                                                  </label>
-                                                  <select
-                                                    className="form-select form-select-sm"
-                                                    disabled={!draft.nodeAssetId || core.status === "Booked"}
-                                                    id={`core-${core.coreNumber}-midspan-${draft.draftId}-type`}
-                                                    onChange={(event) => {
-                                                      const value = event.target.value;
-                                                      const connection: CoreEndDraft =
-                                                        value === "splice"
-                                                          ? draft.connection?.connectionType === "splice"
-                                                            ? draft.connection
-                                                            : { connectionType: "splice" }
-                                                          : value === "termination"
-                                                            ? { connectionType: "termination" }
-                                                            : null;
-                                                      updateDraft({ connection });
-                                                    }}
-                                                    value={draft.connection?.connectionType ?? ""}
-                                                  >
-                                                    <option value="">Pilih jenis sambungan</option>
-                                                    {draft.connection?.connectionType === "device_port" && (
-                                                      <option disabled value="device_port">Port perangkat · data lama</option>
-                                                    )}
-                                                    <option value="splice">Disambung ke core kabel lain</option>
-                                                    <option value="termination">Berakhir di aset ini</option>
-                                                  </select>
-                                                  {draft.connection?.connectionType === "splice" && (
-                                                    <CorePeerSelector
-                                                      connection={draft.connection}
-                                                      disabled={core.status === "Booked"}
-                                                      error={peerQuery?.isError ?? false}
-                                                      idPrefix={`core-${core.coreNumber}-midspan-${draft.draftId}-peer`}
-                                                      loading={peerQuery?.isPending ?? false}
-                                                      onChange={(connection) => updateDraft({ connection })}
-                                                      peers={peerOptions}
-                                                    />
-                                                  )}
-                                                  {draft.connection?.connectionType === "device_port" && (
-                                                    <small className="text-secondary">
-                                                      Catatan port lama: {draft.connection.portReference || "tanpa nomor"}. Pilihan ini tidak tersedia untuk sambungan baru.
-                                                    </small>
-                                                  )}
-                                                </div>
-                                                <button
-                                                  aria-label="Hapus titik sambungan"
-                                                  className="btn btn-sm btn-outline-secondary core-midspan-remove"
-                                                  disabled={core.status === "Booked"}
-                                                  onClick={() =>
-                                                    setMidspanDrafts(
-                                                      getMidspanDrafts().filter(
-                                                        (item) => item.draftId !== draft.draftId
-                                                      )
-                                                    )
-                                                  }
-                                                  type="button"
-                                                >
-                                                  Hapus
-                                                </button>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      ) : (
-                                        <small className="text-secondary">Belum ada sambungan yang dicatat di sepanjang kabel.</small>
-                                      )
-                                    ) : (
-                                      <small className="text-secondary">
-                                        Tidak ada aset KMZ di dekat bagian tengah jalur kabel. Pastikan titik akses sudah tercatat sebagai aset jaringan.
-                                      </small>
-                                    )}
-                                  </section>
-                                </details>
-                                {core.legacyConnectedAssetId &&
-                                  !core.endA?.connectionType &&
-                                  !core.endB?.connectionType &&
-                                  !(core.midspanConnections?.length) && (
-                                    <small className="core-legacy-connection-note">
-                                      Catatan sambungan lama perlu diperiksa: {core.legacyConnectedAssetName ?? core.legacyConnectedAssetId}
-                                      {core.legacyConnectedSide
-                                        ? ` · ${core.legacyConnectedSide === "R" ? "posisi lama di sepanjang jalur" : `Ujung ${core.legacyConnectedSide}`}`
-                                        : ""}.
-                                    </small>
-                                  )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                        {(corePeerAQuery.isError || corePeerBQuery.isError) && (
-                          <small className="d-block text-danger mt-2">
-                            Daftar kabel di titik sambungan tidak dapat dimuat.
-                          </small>
-                        )}
-                        {coreConnectionSummary.length > 0 && (
-                          <div className="core-destination-summary">
-                            <div className="core-destination-summary-header">
-                              <strong>
-                                Core dengan sambungan tercatat
-                              </strong>
-                              <span>
-                                {coreConnectionSummary.reduce((sum, item) => sum + item.count, 0)} sambungan
-                              </span>
-                            </div>
-                            <ul
-                              aria-label="Daftar tujuan core"
-                              className="core-destination-list"
-                            >
-                              {coreConnectionSummary.map((destination) => (
-                                <li
-                                  key={destination.key}
-                                >
-                                  <span className="core-destination-count">
-                                    {destination.count} core
-                                  </span>
-                                  <strong>{destination.nodeAssetName}</strong>
-                                  <span className="core-destination-side">
-                                    {destination.side === "R"
-                                      ? `Jalur kabel ini · ${Number(destination.routeMeasureM).toFixed(0)} m dari Ujung A`
-                                      : `Ujung ${destination.side} kabel ini`}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <small className="text-secondary">
-                        Belum ada core terpasang.
-                      </small>
-                    )
-                  ) : (
-                    <small className="core-lock-note" role="status">
-                      <i
-                        aria-hidden="true"
-                        className="bi bi-info-circle me-1"
-                      />
-                      Status core tersedia setelah kapasitas kabel diverifikasi.
-                    </small>
-                  )}
-                  {(isCoreUsageVerified(selectedSegment) ||
-                    isCoreVerificationExpanded) &&
-                    Boolean(coresQuery.data?.length) && (
-                      <nav
-                        aria-label="Pagination status core"
-                        className="core-pagination"
-                      >
-                        <label htmlFor="core-page-size">Per halaman</label>
-                        <select
-                          className="form-select form-select-sm"
-                          id="core-page-size"
-                          onChange={(event) =>
-                            setCorePageSize(Number(event.target.value))
-                          }
-                          value={corePageSize}
-                        >
-                          {[5, 10, 20, 50].map((size) => (
-                            <option key={size} value={size}>
-                              {size}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="core-pagination-controls">
-                          <button
-                            className="btn btn-sm btn-outline-secondary"
-                            disabled={corePage <= 1}
-                            onClick={() =>
-                              setCorePage((page) => Math.max(1, page - 1))
-                            }
-                            type="button"
-                          >
-                            Sebelumnya
-                          </button>
-                          <small>
-                            Halaman {corePage} dari {corePageCount}
-                          </small>
-                          <button
-                            className="btn btn-sm btn-outline-secondary"
-                            disabled={corePage >= corePageCount}
-                            onClick={() =>
-                              setCorePage((page) =>
-                                Math.min(corePageCount, page + 1)
-                              )
-                            }
-                            type="button"
-                          >
-                            Berikutnya
-                          </button>
-                        </div>
-                      </nav>
-                    )}
-                </details>
+                <div hidden={activeCableTab !== "details"}>
                 <details className="core-list-details">
                   <summary>
-                    Waiting list ·{" "}
+                    Waiting list,{" "}
                     {
                       bookings.filter(
                         (booking) =>
@@ -6325,7 +4764,7 @@ export function MapPage() {
                             key={booking.id}
                           >
                             <b>
-                              {index + 1}. {booking.customer} · {booking.cores}{" "}
+                              {index + 1}. {booking.customer}, {booking.cores}{" "}
                               core
                             </b>
                             <small>
@@ -6431,7 +4870,7 @@ export function MapPage() {
                       rows={[
                         {
                           label: "Standar legenda",
-                          value: `${selectedLegend?.category} · ${selectedLegend?.termination} · garis ${selectedLegend?.cableLineWidth ?? "—"} px`,
+                          value: `${selectedLegend?.category}, ${selectedLegend?.termination}, garis ${selectedLegend?.cableLineWidth ?? "—"} px`,
                         },
                         {
                           label: "Tipe kabel",
@@ -6608,7 +5047,7 @@ export function MapPage() {
                     },
                     {
                       label: "Standar legenda",
-                      value: `${selectedLegend?.category} · ${selectedLegend?.termination} · ikon ${selectedLegend?.size}× · label ${selectedLegend?.labelSize}×`,
+                      value: `${selectedLegend?.category}, ${selectedLegend?.termination}, ikon ${selectedLegend?.size}×, label ${selectedLegend?.labelSize}×`,
                     },
                   ]}
                 />

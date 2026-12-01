@@ -68,7 +68,7 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
       className="mt-3 rounded border p-3"
     >
       <h4 className="h6">
-        Terminasi sekitar · radius {data.searchRadiusMeters} m
+        Terminasi sekitar, radius {data.searchRadiusMeters} m
       </h4>
       <p className="small text-secondary">
         Perkiraan ujung kabel berdasarkan posisi pada peta, bukan arah layanan.
@@ -87,7 +87,7 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
           {data.points.map((point) => (
             <details className="border-top py-2" key={point.id}>
               <summary>
-                <b>{point.name}</b> · {point.type} ·{" "}
+                <b>{point.name}</b>, {point.type},{" "}
                 {Math.round(point.distance)} m
               </summary>
               <DetailTable
@@ -126,7 +126,7 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
                         label: "Relasi",
                         value: cable.recorded
                           ? "Relasi tercatat"
-                          : `Kabel dekat pada peta · perlu verifikasi · ${formatDistance(cable.distanceMeters)} dari titik`,
+                          : `Kabel dekat pada peta, perlu verifikasi, ${formatDistance(cable.distanceMeters)} dari titik`,
                       },
                       {
                         label: "Total core",

@@ -842,12 +842,12 @@ export function createNetworkAssetChooserContent(
       const option = document.createElement("button");
       option.type = "button";
       option.className = "map-asset-choice-option";
-      option.setAttribute("aria-label", `Pilih ${assetIconCategory(asset)} · ${asset.name}`);
+      option.setAttribute("aria-label", `Pilih ${assetIconCategory(asset)}, ${asset.name}`);
       const name = document.createElement("span");
       name.className = "map-asset-choice-name";
       name.textContent = asset.name;
       const category = document.createElement("small");
-      category.textContent = `${assetIconCategory(asset)}${asset.area ? ` · ${asset.area}` : ""}`;
+      category.textContent = `${assetIconCategory(asset)}${asset.area ? `, ${asset.area}` : ""}`;
       option.append(name, category);
       option.addEventListener("click", () => onSelect(asset));
       list.append(option);

@@ -80,12 +80,12 @@ export function CablePlanDetails({
 
         return (
           <section
-            aria-label={`${label} · ${cable.type}`}
+            aria-label={`${label}, ${cable.type}`}
             className="cable-plan-item"
             key={`${index}-${cable.type}`}
           >
             <h4 className="cable-plan-item-title">
-              {label} <span>· {cable.type}</span>
+              {label} <span>, {cable.type}</span>
             </h4>
             <DetailTable
               className="cable-plan-facts-table"

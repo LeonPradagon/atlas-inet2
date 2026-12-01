@@ -425,7 +425,7 @@ test("connection endpoint requires authentication before analysis; saves ADDRESS
   const rejected = new AtlasController(
     {},
     {
-      requireUser: async () => {
+      requireAnalysisUser: async () => {
         throw new Error("unauthorized");
       },
     },
@@ -449,7 +449,7 @@ test("connection endpoint requires authentication before analysis; saves ADDRESS
         return "history";
       },
     },
-    { requireUser: async () => ({ id: "user" }) },
+    { requireAnalysisUser: async () => ({ id: "user" }) },
     {},
     {},
     {},

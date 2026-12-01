@@ -1,4 +1,5 @@
 import { useSurveyStatus, type SurveySource } from "../analysis/SurveyBookingAction";
+import { coreReference } from "../../lib/core-reference";
 import { advanceAnalysisBookings, readAnalysisBookings } from "./analysisBookingDraft";
 import { BookingStatusBadge, bookingDisplayStatus, bookingStatusLabel, type BookingDisplayStatus } from "./BookingStatusBadge";
 import { notify } from "../../components/Snackbar";
@@ -705,6 +706,7 @@ export function CoreBookingPage() {
                     <td>{booking.picPresales}</td>
                     <td>
                       <BookingStatusBadge status={bookingDisplayStatus(booking)} />
+                      {booking.connectionReviewRequired && <small className="d-block mt-1 text-warning">Sambungan perlu diperiksa ulang</small>}
                     </td>
                     <td className="text-body-secondary text-nowrap">
                       {new Date(booking.requestedAt).toLocaleDateString(
@@ -900,12 +902,12 @@ export function CoreBookingPage() {
                 )}
                 {pricedSpans.map(({ meters, item, totalCents }, index) => (
                   <div className="mb-2" key={index}>
-                    <label className="form-label" htmlFor={`new-cable-${index}`}>Ruas baru {index + 1} · {meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m</label>
+                    <label className="form-label" htmlFor={`new-cable-${index}`}>Ruas baru {index + 1} ({meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m)</label>
                     <select id={`new-cable-${index}`} className="form-select" required value={cableChoices[index] ?? ""} onChange={(event) => setCableChoices((current) => ({ ...current, [index]: event.target.value }))}>
                       <option value="">Pilih kabel</option>
                       {cableCatalog.map((entry) => (
                         <option key={entry.id} value={entry.id} disabled={entry.price <= 0 || entry.cableCores < requiredCableCores}>
-                          {entry.name} · {entry.cableCores} core · {entry.price <= 0 ? "Tarif belum diatur" : `${rupiahFromCents(Math.round(entry.price * 100))}/m`}{entry.cableCores < requiredCableCores ? " · Kapasitas kurang" : ""}
+                          {entry.name} ({entry.cableCores} core), {entry.price <= 0 ? "tarif belum diatur" : `${rupiahFromCents(Math.round(entry.price * 100))}/m`}{entry.cableCores < requiredCableCores ? " (kapasitas kurang)" : ""}
                         </option>
                       ))}
                     </select>
@@ -946,7 +948,7 @@ export function CoreBookingPage() {
                 <div><strong>{customer}</strong><span className="d-block">{estimate.label}</span></div>
                 <div>
                   <strong>{(estimate.spans?.length || estimate.rateCents > 0) ? rupiahFromCents(estimate.totalCents) : "Tarif belum tersedia"}</strong>
-                  <small className="d-block text-body-secondary">{estimate.meters.toLocaleString("id-ID")} m · Perlu survei</small>
+                  <small className="d-block text-body-secondary">{estimate.meters.toLocaleString("id-ID")} m. Perlu survei.</small>
                 </div>
               </div>
             ))}
@@ -1189,7 +1191,7 @@ function BookingDevicePicker({
         <option value="">Pilih {label.toLowerCase()}</option>
         {devices.map((device) => (
           <option key={device.id} value={device.id} disabled={device.id === excludedId}>
-            {device.name}{device.type ? ` · ${device.type}` : ""}
+            {device.name}{device.type ? ` (${device.type})` : ""}
           </option>
         ))}
       </select>
@@ -1247,7 +1249,7 @@ function BookingRouteOption({
         </span>
         <span id={summaryId} className="booking-route-capacity">
           <strong>{option.availableCores} core tersedia</strong>
-          {!routeMeetsSpanCounts(option, spanCounts) && <span>Kapasitas belum cukup · Waiting List</span>}
+          {!routeMeetsSpanCounts(option, spanCounts) && <span>Kapasitas belum cukup. Statusnya akan masuk Waiting List.</span>}
           {spanCounts.every((count) => count > 0) && spanCounts.length > 0 && (
             <span className="w-100">
               <strong>{spanCounts.reduce((sum, count) => sum + count, 0)} alokasi core</strong>
@@ -1372,7 +1374,7 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
           <div className="modal-heading booking-route-detail-heading">
             <div>
               <h3 id={dialogTitleId}>Detail jalur booking</h3>
-              <p className="text-break">{booking.customer} · {booking.id}</p>
+            <p className="text-break">{booking.customer} (ID booking: {booking.id})</p>
             </div>
             <button aria-label="Tutup detail jalur" className="btn-close" onClick={() => setIsOpen(false)} type="button" />
           </div>
@@ -1389,7 +1391,7 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
               {!snapshot?.materialOnly && <div className="booking-price-estimate-item">
                 <div>
                   <strong>Core eksisting</strong>
-                  <small className="d-block">{describeSpanCounts(spanCounts)}{snapshot?.configured && ` · ${rupiahFromCents(snapshot.coreRateCents)} per core`}</small>
+                  <small className="d-block">{describeSpanCounts(spanCounts)}{snapshot?.configured && `. Tarif ${rupiahFromCents(snapshot.coreRateCents)} per core`}</small>
                 </div>
                 <b>{formatBookingEstimate(snapshot?.configured ? snapshot.totalCents : undefined)}</b>
               </div>}
@@ -1397,8 +1399,8 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
                 <div className="booking-price-estimate-item">
                   <div>
                     <strong>Tarik kabel baru</strong>
-                    {cablePlan.spans?.map((span, index) => <small className="d-block" key={index}>Ruas {index + 1} · {span.name} · {span.cableCores} core · {span.meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m × {rupiahFromCents(span.rateCents)}/m</small>)}
-                    <small className="d-block">{cablePlan.label} · {cablePlan.meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m · Perlu survei</small>
+                    {cablePlan.spans?.map((span, index) => <small className="d-block" key={index}>Ruas {index + 1}: {span.name}, {span.cableCores} core, {span.meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m × {rupiahFromCents(span.rateCents)}/m</small>)}
+                    <small className="d-block">{cablePlan.label}, {cablePlan.meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m. Perlu survei.</small>
                   </div>
                   <b>{formatBookingEstimate((cablePlan.spans?.length || cablePlan.rateCents > 0) ? cablePlan.totalCents : undefined)}</b>
                 </div>
@@ -1407,6 +1409,7 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
           </section>
 
           <section className="booking-route-detail-section" aria-labelledby={`${dialogTitleId}-segments`}>
+            {(route.connectionReviewRequired || booking.connectionReviewRequired) && <p className="small text-warning" role="status">Sambungan pada jalur ini perlu diperiksa ulang. Alokasi booking tetap tercatat.</p>}
             <div className="booking-route-detail-segment-heading">
               <h4 id={`${dialogTitleId}-segments`}>Rincian jalur</h4>
               <span>{(route.lengthMeters / 1000).toFixed(2)} km</span>
@@ -1422,12 +1425,12 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
                   <li className="booking-route-detail-segment" key={`${cableId}-${index}`}>
                     <p className="mb-1 fw-semibold text-break">{points[index] || "Belum tercatat"} → {points[index + 1] || "Belum tercatat"}</p>
                     <div className="booking-route-detail-segment-heading">
-                      <strong className="text-break">Segmen {index + 1} · {route.cableNames[index] ?? cableId}</strong>
+                      <strong className="text-break">Segmen {index + 1}: {route.cableNames[index] ?? cableId}</strong>
                       <span>{spanCounts[index] ?? 0} core {hasAllocation ? "dialokasikan" : "diminta"}</span>
                     </div>
                     {numbers.length > 0 && (
                       <small className="d-block text-body-secondary">
-                        {hasAllocation ? "Nomor core" : "Usulan nomor core"}: {numbers.join(", ")}
+                        {hasAllocation ? "Core dialokasikan" : "Usulan core"}: {numbers.map(number => coreReference(number, route.tubeConfigs?.[cableId]).label).join(", ")}
                       </small>
                     )}
                     {ranges.map((range) => (
@@ -1457,8 +1460,8 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
                       return (
                         <small className="d-block" key={pairIndex}>
                           {incoming !== undefined && outgoing !== undefined
-                            ? `Core ${incoming} → Core ${outgoing}`
-                            : `Core ${incoming ?? outgoing} (${incoming === undefined ? "keluar" : "masuk"}) · Tidak dipasangkan`}
+                            ? `${coreReference(incoming, route.tubeConfigs?.[splice.from.cableId]).label} → ${coreReference(outgoing, route.tubeConfigs?.[splice.to.cableId]).label}`
+                            : `${coreReference((incoming ?? outgoing)!, route.tubeConfigs?.[incoming === undefined ? splice.to.cableId : splice.from.cableId]).label} (${incoming === undefined ? "keluar" : "masuk"}, belum dipasangkan)`}
                         </small>
                       );
                     })}

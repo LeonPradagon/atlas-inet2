@@ -91,7 +91,7 @@ export function BookingPricesPage() {
               <div className="pricing-footer-note"><i className="bi bi-info-circle" /><span>Harga Rp0 menandakan nilai belum ditetapkan. Satuan dapat disesuaikan dengan kebutuhan, misalnya meter, core, atau unit.</span></div>
               {user?.role === "ADMIN" ? <div className="pricing-actions">
                 <button className="btn btn-outline-primary atlas-secondary-action" disabled={pricesQuery.isPending || pricesQuery.isError || save.isPending || !hasChanges || !canSave} onClick={() => save.mutate(prices)} type="button"><i aria-hidden="true" className="bi bi-check2-circle atlas-secondary-action-icon" />{save.isPending ? "Menyimpan..." : "Simpan perubahan"}</button>
-              </div> : <span className="pricing-readonly"><i className="bi bi-lock-fill" /> Mode lihat saja · perubahan hanya oleh ADMIN</span>}
+              </div> : <span className="pricing-readonly"><i className="bi bi-lock-fill" /> Mode lihat saja, perubahan hanya oleh ADMIN</span>}
             </div>
           </>}
         </div>

@@ -64,7 +64,7 @@ export function SegmentRelations({
         return (
           <div className="relation-group" key={kind}>
             <b>
-              {label} · {assets.length}
+              {label}, {assets.length}
             </b>
             {!assets.length && (
               <small className="text-secondary">Belum ada relasi.</small>

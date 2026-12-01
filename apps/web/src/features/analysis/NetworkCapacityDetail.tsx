@@ -52,7 +52,7 @@ export function NetworkCapacityDetail({
           {capacity.recommendationReason}
         </div>
       )}
-      <b className="d-block mb-2">Kapasitas · {capacity.deviceType}</b>
+      <b className="d-block mb-2">Kapasitas, {capacity.deviceType}</b>
       {capacity.totalCores === null ? (
         <small className="d-block text-secondary">
           Jumlah core tidak dicantumkan untuk aset ini. Kapasitas kabel tidak
@@ -84,10 +84,10 @@ export function NetworkCapacityDetail({
             <small className="d-block text-success">
               Diverifikasi via {capacity.verification.source ?? "—"}
               {capacity.verification.verifiedAt
-                ? ` · ${new Date(capacity.verification.verifiedAt).toLocaleString("id-ID")}`
+                ? `, ${new Date(capacity.verification.verifiedAt).toLocaleString("id-ID")}`
                 : ""}
               {capacity.verification.note
-                ? ` · ${capacity.verification.note}`
+                ? `, ${capacity.verification.note}`
                 : ""}
             </small>
           )}
@@ -121,15 +121,15 @@ export function NetworkCapacityDetail({
           <ul className="small mb-0">
             {capacity.connectedCables.map((cable) => (
               <li key={cable.id}>
-                {cable.name} ·{" "}
+                {cable.name},{" "}
                 {cable.totalCores > 0
                   ? cable.totalCores + " core"
                   : "Jumlah core belum diketahui"}
                 {cable.verified
-                  ? ` · terpakai ${cable.used ?? 0} · dibooking ${cable.booked ?? 0} · tersedia ${cable.available ?? 0}`
-                  : " · pemakaian core belum terverifikasi"}
+                  ? `, terpakai ${cable.used ?? 0}, dibooking ${cable.booked ?? 0}, tersedia ${cable.available ?? 0}`
+                  : ", pemakaian core belum terverifikasi"}
                 {cable.mappedCores
-                  ? ` · ${cable.mappedCores} core dipetakan pada titik ini`
+                  ? `, ${cable.mappedCores} core dipetakan pada titik ini`
                   : ""}
               </li>
             ))}
