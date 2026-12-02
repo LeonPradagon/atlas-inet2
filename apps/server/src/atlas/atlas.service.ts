@@ -68,9 +68,12 @@ const assetImportId = `COALESCE(a.attributes->>'__atlasImportId', (SELECT legacy
   WHERE legacy.action='NETWORK_IMPORTED' AND legacy.entity_type='NETWORK_IMPORT'
     AND legacy.details->>'source'='kml/kmz' AND legacy.created_at=a.created_at AND a.source='kml'
   ORDER BY legacy.id LIMIT 1))`;
-const assetCompany = `COALESCE(NULLIF(btrim(a.attributes->>'Company'),''),NULLIF(btrim(a.attributes->>'company'),''),
-  CASE WHEN upper(package_import.file_name) ~ '^RTFTTH_[A-Z0-9]+_' THEN
-    substring(upper(package_import.file_name) FROM '^RTFTTH_([^_]+)_') END)`;
+const companyFromAsset = (packageFileName: string) => `COALESCE(
+  NULLIF(btrim(a.attributes->>'Company'),''),
+  NULLIF(btrim(a.attributes->>'company'),''),
+  substring(upper(${packageFileName}) FROM '^RTFTTH_([A-Z0-9]+)_')
+)`;
+const assetCompany = companyFromAsset("package_import.file_name");
 const dashboardProvince = "COALESCE(NULLIF(btrim(p.name),''),NULLIF(btrim(a.attributes->>'Province'),''),NULLIF(btrim(a.attributes->>'Provinsi'),''),'Provinsi belum dicatat')";
 const dashboardInstallation = "COALESCE(NULLIF(btrim(a.installation), ''), 'Belum diketahui')";
 
@@ -838,16 +841,12 @@ export class AtlasService {
         COALESCE((
           SELECT jsonb_agg(company.name ORDER BY company.name)
           FROM (
-            SELECT DISTINCT NULLIF(btrim(a.attributes->>'Company'), '') AS name
+            SELECT DISTINCT ${companyFromAsset("l.details->>'fileName'")} AS name
             FROM network_assets a
             WHERE ${assetImportId}=l.entity_id
           ) company
           WHERE company.name IS NOT NULL
-        ), CASE
-          WHEN upper(l.details->>'fileName') ~ '^RTFTTH_[A-Z0-9]+_' THEN
-            jsonb_build_array(substring(upper(l.details->>'fileName') FROM '^RTFTTH_([^_]+)_'))
-          ELSE '[]'::jsonb
-        END) AS companies,
+        ), '[]'::jsonb) AS companies,
         COALESCE((
           SELECT jsonb_agg(DISTINCT a.attributes->>'__atlasProvinceCode' ORDER BY a.attributes->>'__atlasProvinceCode')
           FROM network_assets a
