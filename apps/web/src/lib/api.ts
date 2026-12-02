@@ -4,7 +4,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly code?: string
+    readonly code?: string,
+    readonly retryAfterSeconds?: number
   ) {
     super(message);
     this.name = "ApiError";
@@ -32,9 +33,13 @@ apiClient.interceptors.response.use(
       : (payload?.message ??
         error.message ??
         "Tidak dapat terhubung ke server.");
-    return Promise.reject(
-      new ApiError(message, error.response?.status ?? 0, payload?.code)
-    );
+    const retryAfter = Number(error.response?.headers["x-retry-after"] ?? error.response?.headers["retry-after"]);
+    return Promise.reject(new ApiError(
+      message,
+      error.response?.status ?? 0,
+      payload?.code,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined
+    ));
   }
 );
 

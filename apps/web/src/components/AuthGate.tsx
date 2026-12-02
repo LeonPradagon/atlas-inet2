@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
-import { api, apiClient } from "../lib/api";
+import { type ReactNode, useEffect, useState } from "react";
+import { ApiError, api, apiClient } from "../lib/api";
 
 type User = {
   id: string;
@@ -13,9 +13,21 @@ function Login() {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const remaining = Math.max(0, Math.ceil((retryAt - now) / 1000));
+  useEffect(() => {
+    if (!remaining) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [now, remaining]);
+
   async function signIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading || Date.now() < retryAt) return;
     setError("");
+    setShowPassword(false);
     setLoading(true);
     const form = new FormData(event.currentTarget);
     try {
@@ -25,7 +37,13 @@ function Login() {
       });
       await queryClient.invalidateQueries({ queryKey: ["me"] });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Tidak dapat masuk.");
+      if (cause instanceof ApiError && cause.status === 429) {
+        const startedAt = Date.now();
+        setNow(startedAt);
+        setRetryAt(startedAt + (cause.retryAfterSeconds ?? 60) * 1000);
+      } else {
+        setError(cause instanceof Error ? cause.message : "Tidak dapat masuk.");
+      }
     } finally {
       setLoading(false);
     }
@@ -67,18 +85,35 @@ function Login() {
           <label className="form-label" htmlFor="password">
             Kata sandi
           </label>
-          <input
-            autoComplete="current-password"
-            className="form-control mb-3"
-            id="password"
-            name="password"
-            required
-            type="password"
-          />
-          {error && <div className="alert alert-danger">{error}</div>}
+          <div className="input-group mb-3">
+            <input
+              autoComplete="current-password"
+              className="form-control"
+              id="password"
+              name="password"
+              required
+              type={showPassword ? "text" : "password"}
+            />
+            <button
+              aria-controls="password"
+              aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+              className="btn btn-outline-secondary"
+              onClick={() => setShowPassword((visible) => !visible)}
+              type="button"
+            >
+              <i aria-hidden="true" className={showPassword ? "bi bi-eye-slash" : "bi bi-eye"} />
+            </button>
+          </div>
+          {error && <div className="alert alert-danger" role="alert">{error}</div>}
+          {remaining > 0 && (
+            <div className="alert alert-warning">
+              <span role="status">Terlalu banyak percobaan masuk. Coba lagi dalam </span>
+              <strong role="timer">{remaining} detik</strong>.
+            </div>
+          )}
           <button
             className="btn btn-outline-primary atlas-secondary-action w-100 justify-content-center"
-            disabled={loading}
+            disabled={loading || remaining > 0}
             type="submit"
           >
             {loading ? "Memeriksa..." : "Masuk"}

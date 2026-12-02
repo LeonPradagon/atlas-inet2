@@ -4562,7 +4562,7 @@ export function MapPage() {
                   onChangeTab={tab => setCableTab({ id: selectedSegment.id, tab })} />
                 </div>
                 <div hidden={activeCableTab !== "details"}>
-                <details className="core-list-details">
+                <details className="core-list-details my-3">
                   <summary>
                     Waiting list,{" "}
                     {

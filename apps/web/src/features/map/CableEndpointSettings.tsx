@@ -42,14 +42,14 @@ export function CableEndpointSettings({ data: initialData, onSaved, onCancel, on
     <div className="core-trace-section-heading"><div><h4 className="h6 mb-1">Tentukan lokasi ujung kabel</h4>
       <p className="small text-body-secondary mb-0">Pilih aset yang benar sesuai survei. Kandidat dibatasi 25 m dari ujung kabel.</p></div>
       {onCancel && <button className="btn btn-sm btn-outline-secondary" type="button" onClick={onCancel}>Kembali ke sambungan</button>}</div>
-    <div className="cable-inventory-columns">
+    <div className="cable-inventory-columns my-3">
       {(["A", "B"] as const).map(side => {
         const query = side === "A" ? a : b;
         const saved = data.endpoints.find(entry => entry.side === side);
         const coordinate = data.geometry?.coordinates.at(side === "A" ? 0 : -1);
-        return <div key={side}>
-          <label className="form-label d-block">Cari aset Ujung {side}
-            <input className="form-control form-control-sm" value={search[side]} placeholder="Nama atau ID aset"
+        return <div className="border rounded-3 bg-body-tertiary p-3" key={side}>
+          <label className="form-label d-block mb-2">Cari aset Ujung {side}
+            <input className="form-control form-control-sm mt-1" value={search[side]} placeholder="Nama atau ID aset"
               onChange={event => setSearch(current => ({ ...current, [side]: event.target.value }))} />
           </label>
           <select aria-label={`Aset Ujung ${side}`} className="form-select form-select-sm" value={ends[side]}
@@ -58,7 +58,7 @@ export function CableEndpointSettings({ data: initialData, onSaved, onCancel, on
             {saved && !query.data?.some(entry => entry.id === saved.nodeAssetId) && <option value={saved.nodeAssetId}>{readableAssetName(saved.name)} (Tersimpan)</option>}
             {query.data?.map(entry => <option value={entry.id} key={entry.id}>{readableAssetName(entry.name)} ({entry.distance} m dari ujung kabel)</option>)}
           </select>
-          {coordinate && <small className="d-block text-body-secondary mt-1">{Number(coordinate[1]).toFixed(6)}, {Number(coordinate[0]).toFixed(6)}</small>}
+          {coordinate && <small className="d-block text-body-secondary mt-2">{Number(coordinate[1]).toFixed(6)}, {Number(coordinate[0]).toFixed(6)}</small>}
           {query.isSuccess && !query.data.length && <small className="d-block">Aset belum ditemukan. Periksa posisi atau tambahkan aset jaringan sesuai survei.</small>}
           {query.isError && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => void query.refetch()}>Muat ulang aset</button>}
         </div>;
@@ -73,8 +73,8 @@ export function CableEndpointSettings({ data: initialData, onSaved, onCancel, on
         {[...core.allocations, ...core.legacyBookings].length > 0 && <> Booking terkait: {[...core.allocations, ...core.legacyBookings]
           .map(entry => `${entry.customer}, ID ${entry.bookingId}`).join("; ")}.</>}</li>)}</ul>
     </div>}
-    <label className="form-label d-block mt-2">Alasan perubahan
-      <input className="form-control form-control-sm" maxLength={500} value={note} onChange={event => { setNote(event.target.value); setDirty(true); }} />
+    <label className="form-label d-block mt-4 mb-3">Alasan perubahan
+      <input className="form-control form-control-sm mt-1" maxLength={500} value={note} onChange={event => { setNote(event.target.value); setDirty(true); }} />
     </label>
     <label className="small d-block my-2"><input type="checkbox" className="form-check-input me-2" checked={reviewed}
       onChange={event => { setReviewed(event.target.checked); setDirty(true); }} />Saya meninjau sambungan dan booking yang terdampak.</label>

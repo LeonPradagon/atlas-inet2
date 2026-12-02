@@ -121,11 +121,11 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
               <option value="all">Semua status</option>{Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <span className="small text-body-secondary">{checked} dari {data.cores.length} core sudah diperiksa</span>
           <button className="btn btn-sm btn-outline-primary" type="button" disabled={mark.isPending || !visible.length || Boolean(edit)}
             onClick={async () => { if (await confirmAction(`Konfirmasi ${visible.length} core yang ditampilkan sudah diperiksa sesuai catatan lapangan?`)) mark.mutate(visible.map(core => core.coreNumber)); }}>
             Tandai core yang ditampilkan sudah diperiksa
           </button>
+          <span className="cable-inventory-inspection small text-body-secondary">{checked} dari {data.cores.length} core sudah diperiksa</span>
         </div>
         <div className="table-responsive">
           <table className="table table-hover align-middle cable-core-table">
@@ -185,10 +185,22 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
         </section>
       </div>
       {(mark.isError || verify.isError) && <p className="small text-danger" role="alert">{mark.error?.message ?? verify.error?.message}</p>}
-      <button type="button" className="btn btn-sm btn-outline-secondary mt-2" onClick={async () => {
-        await query.refetch();
-
-      }}>Muat ulang data core</button>
+      <div className="d-flex justify-content-end my-3">
+        <button
+          aria-label="Muat ulang data core"
+          title="Muat ulang data core"
+          type="button"
+          className="btn btn-sm btn-outline-secondary"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          {query.isFetching ? (
+            <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+          ) : (
+            <i className="bi bi-arrow-clockwise" aria-hidden="true" />
+          )}
+        </button>
+      </div>
       {mapCore !== undefined && <CoreSegmentMap assetId={assetId} initialCore={mapCore} admin={admin} onClose={() => setMapCore(undefined)} />}
     </>
   );
