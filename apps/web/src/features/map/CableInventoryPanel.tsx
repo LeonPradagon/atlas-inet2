@@ -48,8 +48,9 @@ function ConnectionSummary({ connection }: { connection: CoreConnection }) {
   );
 }
 
-export function CableInventoryPanel({ assetId, tab, onChangeTab, admin }: {
+export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialCore }: {
   assetId: string; tab: "tube" | "details"; onChangeTab: (tab: "tube" | "details") => void; admin: boolean;
+  initialCore?: number;
 }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ["cable-inventory", assetId], queryFn: () => api<CableInventory>(`/assets/${assetId}/cores/inventory`) });
@@ -61,6 +62,16 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin }: {
   const [note, setNote] = useState("");
   const endpointHeading = useRef<HTMLDivElement>(null);
   const editorHeading = useRef<HTMLDivElement>(null);
+  const openedInitialCore = useRef(false);
+  useEffect(() => {
+    const data = query.data;
+    if (!admin || tab !== "tube" || !data || !initialCore || openedInitialCore.current) return;
+    const core = data.cores.find((item) => item.coreNumber === initialCore);
+    if (!core) return;
+    openedInitialCore.current = true;
+    setTube(core.tube);
+    setEdit({ data, core });
+  }, [admin, initialCore, query.data, tab]);
   useEffect(() => {
     if (edit) editorHeading.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [edit]);

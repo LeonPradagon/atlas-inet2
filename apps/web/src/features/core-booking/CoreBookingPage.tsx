@@ -116,6 +116,7 @@ export function CoreBookingPage() {
   const [newDuration, setNewDuration] = useState(30);
   const [editDuration, setEditDuration] = useState(false);
   const [filter, setFilter] = useState<"Semua" | BookingDisplayStatus>("Semua");
+  const [detailBookingId, setDetailBookingId] = useState<string>();
   const [page, setPage] = useState(1);
   const [bookingPageSize, setBookingPageSize] = useState(5);
   const {
@@ -606,8 +607,8 @@ export function CoreBookingPage() {
                   "Booked",
                   "Used",
                   "Waiting List",
-                  "Rejected",
                   "Needs Verification",
+                  "Rejected",
                 ] as const
               ).map((value) => (
                 <button
@@ -659,7 +660,11 @@ export function CoreBookingPage() {
                       </small>
                     </td>
                     <td>
-                      {booking.pathRequest ? <BookingRouteDetail booking={booking} /> : <div className="d-grid gap-2">
+                      {booking.pathRequest ? <BookingRouteDetail booking={booking}
+                        isOpen={detailBookingId === booking.id}
+                        onOpen={() => setDetailBookingId(booking.id)}
+                        onClose={() => setDetailBookingId(undefined)}
+                        canInspect={user?.role === "ADMIN"} /> : <div className="d-grid gap-2">
                         {booking.segments.map((segment) => (
                           <div key={segment.segmentId}>
                             <span className="cable-name text-break">{segment.name}</span>
@@ -712,7 +717,18 @@ export function CoreBookingPage() {
                     <td>{booking.picPresales}</td>
                     <td>
                       <BookingStatusBadge status={bookingDisplayStatus(booking)} />
-                      {booking.connectionReviewRequired && <small className="d-block mt-1 text-warning">Sambungan perlu diperiksa ulang</small>}
+                      {user?.role === "ADMIN" && bookingDisplayStatus(booking) === "Needs Verification" && booking.pathRequest && (
+                        <div className="mt-2">
+                          {booking.pathRequest.cableIds.length === 1 && booking.pathRequest.cableIds[0] ? (
+                            <a className="btn btn-sm btn-outline-primary atlas-secondary-action"
+                              href={bookingConnectionEditorUrl(booking, booking.pathRequest.cableIds[0])}>Periksa sambungan</a>
+                          ) : (
+                            <button className="btn btn-sm btn-outline-primary atlas-secondary-action" type="button"
+                              aria-haspopup="dialog" onClick={() => setDetailBookingId(booking.id)}>Periksa sambungan</button>
+                          )}
+                        </div>
+                      )}
+                      {!booking.pathRequest && booking.connectionReviewRequired && <small className="d-block mt-1 text-warning">Inventaris core kabel perlu diperiksa ulang</small>}
                     </td>
                     <td className="text-body-secondary text-nowrap">
                       {new Date(booking.requestedAt).toLocaleDateString(
@@ -724,7 +740,7 @@ export function CoreBookingPage() {
                         (booking.status === "Pending Approval" ||
                           (booking.status === "Waiting List" && booking.pathRequest)) && (
                           <>
-                            <button
+                            {booking.status === "Pending Approval" && <button
                               className="btn btn-sm btn-success me-1"
                               disabled={approve.isPending || reject.isPending}
                               onClick={async () => {
@@ -735,8 +751,8 @@ export function CoreBookingPage() {
                               type="button"
                             >
                               Setujui
-                            </button>
-                            {booking.status === "Pending Approval" && <button
+                            </button>}
+                            <button
                               className="btn btn-sm btn-outline-danger"
                               disabled={approve.isPending || reject.isPending}
                               onClick={async () => {
@@ -751,7 +767,7 @@ export function CoreBookingPage() {
                               type="button"
                             >
                               Tolak
-                            </button>}
+                            </button>
                           </>
                         )}
                       {(booking.status === "Booked" || (booking.status === "Used" && user?.role === "ADMIN")) && (
@@ -1207,6 +1223,7 @@ function BookingDevicePicker({
 }
 
 function routeMeetsSpanCounts(option: RouteOption, counts: number[]) {
+  if (option.needsVerification) return false;
   if (!option.routeKey.startsWith("verify:") || !option.segments) return option.meetsRequest;
   return option.segments.length === counts.length &&
     option.segments.every((segment, index) => counts[index] > 0 && segment.availableCores >= counts[index]);
@@ -1223,7 +1240,6 @@ function describeSpanCounts(counts: number[]) {
 }
 
 function BookingRouteOption({
-  if (option.needsVerification) return false;
   option, index, selected, onSelect, spanCounts, onChangeSpan, startName, endName,
 }: {
   option: RouteOption;
@@ -1337,8 +1353,17 @@ function formatBookingEstimate(cents: number | undefined) {
   return cents === undefined ? "Belum tersedia" : rupiahFromCents(cents);
 }
 
-function BookingRouteDetail({ booking }: { booking: Booking }) {
-  const [isOpen, setIsOpen] = useState(false);
+function bookingConnectionEditorUrl(booking: Booking, cableId: string) {
+  const params = new URLSearchParams({ kabel: cableId, bookingId: booking.id });
+  const cores = [...new Set(booking.pathRequest?.proposedAllocations
+    .filter((item) => item.cableId === cableId).map((item) => item.coreNumber))];
+  if (cores.length === 1) params.set("core", String(cores[0]));
+  return `/peta-jaringan?${params}`;
+}
+
+function BookingRouteDetail({ booking, isOpen, onOpen, onClose, canInspect }: {
+  booking: Booking; isOpen: boolean; onOpen: () => void; onClose: () => void; canInspect: boolean;
+}) {
   const route = booking.pathRequest;
   if (!route) return null;
 
@@ -1368,7 +1393,7 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
         <button
           aria-haspopup="dialog"
           className="btn btn-sm btn-outline-primary atlas-secondary-action mt-2"
-          onClick={() => setIsOpen(true)}
+          onClick={onOpen}
           type="button"
         >
           Detail jalur
@@ -1378,14 +1403,14 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
         <ModalDialog
           labelledBy={dialogTitleId}
           className="booking-route-detail-dialog"
-          onClose={() => setIsOpen(false)}
+          onClose={onClose}
         >
           <div className="modal-heading booking-route-detail-heading">
             <div>
               <h3 id={dialogTitleId}>Detail jalur booking</h3>
             <p className="text-break">{booking.customer} (ID booking: {booking.id})</p>
             </div>
-            <button aria-label="Tutup detail jalur" className="btn-close" onClick={() => setIsOpen(false)} type="button" />
+            <button aria-label="Tutup detail jalur" className="btn-close" onClick={onClose} type="button" />
           </div>
 
           <section className="booking-route-detail-section booking-price-estimate">
@@ -1418,11 +1443,12 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
           </section>
 
           <section className="booking-route-detail-section" aria-labelledby={`${dialogTitleId}-segments`}>
-            {(route.connectionReviewRequired || booking.connectionReviewRequired) && <p className="small text-warning" role="status">Sambungan pada jalur ini perlu diperiksa ulang. Alokasi booking tetap tercatat.</p>}
+            {(route.connectionReviewRequired || booking.connectionReviewRequired) && <p className="small text-warning" role="status">Inventaris core pada kabel di jalur ini perlu diperiksa ulang. Alokasi booking tetap tercatat.</p>}
             <div className="booking-route-detail-segment-heading">
               <h4 id={`${dialogTitleId}-segments`}>Rincian jalur</h4>
               <span>{(route.lengthMeters / 1000).toFixed(2)} km</span>
             </div>
+            {canInspect && route.needsVerification && <p className="small text-body-secondary">Pilih ruas untuk memeriksa catatan sambungan di peta.</p>}
             <ol className="booking-route-detail-segments">
               {route.cableIds.map((cableId, index) => {
                 const numbers = [...new Set(allocations.filter((item) => item.cableId === cableId).map((item) => item.coreNumber))]
@@ -1445,6 +1471,10 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
                     {ranges.map((range) => (
                       <small className="d-block text-body-secondary" key={range}>Posisi ruas pada kabel: {range}</small>
                     ))}
+                    {canInspect && route.needsVerification && (
+                      <a className="btn btn-sm btn-outline-primary atlas-secondary-action mt-2"
+                        href={bookingConnectionEditorUrl(booking, cableId)}>Periksa sambungan ruas {index + 1}</a>
+                    )}
                     {!route.terminationRecorded && index < route.cableIds.length - 1 && !route.plannedSplices?.[index] && (
                       <small className="d-block text-body-secondary">Terminasi: Belum tercatat</small>
                     )}
@@ -1485,7 +1515,7 @@ function BookingRouteDetail({ booking }: { booking: Booking }) {
           )}
 
           <div className="modal-actions booking-route-detail-actions">
-            <button className="btn btn-outline-secondary" onClick={() => setIsOpen(false)} type="button">Tutup</button>
+            <button className="btn btn-outline-secondary" onClick={onClose} type="button">Tutup</button>
           </div>
         </ModalDialog>
       )}

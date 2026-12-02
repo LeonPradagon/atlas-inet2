@@ -1024,7 +1024,10 @@ export function MapPage() {
   const pointsRef = useRef<Coordinate[]>([]);
   const provincesRef = useRef(provinces);
   provincesRef.current = provinces;
-  const [linkedCableId] = useState(() => new URLSearchParams(window.location.search).get("kabel"));
+  const [linkedParams] = useState(() => new URLSearchParams(window.location.search));
+  const linkedCableId = linkedParams.get("kabel");
+  const returnBookingId = linkedParams.get("bookingId");
+  const linkedCore = Number(linkedParams.get("core"));
   const [selectedId, setSelectedId] = useState(linkedCableId ?? "");
   const [cableTab, setCableTab] = useState<{ id: string; tab: "tube" | "details" }>();
   const coreDetailsRef = useRef<HTMLDivElement>(null);
@@ -1342,14 +1345,14 @@ export function MapPage() {
     cableDetail && selectedAsset?.assetType === "segment" ? selectedAsset : undefined;
   const activeCableTab = cableTab && cableTab.id === selectedSegment?.id
     ? cableTab.tab
-    : linkedCableId && linkedCableId === selectedSegment?.id ? "details" : "tube";
+    : linkedCableId && linkedCableId === selectedSegment?.id && !returnBookingId ? "details" : "tube";
   useEffect(() => {
-    if (!linkedCableId || selectedSegment?.id !== linkedCableId || openedLinkedCable.current || activeCableTab !== "details") return;
+    if (!linkedCableId || selectedSegment?.id !== linkedCableId || openedLinkedCable.current) return;
     const details = coreDetailsRef.current;
     if (!details) return;
     openedLinkedCable.current = true;
     details.scrollIntoView({ block: "start" });
-  }, [linkedCableId, selectedSegment?.id, activeCableTab]);
+  }, [linkedCableId, selectedSegment?.id]);
   const selectedLegend = selectedAsset ? legendStyle(selectedAsset) : undefined;
   const selectedSegmentGeometry = useQuery({
     queryKey: ["asset-geometry", selectedSegment?.id],
@@ -4551,8 +4554,11 @@ export function MapPage() {
                   ))}
                 </div>
                 <div ref={coreDetailsRef} style={{ scrollMarginTop: "7rem" }}>
+                {returnBookingId && <a className="btn btn-sm btn-outline-secondary mb-3"
+                  href={`/booking-core?${new URLSearchParams({ bookingId: returnBookingId })}`}>Kembali ke booking</a>}
                 <CableInventoryPanel key={selectedSegment.id} assetId={selectedSegment.id}
                   tab={activeCableTab} admin={user?.role === "ADMIN"}
+                  initialCore={returnBookingId && selectedSegment.id === linkedCableId && Number.isSafeInteger(linkedCore) && linkedCore > 0 ? linkedCore : undefined}
                   onChangeTab={tab => setCableTab({ id: selectedSegment.id, tab })} />
                 </div>
                 <div hidden={activeCableTab !== "details"}>
