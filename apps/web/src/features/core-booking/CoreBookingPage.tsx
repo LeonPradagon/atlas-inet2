@@ -48,6 +48,7 @@ type RouteOption = {
   lengthMeters: number;
   availableCores: number;
   meetsRequest: boolean;
+  needsVerification?: boolean;
   segments?: {
     name: string;
     availableCores: number;
@@ -311,7 +312,8 @@ export function CoreBookingPage() {
       await invalidateNetwork();
       if (analysisDraft) advanceDraft();
       else setShowForm(false);
-      const message = booking.status === "Waiting List" ? `Jalur booking ${booking.id} masuk waiting list.`
+      const message = booking.needsVerification ? `Jalur booking ${booking.id} menunggu verifikasi sambungan core.`
+        : booking.status === "Waiting List" ? `Jalur booking ${booking.id} masuk waiting list.`
           : `Jalur booking ${booking.id} diajukan untuk ditinjau ADMIN.`;
       notify(message, booking.status === "Waiting List" ? "warning" : "success");
     },
@@ -454,7 +456,9 @@ export function CoreBookingPage() {
       routeKey: route.routeKey,
       spanCoreCounts: spanOverrides[routeEditKey(route)] ? selectedCounts : undefined,
     };
-    const message = selectedRouteMeetsRequest
+    const message = route.needsVerification
+      ? "Sambungan core pada jalur ini perlu diverifikasi sebelum core bisa dialokasikan. Ajukan permintaan verifikasi?"
+      : selectedRouteMeetsRequest
       ? "Ajukan jalur core ini untuk ditinjau admin? Core baru dialokasikan setelah persetujuan."
       : "Kapasitas jalur belum cukup. Masukkan permintaan ini ke waiting list?";
     const confirmation = cablePlan ? `${message} Rencana tarik kabel baru juga akan disimpan untuk survei.` : message;
@@ -603,6 +607,7 @@ export function CoreBookingPage() {
                   "Used",
                   "Waiting List",
                   "Rejected",
+                  "Needs Verification",
                 ] as const
               ).map((value) => (
                 <button
@@ -672,7 +677,8 @@ export function CoreBookingPage() {
                       </div>}
                       {booking.status === "Waiting List" && (
                         <small className="d-block text-warning">
-                          {booking.pathRequest?.canResubmit ? "Core tersedia. Siap diajukan ulang."
+                          {booking.pathRequest?.needsVerification ? "Menunggu verifikasi sambungan core"
+                            : booking.pathRequest?.canResubmit ? "Core tersedia. Siap diajukan ulang."
                               : "Menunggu kapasitas tersedia"}
                         </small>
                       )}
@@ -715,7 +721,8 @@ export function CoreBookingPage() {
                     </td>
                     <td className="text-nowrap">
                       {user?.role === "ADMIN" &&
-                        booking.status === "Pending Approval" && (
+                        (booking.status === "Pending Approval" ||
+                          (booking.status === "Waiting List" && booking.pathRequest)) && (
                           <>
                             <button
                               className="btn btn-sm btn-success me-1"
@@ -729,7 +736,7 @@ export function CoreBookingPage() {
                             >
                               Setujui
                             </button>
-                            <button
+                            {booking.status === "Pending Approval" && <button
                               className="btn btn-sm btn-outline-danger"
                               disabled={approve.isPending || reject.isPending}
                               onClick={async () => {
@@ -744,7 +751,7 @@ export function CoreBookingPage() {
                               type="button"
                             >
                               Tolak
-                            </button>
+                            </button>}
                           </>
                         )}
                       {(booking.status === "Booked" || (booking.status === "Used" && user?.role === "ADMIN")) && (
@@ -933,7 +940,7 @@ export function CoreBookingPage() {
               {analysisDrafts.length > 1 && <button className="btn btn-outline-secondary" type="button" onClick={advanceDraft} disabled={createRoute.isPending || createCablePlan.isPending}>Lewati draf</button>}
               {!analysisDraft && <button className="btn btn-outline-primary atlas-secondary-action" type="button" onClick={() => { setFormMode("legacy"); create.reset(); }}>Booking per segmen</button>}
               <button className="btn btn-primary" type="submit" disabled={!analysisBookingAllowed || !validCablePlan || createRoute.isPending || createCablePlan.isPending || (includeCore && (routeQuery.isFetching || routeQuery.isError || !selectedRoute || !startNodeId || !endNodeId || startNodeId === endNodeId || requestedCores < 1 || !validSpanCounts))}>
-                {!includeCore ? "Simpan rencana tarik kabel" : !selectedRoute ? "Pilih jalur dulu" : selectedRouteMeetsRequest ? "Ajukan persetujuan" : "Masuk waiting list"}
+                {!includeCore ? "Simpan rencana tarik kabel" : !selectedRoute ? "Pilih jalur dulu" : selectedRoute.needsVerification ? "Ajukan untuk verifikasi" : selectedRouteMeetsRequest ? "Ajukan persetujuan" : "Masuk waiting list"}
               </button>
             </div>
           </form>
@@ -1216,6 +1223,7 @@ function describeSpanCounts(counts: number[]) {
 }
 
 function BookingRouteOption({
+  if (option.needsVerification) return false;
   option, index, selected, onSelect, spanCounts, onChangeSpan, startName, endName,
 }: {
   option: RouteOption;
@@ -1248,8 +1256,9 @@ function BookingRouteOption({
           <span className="booking-route-distance">{(option.lengthMeters / 1000).toFixed(2)} km</span>
         </span>
         <span id={summaryId} className="booking-route-capacity">
-          <strong>{option.availableCores} core tersedia</strong>
-          {!routeMeetsSpanCounts(option, spanCounts) && <span>Kapasitas belum cukup. Statusnya akan masuk Waiting List.</span>}
+          <strong>{option.needsVerification ? "Perlu verifikasi sambungan core" : `${option.availableCores} core tersedia`}</strong>
+          {option.needsVerification ? <span>Permintaan menunggu verifikasi sambungan sebelum core bisa dialokasikan.</span>
+            : !routeMeetsSpanCounts(option, spanCounts) && <span>Kapasitas belum cukup. Statusnya akan masuk Waiting List.</span>}
           {spanCounts.every((count) => count > 0) && spanCounts.length > 0 && (
             <span className="w-100">
               <strong>{spanCounts.reduce((sum, count) => sum + count, 0)} alokasi core</strong>

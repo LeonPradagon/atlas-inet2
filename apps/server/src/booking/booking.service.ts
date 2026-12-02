@@ -194,7 +194,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
           Boolean(point && point.id !== confirmedJunctions[index]?.id)
         );
         const availableCores = Math.min(...segments.map((segment) => segment.availableCores));
-        return { ...option, segments, intermediatePoints, plannedJunctions, availableCores, meetsRequest: availableCores >= requested };
+        return { ...option, segments, intermediatePoints, plannedJunctions,
+          availableCores: option.needsVerification ? availableCores : option.availableCores,
+          meetsRequest: option.meetsRequest };
       })),
     };
   }
@@ -360,7 +362,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException({ message: "Lengkapi pelanggan, dua perangkat berbeda, jumlah core, dan jalur." });
     }
     if (spanCoreCounts !== undefined && (
-      !usesSegmentCapacity(routeKey) || !Array.isArray(spanCoreCounts) ||
+      !Array.isArray(spanCoreCounts) ||
       spanCoreCounts.length < 1 || spanCoreCounts.length > 100 ||
       [...spanCoreCounts].some((count) => !Number.isInteger(count) || count < 1 || count > 4096)
     )) {
@@ -381,6 +383,9 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       if (!route) throw new ConflictException({ message: "Jalur berubah saat diajukan. Cari jalur terbaru lalu pilih kembali." });
       if (spanCoreCounts && spanCoreCounts.length !== route.cableIds.length) {
         throw new ConflictException({ message: "Susunan ruas berubah. Tinjau jalur dan jumlah core lagi." });
+      }
+      if (!route.needsVerification && spanCoreCounts?.some(count => count !== requestedCores)) {
+        throw new ConflictException({ message: "Jalur terverifikasi memakai jumlah core yang sama di setiap ruas." });
       }
       const counts = spanCoreCounts ?? route.cableIds.map(() => requestedCores);
       const allocationCount = counts.reduce((total, count) => total + count, 0);
@@ -429,7 +434,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         requestedCores, spanCoreCounts: counts, startNodeId, endNodeId, cableIds: route.cableIds,
         lengthMeters: totalLength, status, proposedAllocations: allocations, priceSnapshot,
       });
-      return { id, status, needsVerification: false, cores: requestedCores, priceSnapshot, route: { cableIds: route.cableIds, cableNames: route.cableNames, lengthMeters: totalLength, allocations } };
+      return { id, status, needsVerification: route.needsVerification, cores: requestedCores, priceSnapshot, route: { cableIds: route.cableIds, cableNames: route.cableNames, lengthMeters: totalLength, allocations } };
     });
   }
 
@@ -601,7 +606,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
           startNodeId: pathRequest.startNodeId,
           endNodeId: pathRequest.endNodeId,
           startName: pathRequest.startName,
-          needsVerification: false,
+          needsVerification: waitingRoute?.needsVerification ?? false,
           canResubmit: Boolean(waitingRoute?.meetsRequest),
           endName: pathRequest.endName,
           intermediateNames: pathRequest.intermediateNames,
@@ -918,7 +923,10 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         .from(bookings)
         .where(eq(bookings.id, id))
         .for("update");
-      if (booking.status !== "Pending Approval") {
+      const waitingRoute = booking.status === "Waiting List" && (await client.query(
+        "SELECT 1 FROM booking_core_path_requests WHERE booking_id=$1", [id]
+      )).rowCount;
+      if (booking.status !== "Pending Approval" && !waitingRoute) {
         throw new ConflictException({
           message:
             "Hanya booking yang menunggu persetujuan yang dapat ditolak.",
@@ -965,6 +973,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         await lockRouteAssets(client, [pathRequest.startNodeId, pathRequest.endNodeId, ...pathRequest.routeCableIds]);
         const route = await getRequestedCapacityRoute(client, pathRequest);
         if (route && !route.meetsRequest) throw new ConflictException({ message: "Kapasitas ruas pada jalur pilihan belum mencukupi." });
+        if (route?.needsVerification) throw new ConflictException({ message: "Sambungan core pada jalur belum terverifikasi." });
         if (!route) {
           throw new ConflictException({ message: "Core yang tersambung pada jalur pilihan belum mencukupi." });
         }
@@ -1187,6 +1196,9 @@ async function approvePathBooking(
   await lockRouteAssets(client, [request.startNodeId, request.endNodeId, ...request.routeCableIds]);
   const route = await getRequestedCapacityRoute(client, request);
   if (!route?.meetsRequest) {
+  if (route?.needsVerification) {
+    throw new ConflictException({ message: "Sambungan core pada jalur belum terverifikasi." });
+  }
     await client.query("UPDATE bookings SET status='Waiting List',approved_at=NULL,approved_by=NULL,expires_at=NULL WHERE id=$1", [id]);
     await client.query("UPDATE booking_core_path_requests SET proposed_allocations='[]'::jsonb,review_fingerprint=$2 WHERE booking_id=$1",
       [id, allocationFingerprint(request.routeKey, [])]);
@@ -1196,9 +1208,9 @@ async function approvePathBooking(
   }
 
   const fingerprint = allocationFingerprint(route.routeKey, route.allocations);
-  if (!usesSegmentCapacity(request.routeKey) && fingerprint !== request.reviewFingerprint) {
-    await client.query(`UPDATE booking_core_path_requests SET proposed_allocations=$2::jsonb,review_fingerprint=$3 WHERE booking_id=$1`,
-      [id, JSON.stringify(route.allocations), fingerprint]);
+  if (fingerprint !== request.reviewFingerprint) {
+    await client.query(`UPDATE booking_core_path_requests SET proposed_allocations=$2::jsonb,review_fingerprint=$3,route_key=$4,route_length_m=$5 WHERE booking_id=$1`,
+      [id, JSON.stringify(route.allocations), fingerprint, route.routeKey, route.lengthMeters]);
     await audit(client, userId, "BOOKING_PATH_REVIEW_REFRESHED", "BOOKING", id, { routeKey: route.routeKey, allocations: route.allocations });
     await notifyPresales(client, "Rincian booking diperbarui", `Rincian core booking ${id} berubah. Admin perlu meninjau nomor core terbaru sebelum menyetujui.`, booking.requestedBy, id);
     return { id, status: "Pending Approval", reviewUpdated: true };
@@ -1382,15 +1394,13 @@ async function getCapacityRouteOptions(
   const candidates = await getCandidateRoutes(db, startId, endId, requested, candidateCableIds(preferredRoute));
   const options = await Promise.all(candidates.map(async ({ spans, ...route }) => ({
     ...route,
-    ...await allocateCapacitySpans(db, spans, requested, route.routeKey === preferredRoute ? spanCoreCounts : undefined),
-    needsVerification: false,
+    segmentAvailability: (await allocateCapacitySpans(db, spans, requested, route.routeKey === preferredRoute ? spanCoreCounts : undefined)).segmentAvailability,
   })));
-  const byKey = new Map(options.map((route) => [route.routeKey, route]));
+  const confirmedKeys = new Set(confirmed.map(route => candidateKey(route.cableIds)));
+  const byKey = new Map(options.filter(route => !confirmedKeys.has(route.routeKey)).map(route => [route.routeKey, route]));
   for (const route of confirmed) {
-    if (preferredRoute === route.routeKey || !byKey.has(candidateKey(route.cableIds))) {
-      byKey.set(route.routeKey, { ...route, junctionIds: [], needsVerification: false,
-        segmentAvailability: route.cableIds.map(() => route.availableCores) });
-    }
+    byKey.set(route.routeKey, { ...route, junctionIds: [], needsVerification: false,
+      segmentAvailability: route.cableIds.map(() => route.availableCores) });
   }
   return [...byKey.values()];
 }
@@ -1401,12 +1411,17 @@ async function getRequestedCapacityRoute(
 ) {
   const { startNodeId, endNodeId, requestedCores, routeKey } = request;
   if (usesSegmentCapacity(routeKey)) {
-    const options = await getCapacityRouteOptions(db, startNodeId, endNodeId, requestedCores, [], routeKey, request.spanCoreCounts?.length ? request.spanCoreCounts : undefined);
-    return options.find((option) => option.routeKey === routeKey);
-  }
   const { options } = await getConfirmedRouteOptions(db, startNodeId, endNodeId, requestedCores);
+    const confirmed = options.filter(option => candidateKey(option.cableIds) === routeKey);
+    const route = confirmed.find(option => option.meetsRequest) ?? confirmed[0];
+    if (route && !request.spanCoreCounts?.some(count => count !== requestedCores)) {
+      return { ...route, junctionIds: [], needsVerification: false };
+    }
+    const candidates = await getCapacityRouteOptions(db, startNodeId, endNodeId, requestedCores, [], routeKey);
+    return candidates.find((option) => option.routeKey === routeKey);
+  }
   const route = options.find((option) => option.routeKey === routeKey);
-  return route && { ...route, junctionIds: [] };
+  return route && { ...route, junctionIds: [], needsVerification: false };
 }
 
 function candidateKey(cableIds: string[]) {

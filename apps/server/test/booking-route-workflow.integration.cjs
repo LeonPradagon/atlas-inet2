@@ -70,6 +70,8 @@ async function main() {
       startNodeId: "device-start", endNodeId: "device-end", requestedCores: 1, routeKey: candidate.routeKey,
     }, "presales");
     assert.equal(verificationBooking.needsVerification, true);
+    assert.equal(verificationBooking.status, "Waiting List");
+    assert.deepEqual(verificationBooking.route.allocations, []);
     await assert.rejects(() => service.approveBooking(verificationBooking.id, "admin"));
     await assert.rejects(() => service.resubmitBooking(verificationBooking.id, "presales"));
     for (const suffix of [1, 2]) {
@@ -134,15 +136,19 @@ async function main() {
       "Each requested end-to-end path keeps its core path index after approval"
     );
     const atlas = new AtlasService(db);
+    await atlas.configureGlobalTubeTemplate({ coresPerTube: 6, colors: ["Ungu", "Toska"], confirmed: true }, "admin");
     const activeAllocation = approved.pathRequest.proposedAllocations[0];
+    const savedRoute = (await service.listBookings(true)).find(row => row.id === request.id).pathRequest;
+    const mapInventory = await atlas.coreInventory(activeAllocation.cableId);
+    assert.deepEqual(savedRoute.tubeConfigs[activeAllocation.cableId], mapInventory.config);
     await assert.rejects(
-      () => atlas.verifyCoreUsage(activeAllocation.cableId, "Survei lapangan", "", "admin", [], { A: "device-mid" }),
+      () => atlas.verifyCoreUsage(activeAllocation.cableId, "Survei lapangan", "", "admin", [], { A: "device-mid" }, { admin: true, finalize: false }),
       /alokasi booking aktif/i,
       "A physical cable endpoint cannot move while a route section is active"
     );
     await assert.rejects(
-      () => atlas.verifyCoreUsage(activeAllocation.cableId, "Survei lapangan", "", "admin", [{ coreNumber: activeAllocation.coreNumber, status: "Available", midspanConnections: [] }]),
-      /alokasi booking aktif/i,
+      () => atlas.verifyCoreUsage(activeAllocation.cableId, "Survei lapangan", "", "admin", [{ coreNumber: activeAllocation.coreNumber, status: "Available", endConnections: { B: null } }], {}, { admin: true, finalize: false }),
+      /sambungan (core )?aktif|booking aktif/i,
       "A splice on an allocated core cannot be changed while the route is active"
     );
     assert.equal((await service.markPurchaseOrderIssued(request.id, "admin")).status, "Used");
