@@ -22,7 +22,14 @@ export function GlobalTubeTemplate({ admin }: { admin: boolean }) {
   const save = useMutation({
     meta: { successNotice: "Template tube global berhasil disimpan.", errorNotice: "Template tube global gagal disimpan." },
     mutationFn: () => api<TubeConfig>("/settings/tube-template", { method: "PATCH", data: { coresPerTube: count, colors: values, confirmed } }),
-    onSuccess: async saved => { await client.invalidateQueries({ queryKey: ["global-tube-template"] }); setCount(saved.coresPerTube); setColors(saved.colors.join(", ")); setConfirmed(false); setDirty(false); },
+    onSuccess: async saved => {
+      await Promise.all(["global-tube-template", "cable-inventory", "core-trace", "bookings"]
+        .map(key => client.invalidateQueries({ queryKey: [key] })));
+      setCount(saved.coresPerTube);
+      setColors(saved.colors.join(", "));
+      setConfirmed(false);
+      setDirty(false);
+    },
   });
   if (query.isPending) return <p className="small" role="status">Memuat template susunan tube global…</p>;
   if (query.isError) return <div className="alert alert-warning">Template global gagal dimuat. <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => void query.refetch()}>Coba lagi</button></div>;

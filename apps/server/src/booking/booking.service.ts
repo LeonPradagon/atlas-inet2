@@ -548,8 +548,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         request.proposed_allocations AS "proposedAllocations",request.route_key AS "routeKey",start_node.name AS "startName",
         end_node.name AS "endName",request.planned_splices AS "plannedSplices",request.span_core_counts AS "spanCoreCounts",
         request.price_snapshot AS "priceSnapshot",
-        (SELECT COALESCE(jsonb_object_agg(cable.id,cable.attributes->'__tubeConfig')
-          FILTER (WHERE cable.attributes->'__tubeConfig' IS NOT NULL),'{}'::jsonb)
+        (SELECT COALESCE(jsonb_object_agg(cable.id,COALESCE(cable.attributes->'__tubeConfig',template.value))
+          FILTER (WHERE COALESCE(cable.attributes->'__tubeConfig',template.value) IS NOT NULL),'{}'::jsonb)
           FROM network_assets cable WHERE request.route_cable_ids ? cable.id) AS "tubeConfigs",
         EXISTS(SELECT 1 FROM network_assets cable WHERE request.route_cable_ids ? cable.id
           AND cable.attributes->'__coreUsageVerification'->>'reviewRequired'='true') AS "connectionReviewRequired",
@@ -572,6 +572,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       FROM booking_core_path_requests request
       JOIN network_assets start_node ON start_node.id=request.start_node_id
       JOIN network_assets end_node ON end_node.id=request.end_node_id
+      LEFT JOIN app_settings template ON template.key='tube_config'
     `);
     const pathByBooking = new Map(pathRequests.map((request) => [request.bookingId, request]));
     const { rows: wholeCableAllocations } = isAdmin
@@ -972,8 +973,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         const pathRequest = pathRows.rows[0];
         await lockRouteAssets(client, [pathRequest.startNodeId, pathRequest.endNodeId, ...pathRequest.routeCableIds]);
         const route = await getRequestedCapacityRoute(client, pathRequest);
-        if (route && !route.meetsRequest) throw new ConflictException({ message: "Kapasitas ruas pada jalur pilihan belum mencukupi." });
         if (route?.needsVerification) throw new ConflictException({ message: "Sambungan core pada jalur belum terverifikasi." });
+        if (route && !route.meetsRequest) throw new ConflictException({ message: "Kapasitas ruas pada jalur pilihan belum mencukupi." });
         if (!route) {
           throw new ConflictException({ message: "Core yang tersambung pada jalur pilihan belum mencukupi." });
         }
@@ -1195,10 +1196,10 @@ async function approvePathBooking(
 ) {
   await lockRouteAssets(client, [request.startNodeId, request.endNodeId, ...request.routeCableIds]);
   const route = await getRequestedCapacityRoute(client, request);
-  if (!route?.meetsRequest) {
   if (route?.needsVerification) {
     throw new ConflictException({ message: "Sambungan core pada jalur belum terverifikasi." });
   }
+  if (!route?.meetsRequest) {
     await client.query("UPDATE bookings SET status='Waiting List',approved_at=NULL,approved_by=NULL,expires_at=NULL WHERE id=$1", [id]);
     await client.query("UPDATE booking_core_path_requests SET proposed_allocations='[]'::jsonb,review_fingerprint=$2 WHERE booking_id=$1",
       [id, allocationFingerprint(request.routeKey, [])]);
@@ -1410,8 +1411,8 @@ async function getRequestedCapacityRoute(
   request: Pick<PathRequestRow, "startNodeId" | "endNodeId" | "requestedCores" | "routeKey" | "spanCoreCounts">
 ) {
   const { startNodeId, endNodeId, requestedCores, routeKey } = request;
-  if (usesSegmentCapacity(routeKey)) {
   const { options } = await getConfirmedRouteOptions(db, startNodeId, endNodeId, requestedCores);
+  if (usesSegmentCapacity(routeKey)) {
     const confirmed = options.filter(option => candidateKey(option.cableIds) === routeKey);
     const route = confirmed.find(option => option.meetsRequest) ?? confirmed[0];
     if (route && !request.spanCoreCounts?.some(count => count !== requestedCores)) {

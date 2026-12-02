@@ -42,6 +42,7 @@ async function main() {
   try {
     before = await snapshot();
     await q("BEGIN");
+    await q("DELETE FROM app_settings WHERE key='tube_config'");
     await q(`INSERT INTO "user"(id,name,email,role) VALUES($1,'Tube test admin',$2,'ADMIN'),($3,'Tube test staff',$4,'PRESALES')`,
       [ids.admin, `${prefix}-admin@example.test`, ids.staff, `${prefix}-staff@example.test`]);
     for (const [key, coordinates] of [
@@ -113,6 +114,11 @@ async function main() {
     });
     assert.equal((await get(ids.a)).attributes.__coreUsageVerification.verified, true);
 
+    const replacementGroup = (await get(ids.b)).cores[12].connections[0].connectionGroupId;
+    await save(ids.a, [{ coreNumber: 1, status: "Available", endConnections: {
+      A: { connectionType: "termination" }, B: splice(ids.b, 13),
+    } }], {}, { peerRevisions: { [ids.b]: await revision(ids.b) }, replaceGroupIds: [replacementGroup] });
+    await save(ids.b, [{ coreNumber: 13, status: "Available", endConnections: { B: { connectionType: "termination" } } }]);
     const routes = (await booking.previewConfirmedCorePaths(ids.start, ids.end, 1)).options;
     const route = routes.find(option => option.cableIds.length === 2 && option.cableIds.includes(ids.a) && option.cableIds.includes(ids.b));
     assert(route, "Expected fixture route through two cables");

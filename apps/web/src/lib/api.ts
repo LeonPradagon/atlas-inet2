@@ -160,6 +160,8 @@ export const networkQueryKeys = [
   "map-assets",
   "network-map-provinces",
   "cores",
+  "cable-inventory",
+  "core-trace",
   "bookings",
   "dashboard",
   "relations",
