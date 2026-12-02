@@ -21,7 +21,6 @@ import {
   type MapLayerMouseEvent,
   LngLatBounds,
   Map as MapLibreMap,
-  Marker,
   NavigationControl,
   Popup,
   setWorkerUrl,
@@ -2350,173 +2349,6 @@ export function MapPage() {
     const completedSurveys = (proposalSurveys.data ?? []).filter(
       (survey) => survey.status === "VERIFIED"
     );
-    const markers: Marker[] = [];
-    const addMarker = (
-      coordinates: Coordinate,
-      ariaLabel: string,
-      content: HTMLElement,
-      style = "width:22px;height:22px;border:3px dashed #e77a12;border-radius:50%;background:white;cursor:pointer"
-    ) => {
-      const element = document.createElement("div");
-      element.style.cssText = style;
-      element.setAttribute("aria-label", ariaLabel);
-      element.setAttribute("role", "button");
-      element.setAttribute("tabindex", "0");
-      const marker = new Marker({ element })
-        .setLngLat(coordinates)
-        .setPopup(
-          new Popup({ closeButton: true, maxWidth: "460px" }).setDOMContent(
-            content
-          )
-        )
-        .addTo(instance);
-      markers.push(marker);
-    };
-    for (const survey of completedSurveys) {
-      const proposal = survey.analysis.proposal;
-      const photoLocation = getSurveyPhotoLocation(survey);
-      const analysisLocation = proposal
-        ? { latitude: proposal.latitude, longitude: proposal.longitude }
-        : Number.isFinite(survey.analysis.latitude) &&
-            Number.isFinite(survey.analysis.longitude)
-          ? {
-              latitude: survey.analysis.latitude!,
-              longitude: survey.analysis.longitude!,
-            }
-          : null;
-      const markerLocation = photoLocation ?? analysisLocation;
-      const findings = survey.findings ?? {};
-      const sharedFacts: Array<[
-        string,
-        string | number | null | undefined
-      ]> = [
-        ["Status survei", surveyStatusLabels[survey.status] ?? survey.status],
-        ["Alamat survei", survey.address],
-        ["Jaringan sumber", survey.analysis.network?.name],
-        ["Titik sambungan aktual", findings.connection],
-        ["Jalur kabel aktual", findings.route],
-        [
-          "Panjang aktual",
-          findings.length ? `${findings.length} m` : undefined,
-        ],
-        ["Kapasitas / core", findings.capacity],
-        ["Bukti survei", findings.evidence],
-      ];
-
-      if (markerLocation) {
-        const coordinate = formatMapCoordinate(
-          markerLocation.latitude,
-          markerLocation.longitude
-        );
-        const proposalCoordinate = proposal
-          ? formatMapCoordinate(proposal.latitude, proposal.longitude)
-          : undefined;
-        const isPhotoLocation = photoLocation !== null;
-        const isOcrLocation = findings.imageLocationSource === "OCR";
-        const coreCount = proposal?.cores;
-        addMarker(
-          [markerLocation.longitude, markerLocation.latitude],
-          `Survei terverifikasi, ${proposal?.kind ?? "titik lokasi"}, ${survey.address}`,
-          createSurveyMapPopup("Lokasi survei terverifikasi", [
-            ...sharedFacts,
-            [
-              isPhotoLocation
-                ? isOcrLocation
-                  ? "Koordinat foto (OCR)"
-                  : "Koordinat foto GPS"
-                : "Koordinat titik survei",
-              coordinate,
-            ],
-            proposalCoordinate && isPhotoLocation
-              ? ["Koordinat awal analisis", proposalCoordinate]
-              : ["Jenis usulan", proposal?.kind],
-            [
-              "Kapasitas usulan",
-              coreCount == null ? undefined : `${coreCount} core`,
-            ],
-            [
-              "Catatan lokasi",
-              isPhotoLocation
-                ? isOcrLocation
-                  ? "Posisi dibaca dari teks koordinat pada foto dan dikonfirmasi pengguna."
-                  : "Posisi diambil dari metadata GPS foto survei."
-                : "Posisi mengikuti titik analisis awal; koordinat foto GPS tidak tersedia.",
-            ],
-          ])
-        );
-      }
-
-      const plan = survey.analysis.terminationPlan;
-      if (!plan) {
-        continue;
-      }
-      for (const point of plan.routeEvidence ?? []) {
-        if (point.id === survey.analysis.terminationPlan!.targetId) {
-          continue;
-        }
-        addMarker(
-          [point.longitude, point.latitude],
-          `Aset terdata ${point.type}, ${point.name}`,
-          createSurveyMapPopup("Aset terdata di dekat jalur", [
-            ["Nama aset", point.name],
-            ["Jenis aset", point.type],
-            [
-              "Koordinat aset",
-              formatMapCoordinate(point.latitude, point.longitude),
-            ],
-            ["Jarak dari jalur usulan", `${Math.round(point.distanceToRouteMeters)} m`],
-            ["Kabel tercatat", `${point.recordedCables} relasi`],
-            ...sharedFacts.slice(0, 2),
-            ["Catatan", "Kedekatan tidak memastikan sambungan fisik."],
-          ]),
-          "width:32px;height:32px;border:3px solid #00a6b2;border-radius:50%;background:transparent;cursor:pointer"
-        );
-      }
-      for (const [index, point] of (plan.deviceCandidates ?? []).entries()) {
-        addMarker(
-          [point.longitude, point.latitude],
-          `${point.basis === "PLANNING" ? "Simulasi" : "Kandidat"} ${point.kind}`,
-          createSurveyMapPopup(
-            `${point.basis === "PLANNING" ? "Titik simulasi" : "Kandidat aset"}, ${point.kind}`,
-            [
-              ["Nomor titik", `${point.kind} ${String(index + 1).padStart(2, "0")}`],
-              ["Koordinat titik", formatMapCoordinate(point.latitude, point.longitude)],
-              ["Jarak dari jalur", point.distanceToEvidenceMeters == null ? undefined : `${Math.round(point.distanceToEvidenceMeters)} m`],
-              ["Dasar penempatan", point.reason],
-              ...sharedFacts.slice(0, 2),
-              ["Status", "Titik rencana, bukan aset aktif."],
-            ]
-          )
-        );
-      }
-      for (const point of plan.connectionCandidates ?? []) {
-        addMarker(
-          [point.longitude, point.latitude],
-          `Potensi sambungan, ${point.cableName}`,
-          createSurveyMapPopup("Potensi sambungan kabel", [
-            ["Kabel", point.cableName],
-            ["Jenis terminasi", point.recommendedKind ?? "Belum ditentukan"],
-            ["Koordinat titik", formatMapCoordinate(point.latitude, point.longitude)],
-            ["Jarak dari jalur", `${Math.round(point.distanceMeters)} m`],
-            ...sharedFacts.slice(0, 2),
-            ["Catatan", "Kedekatan belum memastikan sambungan diperlukan."],
-          ])
-        );
-      }
-      for (const point of plan.points) {
-        addMarker(
-          [point.longitude, point.latitude],
-          `Titik rencana ${point.kind}`,
-          createSurveyMapPopup("Titik rencana terminasi", [
-            ["Jenis titik", point.kind === "JOINT_CLOSURE" ? "Closure" : point.kind],
-            ["Koordinat titik", formatMapCoordinate(point.latitude, point.longitude)],
-            ["Kabel sumber", plan.sourceCable?.name],
-            ...sharedFacts.slice(0, 2),
-            ["Status titik", "Usulan survei terverifikasi; belum menjadi aset aktif."],
-          ])
-        );
-      }
-    }
     const features: Feature[] = completedSurveys.flatMap((survey) => {
       const plan = survey.analysis.terminationPlan;
       const findings = survey.findings ?? {};
@@ -2674,9 +2506,6 @@ export function MapPage() {
       instance.off("mouseenter", "survey-proposal-routes", onPlannedRouteEnter);
       instance.off("mouseleave", "survey-proposal-routes", onPlannedRouteLeave);
       instance.getCanvas().style.cursor = "";
-      for (const marker of markers) {
-        marker.remove();
-      }
     };
   }, [mapReady, proposalSurveys.data]);
   useEffect(() => {
