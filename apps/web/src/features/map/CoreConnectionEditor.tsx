@@ -6,6 +6,7 @@ import {
   defaultTubeConfig,
   readableAssetName,
   readableCoreReference,
+  tubeSwatch,
 } from "../../lib/core-reference";
 import type {
   CableInventory,
@@ -67,14 +68,9 @@ function ConnectionFields({
   onPeerRevision: (assetId: string, revision: number) => void;
   onPeerBookings: (key: string, bookings: ImpactedBooking[]) => void;
 }) {
+  const queryKey = ["core-peers-editor", assetId, value.side, value.nodeAssetId, value.routeMeasureM];
   const query = useQuery({
-    queryKey: [
-      "core-peers-editor",
-      assetId,
-      value.side,
-      value.nodeAssetId,
-      value.routeMeasureM,
-    ],
+    queryKey,
     queryFn: () =>
       api<Peer[]>(
         `/assets/${assetId}/cores/connection-peers?${new URLSearchParams({
@@ -88,13 +84,6 @@ function ConnectionFields({
     enabled: Boolean(value.nodeAssetId && value.connectionType === "splice"),
   });
   const peers = query.data ?? [];
-  const keyFor = (peer: Peer) =>
-    JSON.stringify([
-      peer.peerSegmentId,
-      peer.peerSide,
-      peer.peerRouteMeasureM ?? null,
-      peer.peerCoreNumber,
-    ]);
   const selectedPeer = peers.find(
     (peer) =>
       peer.peerSegmentId === value.peerSegmentId &&
@@ -103,6 +92,49 @@ function ConnectionFields({
       Number(peer.peerRouteMeasureM ?? 0) ===
         Number(value.peerRouteMeasureM ?? 0)
   );
+  const locationKey = (peer: Peer) =>
+    JSON.stringify([peer.peerSide, Number(peer.peerRouteMeasureM ?? 0)]);
+  const referenceFor = (peer: Peer) =>
+    coreReference(peer.peerCoreNumber, peer.peerConfig ?? defaultTubeConfig);
+  const scope = JSON.stringify(queryKey);
+  const [picker, setPicker] = useState<{ scope: string; cable: string; location?: string; tube?: number }>();
+  const currentPicker = picker?.scope === scope ? picker : undefined;
+  const cable = value.peerSegmentId ?? currentPicker?.cable ?? "";
+  const cables = new Map(peers.map(peer => [peer.peerSegmentId, peer.peerSegmentName]));
+  if (value.peerSegmentId && !cables.has(value.peerSegmentId)) {
+    cables.set(value.peerSegmentId, value.peerSegmentName ?? "Kabel tersimpan");
+  }
+  const locations = new Map(peers.filter(peer => peer.peerSegmentId === cable)
+    .map(peer => [locationKey(peer), peer]));
+  const location = selectedPeer ? locationKey(selectedPeer) : currentPicker?.location ??
+    (locations.size === 1 ? locations.keys().next().value : undefined);
+  const candidates = peers.filter(peer => peer.peerSegmentId === cable && locationKey(peer) === location);
+  const tubes = new Map(candidates.map(peer => {
+    const reference = referenceFor(peer);
+    return [reference.tube, reference.tubeName] as const;
+  }));
+  const tube = currentPicker?.tube ?? (selectedPeer ? referenceFor(selectedPeer).tube : tubes.keys().next().value);
+  const choosePeer = (peer?: Peer) => {
+    if (selectedPeer?.connectionGroupId) onReplace(selectedPeer.connectionGroupId, false);
+    if (peer) onPeerRevision(peer.peerSegmentId, peer.peerRevision);
+    const sameLocation = peer && selectedPeer && peer.peerSegmentId === selectedPeer.peerSegmentId &&
+      locationKey(peer) === locationKey(selectedPeer);
+    onChange({
+      ...value,
+      peerSegmentId: peer?.peerSegmentId,
+      peerCoreNumber: peer?.peerCoreNumber,
+      peerReference: peer ? referenceFor(peer).label : undefined,
+      peerSegmentName: peer?.peerSegmentName,
+      peerStatus: peer?.peerStatus,
+      peerSide: peer?.peerSide,
+      peerRouteMeasureM: peer?.peerRouteMeasureM,
+      peerRoutePhysicalSide: sameLocation ? value.peerRoutePhysicalSide : null,
+    });
+  };
+  const locationLabel = (peer: Peer) => peer.peerSide === "R"
+    ? `Titik tengah · ${Number(peer.peerRouteMeasureM).toFixed(1)} m`
+    : `Ujung ${peer.peerSide}`;
+
   const replacement =
     selectedPeer?.isOccupied &&
     selectedPeer.connectionGroupId !== value.connectionGroupId;
@@ -184,62 +216,77 @@ function ConnectionFields({
       {value.connectionType === "splice" && (
         <>
           <label className="form-label d-block">
-            Kabel dan core tujuan
+            Kabel tujuan
             <select
               className="form-select form-select-sm"
               disabled={disabled || query.isPending || query.isError}
-              onChange={(event) => {
-                const peer = peers.find(
-                  (entry) => keyFor(entry) === event.target.value
-                );
-                if (selectedPeer?.connectionGroupId) {
-                  onReplace(selectedPeer.connectionGroupId, false);
-                }
-                if (peer) {
-                  onPeerRevision(peer.peerSegmentId, peer.peerRevision);
-                }
-                onChange({
-                  ...value,
-                  peerSegmentId: peer?.peerSegmentId,
-                  peerCoreNumber: peer?.peerCoreNumber,
-                  peerReference: peer
-                    ? coreReference(
-                        peer.peerCoreNumber,
-                        peer.peerConfig ?? defaultTubeConfig
-                      ).label
-                    : undefined,
-                  peerSegmentName: peer?.peerSegmentName,
-                  peerStatus: peer?.peerStatus,
-                  peerSide: peer?.peerSide,
-                  peerRouteMeasureM: peer?.peerRouteMeasureM,
-                  peerRoutePhysicalSide: null,
-                });
+              onChange={event => {
+                setPicker({ scope, cable: event.target.value });
+                choosePeer();
               }}
               required
-              value={selectedPeer ? keyFor(selectedPeer) : ""}
+              value={cable}
             >
-              <option value="">
-                {query.isPending
-                  ? "Memuat core tujuan…"
-                  : "Pilih kabel dan core pada titik sambungan ini"}
-              </option>
-              {peers.map((peer) => (
-                <option key={keyFor(peer)} value={keyFor(peer)}>
-                  {readableAssetName(peer.peerSegmentName)} —{" "}
-                  {
-                    coreReference(
-                      peer.peerCoreNumber,
-                      peer.peerConfig ?? defaultTubeConfig
-                    ).label
-                  }
-                  {peer.peerSide === "R"
-                    ? ` (Titik jalur ${Number(peer.peerRouteMeasureM).toFixed(1)} m)`
-                    : ` (Ujung ${peer.peerSide})`}
-                  {peer.isOccupied ? " (Sudah tersambung)" : ""}
-                </option>
-              ))}
+              <option value="">{query.isPending ? "Memuat kabel tujuan…" : "Pilih kabel tujuan"}</option>
+              {[...cables].map(([id, name]) => <option key={id} value={id}>{readableAssetName(name)}</option>)}
             </select>
           </label>
+          {locations.size > 1 && (
+            <label className="form-label d-block">
+              Lokasi pada kabel tujuan
+              <select className="form-select form-select-sm" disabled={disabled}
+                value={location ?? ""} required onChange={event => {
+                  setPicker({ scope, cable, location: event.target.value });
+                  choosePeer();
+                }}>
+                <option value="">Pilih lokasi</option>
+                {[...locations].map(([key, peer]) => <option key={key} value={key}>{locationLabel(peer)}</option>)}
+              </select>
+            </label>
+          )}
+          {locations.size === 1 && (
+            <p className="small text-body-secondary mb-2">{locationLabel([...locations.values()][0])}</p>
+          )}
+          {tubes.size > 0 && (
+            <fieldset className="mb-2" disabled={disabled}>
+              <legend className="form-label fs-6 mb-2">Core tujuan</legend>
+              {tubes.size > 1 ? (
+                <div className="d-flex flex-wrap gap-1 mb-2" role="group" aria-label="Pilih tube">
+                  {[...tubes].map(([id, name]) => (
+                    <button key={id} type="button" aria-pressed={tube === id}
+                      className={`btn btn-sm ${tube === id ? "btn-primary" : "btn-outline-secondary"}`}
+                      onClick={() => setPicker({ scope, cable, location, tube: id })}>
+                      <span className="d-inline-block rounded-circle border me-1" aria-hidden="true"
+                        style={{ width: 10, height: 10, backgroundColor: tubeSwatch(name.split(" (")[0]) }} />
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              ) : <p className="small text-body-secondary mb-2">Tube {[...tubes.values()][0]}</p>}
+              <div className="d-flex flex-wrap gap-1" role="group" aria-label="Pilih nomor core">
+                {candidates.filter(peer => referenceFor(peer).tube === tube).map(peer => {
+                  const reference = referenceFor(peer);
+                  const occupied = peer.isOccupied && peer.connectionGroupId !== value.connectionGroupId;
+                  return (
+                    <button key={peer.peerCoreNumber} type="button" aria-pressed={peer === selectedPeer}
+                      aria-label={reference.label + (occupied ? ", sudah tersambung" : "")}
+                      className={`btn btn-sm ${peer === selectedPeer ? "btn-primary" : occupied ? "btn-outline-warning" : "btn-outline-secondary"}`}
+                      onClick={() => { if (peer !== selectedPeer) choosePeer(peer); }}>
+                      {reference.localNumber}{occupied && <span aria-hidden="true"> *</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              {candidates.some(peer => referenceFor(peer).tube === tube && peer.isOccupied &&
+                peer.connectionGroupId !== value.connectionGroupId) &&
+                <p className="small text-body-secondary mb-0 mt-1">* Core sudah tersambung</p>}
+            </fieldset>
+          )}
+          {value.peerCoreNumber != null && (
+            <p className="small mb-2" aria-live="polite">
+              Dipilih: {value.peerReference ?? `Core ${value.peerCoreNumber}`}
+            </p>
+          )}
           {query.isError && (
             <p className="small text-danger">
               Tujuan gagal dimuat.{" "}
@@ -443,6 +490,8 @@ export function CoreConnectionEditor({
     );
   const changed =
     changedEnds.length > 0 || middleChanged || status !== core.inventoryStatus;
+  const missingTarget = [...changedEnds.map(side => ends[side]), ...(middleChanged ? middle : [])]
+    .some(entry => entry.connectionType === "splice" && (!entry.peerSegmentId || !entry.peerCoreNumber));
   const hasUnsavedChanges =
     changed ||
     note.trim().length > 0 ||
@@ -494,7 +543,7 @@ export function CoreConnectionEditor({
       className="cable-core-editor"
       onSubmit={(event) => {
         event.preventDefault();
-        if (reviewed && changed && !readOnly) {
+        if (reviewed && changed && !readOnly && !missingTarget) {
           save.mutate();
         }
       }}
@@ -807,7 +856,7 @@ export function CoreConnectionEditor({
       <div className="d-flex flex-wrap gap-2">
         <button
           className="btn btn-outline-primary"
-          disabled={!changed || !reviewed || readOnly || save.isPending}
+          disabled={!changed || !reviewed || readOnly || save.isPending || missingTarget}
           type="submit"
         >
           {save.isPending ? "Menyimpan…" : "Simpan sambungan"}
