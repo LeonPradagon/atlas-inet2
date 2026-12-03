@@ -1,3 +1,4 @@
+import { pricePerKilometer, type BookingPrice } from "./PriceEstimate";
 import { useSurveyStatus, type SurveySource } from "../analysis/SurveyBookingAction";
 import { coreReference } from "../../lib/core-reference";
 import { advanceAnalysisBookings, readAnalysisBookings } from "./analysisBookingDraft";
@@ -24,7 +25,7 @@ type EndpointNames = {
   endpointNames: Partial<Record<"A" | "B", string>> | null;
   nearbyEndpointNames?: Partial<Record<"A" | "B", string>> | null;
 };
-type BookingPrice = { id?: string; name: string; unit: string; price: number; cableCores?: number };
+
 type CablePlanInput = { label: string; meters: number; requiredCores: number; spans: { meters: number; itemId: string }[] };
 
 function rupiahFromCents(cents: number) {
@@ -90,8 +91,8 @@ export function CoreBookingPage() {
   const includeCore = !analysisDraft?.cableOnly;
   const [showForm, setShowForm] = useState(Boolean(analysisDraft));
   const [formMode, setFormMode] = useState<"route" | "legacy">("route");
-  const [startNodeId, setStartNodeId] = useState(analysisDraft?.startId ?? "");
-  const [endNodeId, setEndNodeId] = useState(analysisDraft?.endId ?? "");
+  const [startNodeId, setStartNodeId] = useState("");
+  const [endNodeId, setEndNodeId] = useState("");
   const [requestedCores, setRequestedCores] = useState(analysisDraft?.cores ?? 1);
   const [selectedRouteKey, setSelectedRouteKey] = useState("");
   const [spanOverrides, setSpanOverrides] = useState<Record<string, Record<number, number>>>({});
@@ -109,8 +110,8 @@ export function CoreBookingPage() {
     queryKey: ["booking-prices"],
     queryFn: () => api<{ items: BookingPrice[] }>("/settings/booking-prices"),
   });
-  const cableCatalog = (pricesQuery.data?.items ?? []).filter(
-    (item): item is BookingPrice & { id: string; cableCores: number } => Boolean(item.id && item.unit === "meter" && item.cableCores)
+  const cableCatalog = (pricesQuery.data?.items ?? []).map(pricePerKilometer).filter(
+    (item): item is BookingPrice & { id: string; cableCores: number } => Boolean(item.id && item.unit === "km" && item.cableCores)
   );
   const bookingDays = duration?.days ?? 30;
   const [newDuration, setNewDuration] = useState(30);
@@ -130,6 +131,8 @@ export function CoreBookingPage() {
   });
   const segmentsQuery = useQuery({
     queryKey: ["bookable-segments"],
+    enabled: showForm && includeCore && (formMode === "legacy" || Boolean(analysisDraft?.targetId)),
+    staleTime: 30_000,
     queryFn: () =>
       api<
         (Pick<
@@ -137,7 +140,6 @@ export function CoreBookingPage() {
           "id" | "name" | "area" | "assetType" | "totalCores" | "idleCores" | "usedCores" | "bookedCores" | "attributes"
         > & { ends: Record<"A" | "B", [number, number]> | null; endpointIds?: Partial<Record<"A" | "B", string>> | null; endpointNames: Partial<Record<"A" | "B", string>> | null; nearbyEndpointNames?: Partial<Record<"A" | "B", string>> | null })[]
       >("/assets/bookable-segments"),
-    refetchInterval: 30_000,
   });
   const targetId = analysisDraft?.targetId;
   const matchingSegments = targetId ? (segmentsQuery.data ?? []).filter((segment) => {
@@ -187,26 +189,27 @@ export function CoreBookingPage() {
     candidateCablePair?.endId ?? (reverseEndpoints ? suggestedEndpoints?.A : suggestedEndpoints?.B));
   const preferredCable = candidateCable || candidateCablePair || suggestedSegment;
   const preferredCableIds = preferredCable ? [preferredCable.id] : preferredDraftCables;
-  useEffect(() => {
-    if (draftStartId && draftEndId && draftStartId !== draftEndId) {
-      setStartNodeId(draftStartId);
-      setEndNodeId(draftEndId);
-      setSelectedRouteKey("");
-    }
-  }, [analysisDraft, draftStartId, draftEndId]);
   const preferredRouteKey = preferredCableIds.length && startNodeId === draftStartId && endNodeId === draftEndId
     ? `verify:${JSON.stringify(preferredCableIds)}`
     : undefined;
+  const [routeCoreCount, setRouteCoreCount] = useState(requestedCores);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setRouteCoreCount(requestedCores), 350);
+    return () => window.clearTimeout(timer);
+  }, [requestedCores]);
+  const validRouteCoreCount = Number.isInteger(requestedCores) && requestedCores >= 1 && requestedCores <= 4096;
+  const routeCountSettled = validRouteCoreCount && routeCoreCount === requestedCores;
   const routeQuery = useQuery({
-    queryKey: ["bookable-core-routes", startNodeId, endNodeId, requestedCores, preferredRouteKey],
-    queryFn: () => {
-      const query = new URLSearchParams({ startId: startNodeId, endId: endNodeId, cores: String(requestedCores) });
+    queryKey: ["bookable-core-routes", startNodeId, endNodeId, routeCoreCount, preferredRouteKey],
+    queryFn: ({ signal }) => {
+      const query = new URLSearchParams({ startId: startNodeId, endId: endNodeId, cores: String(routeCoreCount) });
       if (preferredRouteKey) query.set("preferredRoute", preferredRouteKey);
-      return api<{ truncated: boolean; options: RouteOption[] }>(`/bookings/confirmed-core-paths?${query}`);
+      return api<{ truncated: boolean; options: RouteOption[] }>(`/bookings/confirmed-core-paths?${query}`, { signal });
     },
-    enabled: includeCore && showForm && formMode === "route" && Boolean(startNodeId && endNodeId && startNodeId !== endNodeId && requestedCores > 0),
+    enabled: includeCore && showForm && formMode === "route" && Boolean(startNodeId && endNodeId && startNodeId !== endNodeId && routeCountSettled),
+    staleTime: 30_000,
   });
-  const options = routeQuery.data?.options ?? [];
+  const options = routeCountSettled ? routeQuery.data?.options ?? [] : [];
   const sortedOptions = [...options].sort((left, right) => left.lengthMeters - right.lengthMeters);
   const preferredRoute = analysisDraft && (
     sortedOptions.find((route) => route.routeKey === preferredRouteKey) ?? sortedOptions[0]
@@ -223,7 +226,7 @@ export function CoreBookingPage() {
   const requiredCableCores = includeCore ? Math.max(requestedCores, ...selectedCounts) : requestedCores;
   const pricedSpans = newCableSpans.map((meters, index) => {
     const item = cableCatalog.find((entry) => entry.id === cableChoices[index]);
-    return { meters, item, totalCents: item ? Math.round(meters * Math.round(item.price * 100)) : 0 };
+    return { meters, item, totalCents: item ? Math.round(meters * (Math.round(item.price * 100) / 1000)) : 0 };
   });
   const validCablePlan = !includeCable || (
     Number.isInteger(requiredCableCores) && requiredCableCores >= 1 && requiredCableCores <= 4096 &&
@@ -240,8 +243,8 @@ export function CoreBookingPage() {
     const remaining = analysisDrafts.slice(1);
     advanceAnalysisBookings(draftKey, remaining);
     setAnalysisDrafts(remaining);
-    setStartNodeId(remaining[0]?.startId ?? "");
-    setEndNodeId(remaining[0]?.endId ?? "");
+    setStartNodeId("");
+    setEndNodeId("");
     setRequestedCores(remaining[0]?.cores ?? 1);
     setSelectedRouteKey("");
     setShowForm(remaining.length > 0);
@@ -476,16 +479,16 @@ export function CoreBookingPage() {
           <button
             className="btn btn-outline-primary atlas-secondary-action"
             onClick={() => {
+              setStartNodeId("");
+              setEndNodeId("");
+              setSelectedRouteKey("");
               if (analysisDraft) {
                 setShowForm(true);
                 return;
               }
               setSpanOverrides({});
               setFormMode("route");
-              setStartNodeId("");
-              setEndNodeId("");
               setRequestedCores(1);
-              setSelectedRouteKey("");
               setSelectedSegmentIds([]);
               setSegmentCores({});
               create.reset();
@@ -633,7 +636,7 @@ export function CoreBookingPage() {
               ))}
             </div>
           </div>
-          <DataTableShell label="Permintaan core">
+          <DataTableShell label="Permintaan core" readableColumns>
             <table className="table table-hover atlas-data-table booking-table mb-0">
               <thead>
                 <tr>
@@ -659,14 +662,13 @@ export function CoreBookingPage() {
                   >
                     <td>
                       <strong className="d-block text-break">{booking.customer}</strong>
-                      <small className="booking-id d-block text-body-secondary text-break mt-1">
+                      <small className="booking-id d-block text-body-secondary mt-1">
                         {booking.id}
                       </small>
                     </td>
                     <td>
                       {booking.pathRequest ? <BookingRouteDetail booking={booking}
                         isOpen={detailBookingId === booking.id}
-                        onOpen={() => setDetailBookingId(booking.id)}
                         onClose={() => setDetailBookingId(undefined)}
                         canInspect={user?.role === "ADMIN"} /> : <div className="d-grid gap-2">
                         {booking.segments.map((segment) => (
@@ -692,7 +694,7 @@ export function CoreBookingPage() {
                         </small>
                       )}
                     </td>
-                    <td className="text-nowrap fw-semibold">
+                    <td className="fw-semibold">
                       {booking.pathRequest ? (
                         <>
                           <b className="d-block">
@@ -721,17 +723,6 @@ export function CoreBookingPage() {
                     <td>{booking.picPresales}</td>
                     <td>
                       <BookingStatusBadge status={bookingDisplayStatus(booking)} />
-                      {user?.role === "ADMIN" && bookingDisplayStatus(booking) === "Needs Verification" && booking.pathRequest && (
-                        <div className="mt-2">
-                          {booking.pathRequest.cableIds.length === 1 && booking.pathRequest.cableIds[0] ? (
-                            <a className="btn btn-sm btn-outline-primary atlas-secondary-action"
-                              href={bookingConnectionEditorUrl(booking, booking.pathRequest.cableIds[0])}>Periksa sambungan</a>
-                          ) : (
-                            <button className="btn btn-sm btn-outline-primary atlas-secondary-action" type="button"
-                              aria-haspopup="dialog" onClick={() => setDetailBookingId(booking.id)}>Periksa sambungan</button>
-                          )}
-                        </div>
-                      )}
                       {!booking.pathRequest && booking.connectionReviewRequired && <small className="d-block mt-1 text-warning">Inventaris core kabel perlu diperiksa ulang</small>}
                     </td>
                     <td className="text-body-secondary text-nowrap">
@@ -739,13 +730,27 @@ export function CoreBookingPage() {
                         "id-ID"
                       )}
                     </td>
-                    <td className="text-nowrap">
+                    <td>
+                      <div className="booking-row-actions d-flex flex-nowrap align-items-center gap-2">
+                      {booking.pathRequest && (
+                        <button aria-haspopup="dialog" className="btn btn-sm btn-outline-primary atlas-secondary-action"
+                          onClick={() => setDetailBookingId(booking.id)} type="button">Detail jalur</button>
+                      )}
+                      {user?.role === "ADMIN" && bookingDisplayStatus(booking) === "Needs Verification" && booking.pathRequest && (
+                          booking.pathRequest.cableIds.length === 1 && booking.pathRequest.cableIds[0] ? (
+                            <a className="btn btn-sm btn-outline-primary atlas-secondary-action"
+                              href={bookingConnectionEditorUrl(booking, booking.pathRequest.cableIds[0])}>Periksa sambungan</a>
+                          ) : (
+                            <button className="btn btn-sm btn-outline-primary atlas-secondary-action" type="button"
+                              aria-haspopup="dialog" onClick={() => setDetailBookingId(booking.id)}>Periksa sambungan</button>
+                          )
+                      )}
                       {user?.role === "ADMIN" &&
                         (booking.status === "Pending Approval" ||
                           (booking.status === "Waiting List" && booking.pathRequest)) && (
                           <>
                             {booking.status === "Pending Approval" && <button
-                              className="btn btn-sm btn-success me-1"
+                              className="btn btn-sm btn-success"
                               disabled={approve.isPending || reject.isPending}
                               onClick={async () => {
                                 if (await confirmAction(`Setujui permintaan booking untuk ${booking.customer}?`)) {
@@ -789,7 +794,7 @@ export function CoreBookingPage() {
                         </button>
                       )}
                       {booking.status === "Booked" && user?.role === "ADMIN" && (
-                        <button className="btn btn-sm btn-outline-primary atlas-secondary-action ms-1" disabled={issuePo.isPending} type="button" onClick={async () => { if (await confirmAction(`Tandai PO booking ${booking.id} sudah terbit? Core akan menjadi terpakai.`)) issuePo.mutate(booking); }}>PO terbit</button>
+                        <button className="btn btn-sm btn-outline-primary atlas-secondary-action" disabled={issuePo.isPending} type="button" onClick={async () => { if (await confirmAction(`Tandai PO booking ${booking.id} sudah terbit? Core akan menjadi terpakai.`)) issuePo.mutate(booking); }}>PO terbit</button>
                       )}
                       {booking.status === "Waiting List" && booking.requestedBy === user?.id &&
                         (!booking.pathRequest || booking.pathRequest.canResubmit) && (
@@ -806,6 +811,7 @@ export function CoreBookingPage() {
                           Ajukan ulang
                         </button>
                       )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -833,7 +839,7 @@ export function CoreBookingPage() {
           <div className="modal-heading">
             <div>
               <h3 id="booking-title">Booking jalur antarperangkat</h3>
-              <p>Pilih dua perangkat. ATLAS mencari jalur kabel dan memeriksa kapasitas setiap segmen.</p>
+              <p>Pilih perangkat dan jumlah core, lalu tinjau jalur serta biaya kabel baru.</p>
             </div>
             <button aria-label="Tutup" className="btn-close" onClick={() => setShowForm(false)} type="button" />
           </div>
@@ -846,7 +852,7 @@ export function CoreBookingPage() {
                 {includeCore && preferredRouteKey && preferredRoute && preferredRoute.routeKey !== preferredRouteKey && <span className="d-block">Jalur dari analisis belum tersedia untuk booking. Tinjau jalur kabel yang ditemukan.</span>}
                 {includeCore && usesAlternative && <span className="d-block">Jalur utama kurang kapasitas. Alternatif dengan kapasitas cukup dipilih otomatis.</span>}
                 {includeCore && !segmentsQuery.isPending && !devicesQuery.isPending && (!draftStartId || !draftEndId || draftStartId === draftEndId) &&
-                  <span className="d-block">Jalur booking belum tersedia dari hasil ini. Diperlukan dua titik jaringan berbeda.</span>}
+                  <span className="d-block">Hasil analisis belum memiliki pasangan perangkat. Pilih perangkat awal dan tujuan untuk mencari jalur.</span>}
               </div>
             )}
             <label className="form-label" htmlFor="booking-customer-route">Nama pelanggan</label>
@@ -877,21 +883,21 @@ export function CoreBookingPage() {
                 />
               </div>
               <div className="col-md-6">
-                <label className="form-label" htmlFor="booking-route-cores">Jumlah core khusus</label>
+                <label className="form-label" htmlFor="booking-route-cores">Jumlah core</label>
                 <input className="form-control" id="booking-route-cores" type="number" min={1} max={4096} value={requestedCores} onChange={(event) => { setRequestedCores(Number(event.target.value)); setSelectedRouteKey(""); }} required />
-                <small className="form-text">Jumlah awal untuk semua ruas. Ubah jumlah pada ruas tertentu setelah memilih jalur.</small>
+                <small className="form-text">Berlaku untuk semua ruas. Jika diperlukan, sesuaikan jumlah per ruas setelah memilih jalur.</small>
               </div>
             </div>
             {devicesQuery.isPending && <p className="mt-3" role="status">Memuat daftar perangkat...</p>}
             {devicesQuery.isError && <div className="alert alert-danger mt-3" role="alert">Daftar perangkat gagal dimuat. <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => void devicesQuery.refetch()}>Coba lagi</button></div>}
             {startNodeId && endNodeId && startNodeId === endNodeId && <div className="alert alert-warning mt-3">Pilih dua perangkat yang berbeda.</div>}
-            {routeQuery.isFetching && <p className="mt-3" role="status">Menelusuri jalur kabel dan kapasitas...</p>}
-            {routeQuery.isError && <div className="alert alert-danger mt-3" role="alert">Pencarian jalur gagal. Ubah pilihan atau coba kembali.</div>}
-            {routeQuery.data && (
+            {(routeQuery.isFetching || (validRouteCoreCount && !routeCountSettled && startNodeId && endNodeId)) && <p className="mt-3" role="status">Menelusuri jalur kabel dan kapasitas...</p>}
+            {routeQuery.isError && <div className="alert alert-danger mt-3" role="alert">Pencarian jalur gagal. <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => void routeQuery.refetch()}>Coba lagi</button></div>}
+            {routeCountSettled && routeQuery.data && (
               <fieldset className="mt-3">
                 <legend className="form-label fs-6 fw-semibold">Pilih jalur</legend>
                 {routeQuery.data.truncated && <p className="small text-warning">Jalur yang ditemukan banyak; hasil dibatasi. Persempit pilihan perangkat.</p>}
-                {!routeQuery.data.options.length ? <div className="alert alert-warning">Belum ada jalur kabel antara kedua perangkat ini.</div> : (
+                {!routeQuery.data.options.length ? <div className="alert alert-warning">Belum ditemukan jalur kabel antara kedua perangkat. Ubah perangkat awal atau tujuan untuk mencari jalur lain.</div> : (
                   <div className="d-grid gap-2">
                     {routeQuery.data.options.map((option, index) => (
                       <BookingRouteOption
@@ -925,16 +931,16 @@ export function CoreBookingPage() {
                 {pricesQuery.isPending && <p role="status">Memuat katalog kabel…</p>}
                 {pricesQuery.isError && <button className="btn btn-outline-secondary" type="button" onClick={() => void pricesQuery.refetch()}>Muat ulang katalog kabel</button>}
                 {pricesQuery.isSuccess && !cableCatalog.some((item) => item.price > 0 && item.cableCores >= requiredCableCores) && (
-                  <p className="small text-body-secondary">Belum ada kabel yang bisa dipilih. Di Manajemen Harga, isi kapasitas kabel dan tarif per meter, lalu simpan.</p>
+                  <p className="small text-body-secondary">Belum ada kabel yang bisa dipilih. Di Manajemen Harga, isi kapasitas kabel dan tarif per kilometer, lalu simpan.</p>
                 )}
                 {pricedSpans.map(({ meters, item, totalCents }, index) => (
                   <div className="mb-2" key={index}>
-                    <label className="form-label" htmlFor={`new-cable-${index}`}>Ruas baru {index + 1} ({meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m)</label>
+                    <label className="form-label" htmlFor={`new-cable-${index}`}>Ruas baru {index + 1} ({(meters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 5 })} km)</label>
                     <select id={`new-cable-${index}`} className="form-select" required value={cableChoices[index] ?? ""} onChange={(event) => setCableChoices((current) => ({ ...current, [index]: event.target.value }))}>
                       <option value="">Pilih kabel</option>
                       {cableCatalog.map((entry) => (
                         <option key={entry.id} value={entry.id} disabled={entry.price <= 0 || entry.cableCores < requiredCableCores}>
-                          {entry.name} ({entry.cableCores} core), {entry.price <= 0 ? "tarif belum diatur" : `${rupiahFromCents(Math.round(entry.price * 100))}/m`}{entry.cableCores < requiredCableCores ? " (kapasitas kurang)" : ""}
+                          {entry.name} ({entry.cableCores} core), {entry.price <= 0 ? "tarif belum diatur" : `${rupiahFromCents(Math.round(entry.price * 100))}/km`}{entry.cableCores < requiredCableCores ? " (kapasitas kurang)" : ""}
                         </option>
                       ))}
                     </select>
@@ -960,7 +966,7 @@ export function CoreBookingPage() {
               {analysisDrafts.length > 1 && <button className="btn btn-outline-secondary" type="button" onClick={advanceDraft} disabled={createRoute.isPending || createCablePlan.isPending}>Lewati draf</button>}
               {!analysisDraft && <button className="btn btn-outline-primary atlas-secondary-action" type="button" onClick={() => { setFormMode("legacy"); create.reset(); }}>Booking per segmen</button>}
               <button className="btn btn-primary" type="submit" disabled={!analysisBookingAllowed || !validCablePlan || createRoute.isPending || createCablePlan.isPending || (includeCore && (routeQuery.isFetching || routeQuery.isError || !selectedRoute || !startNodeId || !endNodeId || startNodeId === endNodeId || requestedCores < 1 || !validSpanCounts))}>
-                {!includeCore ? "Simpan rencana tarik kabel" : !selectedRoute ? "Pilih jalur dulu" : selectedRoute.needsVerification ? "Ajukan untuk verifikasi" : selectedRouteMeetsRequest ? "Ajukan persetujuan" : "Masuk waiting list"}
+                {!includeCore ? "Simpan rencana tarik kabel" : routeQuery.isFetching || (validRouteCoreCount && !routeCountSettled) ? "Mencari jalur…" : !selectedRoute ? "Pilih jalur dulu" : selectedRoute.needsVerification ? "Ajukan untuk verifikasi" : selectedRouteMeetsRequest ? "Ajukan persetujuan" : "Masuk waiting list"}
               </button>
             </div>
           </form>
@@ -1211,17 +1217,28 @@ function BookingDevicePicker({
   excludedId?: string;
   onSelect: (id: string) => void;
 }) {
+  const [search, setSearch] = useState("");
+  const terms = search.toLocaleLowerCase("id-ID").trim().split(/\s+/u);
+  const matches = devices.filter((device) => device.id !== excludedId &&
+    terms.every((term) => `${device.name} ${device.type ?? ""}`.toLocaleLowerCase("id-ID").includes(term)));
+  const visible = matches.slice(0, 50);
+  const selected = devices.find((device) => device.id === value);
+  if (selected && !visible.some((device) => device.id === value)) visible.unshift(selected);
   return (
     <>
       <label className="form-label" htmlFor={id}>{label}</label>
+      <input aria-label={`Cari ${label.toLowerCase()}`} className="form-control mb-2" type="search"
+        placeholder="Cari nama atau tipe perangkat" value={search} onChange={(event) => setSearch(event.target.value)} />
       <select className="form-select" id={id} value={value} onChange={(event) => onSelect(event.target.value)} required>
         <option value="">Pilih {label.toLowerCase()}</option>
-        {devices.map((device) => (
+        {visible.map((device) => (
           <option key={device.id} value={device.id} disabled={device.id === excludedId}>
             {device.name}{device.type ? ` (${device.type})` : ""}
           </option>
         ))}
       </select>
+      {search && !matches.length && <small className="form-text">Perangkat tidak ditemukan.</small>}
+      {matches.length > 50 && <small className="form-text">Menampilkan 50 dari {matches.length}. Gunakan pencarian untuk mempersempit pilihan.</small>}
     </>
   );
 }
@@ -1349,7 +1366,7 @@ function bookingEstimateCents(booking: Booking): number | undefined {
   if (!snapshot?.configured) return undefined;
   const cable = snapshot.cablePlan;
   if (snapshot.materialOnly) return cable?.totalCents ?? 0;
-  if (cable && cable.rateCents <= 0) return undefined;
+  if (cable && !cable.spans?.length && cable.rateCents <= 0) return undefined;
   return snapshot.totalCents + (cable?.totalCents ?? 0);
 }
 
@@ -1365,8 +1382,8 @@ function bookingConnectionEditorUrl(booking: Booking, cableId: string) {
   return `/peta-jaringan?${params}`;
 }
 
-function BookingRouteDetail({ booking, isOpen, onOpen, onClose, canInspect }: {
-  booking: Booking; isOpen: boolean; onOpen: () => void; onClose: () => void; canInspect: boolean;
+function BookingRouteDetail({ booking, isOpen, onClose, canInspect }: {
+  booking: Booking; isOpen: boolean; onClose: () => void; canInspect: boolean;
 }) {
   const route = booking.pathRequest;
   if (!route) return null;
@@ -1394,14 +1411,6 @@ function BookingRouteDetail({ booking, isOpen, onOpen, onClose, canInspect }: {
         <small className="d-block text-body-secondary mt-1">
           {(route.lengthMeters / 1000).toFixed(2)} km
         </small>
-        <button
-          aria-haspopup="dialog"
-          className="btn btn-sm btn-outline-primary atlas-secondary-action mt-2"
-          onClick={onOpen}
-          type="button"
-        >
-          Detail jalur
-        </button>
       </div>
       {isOpen && (
         <ModalDialog
@@ -1437,7 +1446,7 @@ function BookingRouteDetail({ booking, isOpen, onOpen, onClose, canInspect }: {
                 <div className="booking-price-estimate-item">
                   <div>
                     <strong>Tarik kabel baru</strong>
-                    {cablePlan.spans?.map((span, index) => <small className="d-block" key={index}>Ruas {index + 1}: {span.name}, {span.cableCores} core, {span.meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m × {rupiahFromCents(span.rateCents)}/m</small>)}
+                    {cablePlan.spans?.map((span, index) => <small className="d-block" key={index}>Ruas {index + 1}: {span.name}, {span.cableCores} core, {(span.meters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 5 })} km × {rupiahFromCents(Math.round(span.rateCents * 1000))}/km</small>)}
                     <small className="d-block">{cablePlan.label}, {cablePlan.meters.toLocaleString("id-ID", { maximumFractionDigits: 2 })} m. Perlu survei.</small>
                   </div>
                   <b>{formatBookingEstimate((cablePlan.spans?.length || cablePlan.rateCents > 0) ? cablePlan.totalCents : undefined)}</b>

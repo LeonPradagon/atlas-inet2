@@ -7,6 +7,13 @@ import { api, type Booking } from "../../lib/api";
 
 export type BookingPrice = { id?: string; name: string; unit: string; price: number; cableCores?: number };
 
+export function pricePerKilometer(item: BookingPrice): BookingPrice {
+  const unit = item.unit.trim().toLowerCase();
+  return unit === "meter" || unit === "m"
+    ? { ...item, unit: "km", price: Math.round(item.price * 100) * 10 }
+    : unit === "km" && item.unit !== "km" ? { ...item, unit } : item;
+}
+
 function formatRupiah(cents: number) {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
 }
@@ -38,10 +45,8 @@ export function PriceEstimate({ pricesQuery, allowBookingLink = false, hasChange
   const selectedBooking = bookingsQuery.data?.find((booking) => booking.id === procurementBookingId);
   const selectedBookingCoreQuantity = selectedBooking ? bookingCoreAllocationCount(selectedBooking) : undefined;
   const procurementLines = savedPrices.map((savedItem, index) => {
+    const item = pricePerKilometer(savedItem);
     const savedUnit = savedItem.unit.trim().toLowerCase();
-    const item = savedUnit === "meter" || savedUnit === "m"
-      ? { ...savedItem, unit: "km", price: (Math.round(savedItem.price * 100) * 1000) / 100 }
-      : savedItem;
     const linkedCoreQuantity = selectedBooking && savedUnit === "core"
       ? selectedBookingCoreQuantity
       : undefined;

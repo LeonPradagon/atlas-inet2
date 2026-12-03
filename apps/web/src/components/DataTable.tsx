@@ -23,9 +23,11 @@ export type DataTableColumn<Row> = {
 export function DataTableShell({
   label,
   children,
+  readableColumns = false,
 }: {
   label: string;
   children: ReactNode;
+  readableColumns?: boolean;
 }) {
   const element = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -46,7 +48,7 @@ export function DataTableShell({
     children.type === "table"
       ? cloneElement(children, {
           className:
-            `${children.props.className ?? ""} atlas-data-table`.trim(),
+            `${children.props.className ?? ""} atlas-data-table ${readableColumns ? "atlas-data-table-readable" : ""}`.trim(),
         })
       : children;
   return (

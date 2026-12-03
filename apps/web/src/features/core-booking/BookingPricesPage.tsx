@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { PriceEstimate, type BookingPrice } from "./PriceEstimate";
+import { PriceEstimate, pricePerKilometer, type BookingPrice } from "./PriceEstimate";
 import { PageHeader } from "../../components/PageHeader";
 import { api } from "../../lib/api";
 
 const defaultPrices: BookingPrice[] = [
-  { name: "Kabel fiber optik", unit: "meter", price: 0 },
+  { name: "Kabel fiber optik", unit: "km", price: 0 },
   { name: "Tiang", unit: "unit", price: 0 },
 ];
 
@@ -28,15 +28,16 @@ export function BookingPricesPage() {
     },
     mutationFn: (items: BookingPrice[]) => api<{ items: BookingPrice[] }>("/settings/booking-prices", { method: "PATCH", data: { items } }),
     onSuccess: async ({ items }) => {
-      setPrices(items);
+      setPrices(items.map(pricePerKilometer));
+      client.setQueryData(["booking-prices"], { items });
       setEstimateVersion((version) => version + 1);
       await client.invalidateQueries({ queryKey: ["booking-prices"] });
     },
   });
   useEffect(() => {
-    if (pricesQuery.data) setPrices(pricesQuery.data.items);
+    if (pricesQuery.data) setPrices(pricesQuery.data.items.map(pricePerKilometer));
   }, [pricesQuery.data]);
-  const savedPrices = pricesQuery.data?.items ?? defaultPrices;
+  const savedPrices = pricesQuery.data?.items.map(pricePerKilometer) ?? defaultPrices;
   const hasChanges = JSON.stringify(prices) !== JSON.stringify(savedPrices);
   const completedPrices = prices.filter((item) => item.price > 0).length;
   const canSave = prices.length > 0 && prices.length <= 50 && prices.every((item) =>
@@ -56,7 +57,7 @@ export function BookingPricesPage() {
           <div>
             <span className="pricing-eyebrow">REFERENSI PENGADAAN</span>
             <h3>Daftar harga satuan</h3>
-            <p>Untuk item kabel, isi jumlah core bawaan (misalnya 48) dan tarif per meter, lalu simpan. Biarkan kapasitas kosong untuk item seperti tiang.</p>
+            <p>Untuk item kabel, isi jumlah core bawaan (misalnya 48) dan tarif per kilometer, lalu simpan. Biarkan kapasitas kosong untuk item seperti tiang.</p>
           </div>
           {user?.role === "ADMIN" && <button className="btn btn-outline-primary atlas-secondary-action pricing-add-top" disabled={pricesQuery.isPending || pricesQuery.isError || prices.length >= 50} onClick={() => setPrices((current) => [...current, { name: "", unit: "unit", price: 0 }])} type="button"><i aria-hidden="true" className="bi bi-plus-lg atlas-secondary-action-icon" />Tambah item</button>}
         </div>
@@ -71,11 +72,11 @@ export function BookingPricesPage() {
                       <tr key={item.id ?? index}>
                         <td className="pricing-number">{String(index + 1).padStart(2, "0")}</td>
                         <td>{user?.role === "ADMIN" ? <input aria-label={`Nama item harga ${index + 1}`} className="form-control pricing-item-input" maxLength={80} onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, name: event.target.value } : row))} placeholder="Contoh: Kabel fiber optik" value={item.name} /> : <span className="pricing-item-name">{item.name}</span>}</td>
-                        <td>{user?.role === "ADMIN" ? <input aria-label={`Satuan item harga ${index + 1}`} className="form-control pricing-unit-input" readOnly={item.cableCores !== undefined} maxLength={24} onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, unit: event.target.value } : row))} placeholder="meter" value={item.unit} /> : <span className="pricing-unit-badge">/{item.unit}</span>}</td>
+                        <td>{user?.role === "ADMIN" ? <input aria-label={`Satuan item harga ${index + 1}`} className="form-control pricing-unit-input" readOnly={item.cableCores !== undefined} maxLength={24} onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, unit: event.target.value } : row))} placeholder="km" value={item.unit} /> : <span className="pricing-unit-badge">/{item.unit}</span>}</td>
                         <td>{user?.role === "ADMIN" ? (
                           <input aria-label={`Kapasitas kabel dalam core untuk item ${index + 1}`} className="form-control" type="number" min={1} max={4096} placeholder="—" value={item.cableCores ?? ""} onChange={(event) => {
                             const cableCores = event.target.value ? Number(event.target.value) : undefined;
-                            setPrices((current) => current.map((row, i) => i === index ? { ...row, cableCores, unit: cableCores === undefined ? row.unit : "meter" } : row));
+                            setPrices((current) => current.map((row, i) => i === index ? { ...row, cableCores, unit: cableCores === undefined ? row.unit : "km" } : row));
                           }} />
                         ) : item.cableCores ? `${item.cableCores} core` : "—"}</td>
                         <td>{user?.role === "ADMIN" ? <div className="input-group pricing-price-input"><span className="input-group-text">Rp</span><input aria-label={`Harga item ${index + 1}`} className="form-control" min="0" onChange={(event) => setPrices((current) => current.map((row, i) => i === index ? { ...row, price: Number(event.target.value) } : row))} type="number" step="0.01" value={item.price} /></div> : <span className="pricing-price-value">Rp{item.price.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</span>}</td>
@@ -88,7 +89,7 @@ export function BookingPricesPage() {
               </div>
             </div>
             <div className="pricing-card-footer">
-              <div className="pricing-footer-note"><i className="bi bi-info-circle" /><span>Harga Rp0 menandakan nilai belum ditetapkan. Satuan dapat disesuaikan dengan kebutuhan, misalnya meter, core, atau unit.</span></div>
+              <div className="pricing-footer-note"><i className="bi bi-info-circle" /><span>Harga Rp0 menandakan nilai belum ditetapkan. Satuan dapat disesuaikan dengan kebutuhan, misalnya km, core, atau unit.</span></div>
               {user?.role === "ADMIN" ? <div className="pricing-actions">
                 <button className="btn btn-outline-primary atlas-secondary-action" disabled={pricesQuery.isPending || pricesQuery.isError || save.isPending || !hasChanges || !canSave} onClick={() => save.mutate(prices)} type="button"><i aria-hidden="true" className="bi bi-check2-circle atlas-secondary-action-icon" />{save.isPending ? "Menyimpan..." : "Simpan perubahan"}</button>
               </div> : <span className="pricing-readonly"><i className="bi bi-lock-fill" /> Mode lihat saja, perubahan hanya oleh ADMIN</span>}

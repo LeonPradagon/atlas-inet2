@@ -289,11 +289,11 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     const items = rows[0]?.value.items ?? defaultBookingPrices;
     const spans = plan.spans.map((span) => {
       const item = span && items.find((entry) => entry.id && entry.id === span.itemId);
-      if (!item || item.unit !== "meter" || !item.cableCores || item.cableCores < requiredCores ||
+      if (!item || !["meter", "m", "km"].includes(item.unit.trim().toLowerCase()) || !item.cableCores || item.cableCores < requiredCores ||
           item.price <= 0 || !Number.isFinite(span.meters) || span.meters <= 0) {
         throw new BadRequestException("Pilihan kabel, tarif, atau kapasitas ruas baru tidak valid.");
       }
-      const rateCents = Math.round(item.price * 100);
+      const rateCents = Math.round(item.price * 100) / (item.unit.trim().toLowerCase() === "km" ? 1000 : 1);
       return { meters: span.meters, itemId: span.itemId, name: item.name, cableCores: item.cableCores, rateCents, totalCents: Math.round(span.meters * rateCents) };
     });
     const meters = spans.reduce((sum, span) => sum + span.meters, 0);
@@ -684,7 +684,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     const normalized = items.map((item) => ({
       id: typeof item.id === "string" && item.id.length <= 80 && item.id.trim() ? item.id : randomUUID(),
       name: item.name.trim(),
-      unit: item.cableCores === undefined ? item.unit.trim() : "meter",
+      unit: item.cableCores === undefined ? item.unit.trim() :
+        (item.unit.trim().toLowerCase() === "km" ? "km" : "meter"),
       price: item.price,
       cableCores: item.cableCores,
     }));

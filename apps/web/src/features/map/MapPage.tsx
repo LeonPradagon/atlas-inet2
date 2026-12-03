@@ -381,20 +381,6 @@ const lineCollection = (
 const routeCollection = (
   features: RouteLine[]
 ): FeatureCollection<LineString> => ({ type: "FeatureCollection", features });
-const normalizeProvinceBoundaryName = (value: unknown) =>
-  String(value ?? "")
-    .trim()
-    .toLocaleLowerCase("id-ID")
-    .replace(/^(provinsi|province|propinsi)\s+/iu, "")
-    .replace(/\s+(province|provinsi|propinsi)$/iu, "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/gu, "");
-const provinceBoundaryAliases: Record<string, string[]> = {
-  "12": ["sumatera utara", "north sumatra", "north sumatera"],
-  "36": ["banten", "probanten"],
-  "31": ["dki jakarta", "jakarta", "daerah khusus ibukota jakarta"],
-  "32": ["jawa barat", "west java"],
-};
 const pointCollection = (points: Coordinate[]): FeatureCollection<Point> => ({
   type: "FeatureCollection",
   features: points.map((coordinates, index) => ({
@@ -815,17 +801,16 @@ export function MapPage() {
     queryFn: () =>
       api<MapProvinceResponse>("/assets/provinces", { timeout: 30_000 }),
     retry: 0,
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: false,
+    staleTime: 30_000,
   });
   const mapImportsQuery = useQuery({
     queryKey: ["network-map-imports"],
     queryFn: () => api<MapImportPackage[]>("/assets/imports"),
-    enabled: mapProvincesQuery.isSuccess,
     staleTime: 30_000,
   });
   const [provinceCode, setProvinceCode] = useState("");
   const [selectedImportIds, setSelectedImportIds] = useState<string[]>([]);
+  const [pendingImportIds, setPendingImportIds] = useState<string[] | null>(null);
   const [selectedCompanyValue, setSelectedCompanyValue] = useState("");
   const [activeImportId, setActiveImportId] = useState("");
   const [globeEnabled, setGlobeEnabled] = useState(true);
@@ -836,7 +821,6 @@ export function MapPage() {
     bearing: number;
     pitch: number;
   } | null>({ center: [118, -2.5], zoom: 5.3, bearing: 0, pitch: 0 });
-  const provinceSelectRef = useRef<HTMLSelectElement>(null);
   const packageMenuRef = useRef<HTMLDetailsElement>(null);
   const packageBoundsRequest = useRef(0);
   useEffect(() => {
@@ -851,39 +835,42 @@ export function MapPage() {
       document.removeEventListener("pointerdown", closePackageMenuOnOutsidePointer);
   }, []);
   const importPackages = mapImportsQuery.data ?? [];
-  const provinceImportPackages = useMemo(
-    () => importPackages.filter((item) => item.provinceCodes?.includes(provinceCode)),
-    [importPackages, provinceCode]
-  );
   const companyOptions = [
-    ...new Set(provinceImportPackages.flatMap((item) => item.companies ?? [])),
+    ...new Set(importPackages.flatMap((item) => item.companies ?? [])),
   ].sort((a, b) => a.localeCompare(b, "id-ID"));
-  const selectedImportPackages = provinceImportPackages.filter((item) =>
+  const selectedImportPackages = importPackages.filter((item) =>
     selectedImportIds.includes(item.id)
   );
-  const companyPackages = provinceImportPackages.filter((item) =>
-    selectedCompanyValue === "__unassigned__"
+  const checklistImportIds = pendingImportIds ?? selectedImportIds;
+  const companyPackages = importPackages.filter((item) =>
+    !selectedCompanyValue
+      ? true
+      : selectedCompanyValue === "__unassigned__"
       ? !item.companies?.length
       : selectedCompanyValue === "__multiple__"
-        ? selectedImportIds.includes(item.id)
+        ? checklistImportIds.includes(item.id)
         : Boolean(
             selectedCompanyValue &&
               item.companies?.includes(selectedCompanyValue)
           )
   );
-  const hasUnassignedCompanyPackages = provinceImportPackages.some(
+  const visiblePackageIds = companyPackages.map((item) => item.id);
+  const allVisiblePackagesSelected =
+    visiblePackageIds.length > 0 &&
+    visiblePackageIds.every((id) => checklistImportIds.includes(id));
+  const noVisiblePackagesSelected = visiblePackageIds.every(
+    (id) => !checklistImportIds.includes(id)
+  );
+  const hasUnassignedCompanyPackages = importPackages.some(
     (item) => !item.companies?.length
   );
   const activeImportPackage =
     selectedImportPackages.find((item) => item.id === activeImportId) ??
     selectedImportPackages[selectedImportPackages.length - 1];
-  const [provincePickMessage, setProvincePickMessage] = useState("");
   const provinces = mapProvincesQuery.data?.items ?? [];
   const selectedProvince = provinces.find(
     (province) => province.code === provinceCode
   );
-  const selectedProvinceCodeRef = useRef(provinceCode);
-  selectedProvinceCodeRef.current = provinceCode;
   useEffect(() => {
     if (!mapProvincesQuery.isSuccess || !provinceCode) {
       return;
@@ -891,15 +878,16 @@ export function MapPage() {
     if (!provinces.some((item) => item.code === provinceCode)) {
       setProvinceCode("");
       setSelectedImportIds([]);
+      setPendingImportIds(null);
       setSelectedCompanyValue("");
       setActiveImportId("");
     }
   }, [mapProvincesQuery.isSuccess, provinceCode, provinces]);
   useEffect(() => {
-    if (!mapImportsQuery.isSuccess || !provinceCode) {
+    if (!mapImportsQuery.isSuccess) {
       return;
     }
-    const availableIds = new Set(provinceImportPackages.map((item) => item.id));
+    const availableIds = new Set(importPackages.map((item) => item.id));
     const validImportIds = selectedImportIds.filter((id) =>
       availableIds.has(id)
     );
@@ -915,10 +903,10 @@ export function MapPage() {
     }
     const hasSelectedCompany =
       selectedCompanyValue === "__unassigned__"
-        ? provinceImportPackages.some((item) => !item.companies?.length)
+        ? importPackages.some((item) => !item.companies?.length)
         : selectedCompanyValue === "__multiple__"
           ? validImportIds.length > 0
-          : provinceImportPackages.some((item) =>
+          : importPackages.some((item) =>
               item.companies?.includes(selectedCompanyValue)
             );
     if (selectedCompanyValue && !hasSelectedCompany) {
@@ -927,7 +915,6 @@ export function MapPage() {
   }, [
     mapImportsQuery.isSuccess,
     importPackages,
-    provinceImportPackages,
     selectedCompanyValue,
     selectedImportIds,
     activeImportId,
@@ -948,6 +935,7 @@ export function MapPage() {
       : coreFilter === "all"
         ? "segments"
         : coreFilter;
+  const packageProvinceCode = selectedImportIds.length ? "" : provinceCode;
   const catalogQuery = useQuery({
     queryKey: [
       "segment-catalog",
@@ -959,18 +947,18 @@ export function MapPage() {
       assetListTab === "cables" ? cableFamilyFilter : "all",
       assetListTab === "cables" ? cableStatusFilter : "all",
       assetListTab === "network" ? networkKindFilter : "all",
-      provinceCode,
+      packageProvinceCode,
       selectedImportIds,
     ],
     queryFn: () =>
       api<NetworkAssetPage>(
-        `/assets/catalog?page=${assetPage}&pageSize=${assetPageSize}&search=${encodeURIComponent(catalogSearch)}&coreFilter=${catalogCoreFilter}&assetType=${assetListTab}&cableFamily=${assetListTab === "cables" ? cableFamilyFilter : "all"}&cableStatus=${assetListTab === "cables" ? cableStatusFilter : "all"}&networkKind=${assetListTab === "network" ? networkKindFilter : "all"}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${provinceCode ? `&provinceCode=${provinceCode}` : ""}`
+        `/assets/catalog?page=${assetPage}&pageSize=${assetPageSize}&search=${encodeURIComponent(catalogSearch)}&coreFilter=${catalogCoreFilter}&assetType=${assetListTab}&cableFamily=${assetListTab === "cables" ? cableFamilyFilter : "all"}&cableStatus=${assetListTab === "cables" ? cableStatusFilter : "all"}&networkKind=${assetListTab === "network" ? networkKindFilter : "all"}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${packageProvinceCode ? `&provinceCode=${packageProvinceCode}` : ""}`
       ),
-    enabled: Boolean(provinceCode && selectedImportIds.length),
+    enabled: Boolean(selectedImportIds.length),
     refetchInterval: 30_000,
   });
   const networkSegments =
-    provinceCode && selectedImportIds.length
+    selectedImportIds.length
       ? (catalogQuery.data?.items ?? [])
       : [];
   const [mapBounds, setMapBounds] = useState<
@@ -983,20 +971,20 @@ export function MapPage() {
       "map-assets",
       mapBounds,
       mapZoom,
-      provinceCode,
+      packageProvinceCode,
       selectedImportIds,
       segmentsOnly,
     ],
     queryFn: ({ signal }) =>
       api<NetworkAsset[]>(
-        `/assets/map?view=geometry&bbox=${mapBounds!.join(",")}&zoom=${mapZoom}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${provinceCode ? `&provinceCode=${provinceCode}` : ""}&segmentsOnly=${segmentsOnly}`,
+        `/assets/map?view=geometry&bbox=${mapBounds!.join(",")}&zoom=${mapZoom}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${packageProvinceCode ? `&provinceCode=${packageProvinceCode}` : ""}&segmentsOnly=${segmentsOnly}`,
         { signal, timeout: 30_000 }
       ),
     retry: 0,
-    enabled: Boolean(mapBounds && provinceCode && selectedImportIds.length),
+    enabled: Boolean(mapBounds && selectedImportIds.length),
     staleTime: 20_000,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[3] === provinceCode &&
+      previousQuery?.queryKey[3] === packageProvinceCode &&
       JSON.stringify(previousQuery?.queryKey[4]) ===
         JSON.stringify(selectedImportIds)
         ? previousData
@@ -1026,8 +1014,6 @@ export function MapPage() {
   const iconFilter = useRef<HTMLDetailsElement>(null);
   const modeRef = useRef<SelectMode>("idle");
   const pointsRef = useRef<Coordinate[]>([]);
-  const provincesRef = useRef(provinces);
-  provincesRef.current = provinces;
   const [linkedParams] = useState(() => new URLSearchParams(window.location.search));
   const linkedCableId = linkedParams.get("kabel");
   const returnBookingId = linkedParams.get("bookingId");
@@ -1182,11 +1168,11 @@ export function MapPage() {
   const allNetworkFeatures = useMemo(
     () =>
       assetFeatures(
-        provinceCode && selectedImportIds.length
+        selectedImportIds.length
           ? (mapAssetsQuery.data ?? [])
           : []
       ),
-    [mapAssetsQuery.data, selectedImportIds.length, provinceCode]
+    [mapAssetsQuery.data, selectedImportIds.length]
   );
   const iconCategoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -2045,93 +2031,6 @@ export function MapPage() {
           "text-halo-width": 2,
         },
       });
-      void fetch("/data/indonesia-provinces.geojson")
-        .then((response) => response.json())
-        .then((data) => {
-          if (!map.current || map.current !== instance) {
-            return;
-          }
-          instance.addSource("indonesia-provinces", { type: "geojson", data });
-          instance.addLayer({
-            id: "province-selection-fill",
-            type: "fill",
-            source: "indonesia-provinces",
-            paint: { "fill-color": "#64748b", "fill-opacity": 0.22 },
-          });
-          instance.addLayer({
-            id: "province-selection-border",
-            type: "line",
-            source: "indonesia-provinces",
-            paint: { "line-color": "#ffffff", "line-width": 2 },
-          });
-          instance.moveLayer("province-selection-fill", "network-polygons");
-          instance.moveLayer("province-selection-border", "network-polygons");
-          instance.on("click", "province-selection-fill", (event) => {
-            if (modeRef.current !== "idle") {
-              return;
-            }
-            if (
-              instance.queryRenderedFeatures(event.point, {
-                layers: [
-                  "network-icons",
-                  "network-lines",
-                  "network-hit",
-                  "network-polygons",
-                  "network-point-hit",
-                ],
-              }).length
-            ) {
-              return;
-            }
-            packageBoundsRequest.current += 1;
-            const name = normalizeProvinceBoundaryName(
-              String(event.features?.[0]?.properties?.Propinsi ?? "")
-            );
-            const province = provincesRef.current.find((item) =>
-              [item.name, ...(provinceBoundaryAliases[item.code] ?? [])].some(
-                (value) => normalizeProvinceBoundaryName(value) === name
-              )
-            );
-            if (!province) {
-              setProvincePickMessage(
-                "Belum ada aset KMZ yang terpetakan ke provinsi ini. Silakan pilih provinsi lain."
-              );
-              return;
-            }
-            setProvincePickMessage("");
-            if (province.code === selectedProvinceCodeRef.current) {
-              setMapBounds(province.bounds);
-              return;
-            }
-            setSelectedIconCategories(null);
-            setMapBounds(province.bounds);
-            setSelectedImportIds([]);
-            setActiveImportId("");
-            setSelectedCompanyValue("");
-            setProvinceCode(province.code);
-            instance.setPaintProperty(
-              "province-selection-fill",
-              "fill-opacity",
-              [
-                "case",
-                [
-                  "==",
-                  ["get", "Propinsi"],
-                  event.features?.[0]?.properties?.Propinsi,
-                ],
-                0,
-                0.3,
-              ]
-            );
-          });
-          instance.on("mouseenter", "province-selection-fill", () => {
-            instance.getCanvas().style.cursor = "pointer";
-          });
-          instance.on("mouseleave", "province-selection-fill", () => {
-            instance.getCanvas().style.cursor = "";
-          });
-        })
-        .catch(() => setMapError(true));
       if (instance.isStyleLoaded()) {
         instance.moveLayer("selected-ftth-boundary-fill");
         instance.moveLayer("selected-ftth-boundary-line");
@@ -2698,12 +2597,14 @@ export function MapPage() {
         queryClient.getQueryData<MapImportPackage[]>(["network-map-imports"]) ??
         [];
       const selectedPackages = updatedPackages.filter(
-        (item) =>
-          packageIds.includes(item.id) &&
-          (!provinceCode || item.provinceCodes?.includes(provinceCode))
+        (item) => packageIds.includes(item.id)
       );
       const selectedPackageIds = selectedPackages.map((item) => item.id);
+      if (selectedPackageIds.length) {
+        setProvinceCode("");
+      }
       setSelectedImportIds(selectedPackageIds);
+      setPendingImportIds(null);
       const lastImport = imported[imported.length - 1].response;
       setActiveImportId(lastImport.importId);
       const importedCompanies = [
@@ -2723,7 +2624,7 @@ export function MapPage() {
         const { bounds } = await api<{
           bounds: [number, number, number, number] | null;
         }>(
-          `/assets/bounds?importIds=${selectedPackageIds.join(",")}${provinceCode ? `&provinceCode=${provinceCode}` : ""}`
+          `/assets/bounds?importIds=${selectedPackageIds.join(",")}`
         );
         if (bounds && map.current) {
           setMapBounds(bounds);
@@ -2752,61 +2653,84 @@ export function MapPage() {
     }
   }
   function toggleMapPackage(id: string) {
-    const request = ++packageBoundsRequest.current;
-    const isSelected = selectedImportIds.includes(id);
-    const next = isSelected
-      ? selectedImportIds.filter((item) => item !== id)
-      : [...selectedImportIds, id];
+    const next = checklistImportIds.includes(id)
+      ? checklistImportIds.filter((item) => item !== id)
+      : [...checklistImportIds, id];
+    setPendingImportIds(
+      next.length === selectedImportIds.length &&
+        next.every((item) => selectedImportIds.includes(item))
+        ? null
+        : next
+    );
+  }
+  function setVisibleMapPackagesChecked(checked: boolean) {
+    const visibleIds = new Set(visiblePackageIds);
+    const next = checked
+      ? [...new Set([...checklistImportIds, ...visiblePackageIds])]
+      : checklistImportIds.filter((id) => !visibleIds.has(id));
+    setPendingImportIds(
+      next.length === selectedImportIds.length &&
+        next.every((item) => selectedImportIds.includes(item))
+        ? null
+        : next
+    );
+  }
+  function applyPendingMapPackages() {
+    if (!pendingImportIds) {
+      return;
+    }
+    const next = pendingImportIds;
     setSelectedImportIds(next);
+    setPendingImportIds(null);
     setSelectedId("");
     setAssetPopup(null);
     setAssetChoices(null);
     setSelectedIconCategories(null);
     setAssetPage(1);
-    if (isSelected) {
-      if (activeImportId === id) {
-        setActiveImportId(next[next.length - 1] ?? "");
-      }
-    } else {
-      setActiveImportId(id);
-    }
+    setFileError("");
+    const nextActiveId = next.includes(activeImportId)
+      ? activeImportId
+      : (next[next.length - 1] ?? "");
+    setActiveImportId(nextActiveId);
     if (!next.length) {
+      packageBoundsRequest.current += 1;
       setMapBounds(null);
       return;
     }
-    void api<{
-      bounds: [number, number, number, number] | null;
-    }>(
-      `/assets/bounds?importIds=${next.join(",")}${provinceCode ? `&provinceCode=${provinceCode}` : ""}`
-    )
-      .then(({ bounds }) => {
-        if (request === packageBoundsRequest.current && bounds && map.current) {
-          setMapBounds(bounds);
-          map.current.fitBounds(bounds, {
-            padding: 64,
-            maxZoom: 12,
-            duration: 500,
-          });
-        }
-      })
-      .catch(() => {
-        if (request === packageBoundsRequest.current) {
-          setFileError("Batas paket peta gagal dimuat.");
-        }
-      });
+    setProvinceCode("");
+    void fitMapToPackages(next);
+  }
+  async function fitMapToPackages(ids: string[]) {
+    const request = ++packageBoundsRequest.current;
+    try {
+      const { bounds } = await api<{
+        bounds: [number, number, number, number] | null;
+      }>(`/assets/bounds?importIds=${ids.join(",")}`);
+      if (request !== packageBoundsRequest.current || !map.current) return;
+      if (!bounds) {
+        setFileError("Paket terpilih belum memiliki aset yang bisa ditampilkan.");
+        return;
+      }
+      setMapBounds(bounds);
+      map.current.fitBounds(bounds, { padding: 64, maxZoom: 12, duration: 500 });
+    } catch {
+      if (request === packageBoundsRequest.current) {
+        setFileError("Batas paket peta gagal dimuat.");
+      }
+    }
   }
   function selectCompanyPackages(company: string) {
     setSelectedCompanyValue(company);
+    setPendingImportIds(null);
     const matchingPackages = company
       ? company === "__unassigned__"
-        ? provinceImportPackages.filter((item) => !item.companies?.length)
-        : provinceImportPackages.filter((item) => item.companies?.includes(company))
+        ? importPackages.filter((item) => !item.companies?.length)
+        : importPackages.filter((item) => item.companies?.includes(company))
       : [];
     const packageIds = matchingPackages.map((item) => item.id);
     const nextActiveId = packageIds.includes(activeImportId)
       ? activeImportId
       : (packageIds[packageIds.length - 1] ?? "");
-    const request = ++packageBoundsRequest.current;
     setSelectedImportIds(packageIds);
     setActiveImportId(nextActiveId);
     setSelectedId("");
@@ -2816,29 +2740,12 @@ export function MapPage() {
     setAssetPage(1);
     setFileError("");
     if (!packageIds.length) {
+      packageBoundsRequest.current += 1;
       setMapBounds(selectedProvince?.bounds ?? null);
       return;
     }
-    void api<{
-      bounds: [number, number, number, number] | null;
-    }>(
-      `/assets/bounds?importIds=${packageIds.join(",")}${provinceCode ? `&provinceCode=${provinceCode}` : ""}`
-    )
-      .then(({ bounds }) => {
-        if (request === packageBoundsRequest.current && bounds && map.current) {
-          setMapBounds(bounds);
-          map.current.fitBounds(bounds, {
-            padding: 64,
-            maxZoom: 12,
-            duration: 500,
-          });
-        }
-      })
-      .catch(() => {
-        if (request === packageBoundsRequest.current) {
-          setFileError("Batas paket perusahaan gagal dimuat.");
-        }
-      });
+    setProvinceCode("");
+    void fitMapToPackages(packageIds);
   }
   async function downloadNetworkFile(format: "kml" | "kmz" | "xlsx") {
     setExporting(true);
@@ -3072,296 +2979,220 @@ export function MapPage() {
             className={`map-canvas ${mode === "idle" ? "" : "map-picking"}`}
             ref={mapElement}
           />
-          <div className="map-province-filter">
-            <label
-              className="form-label fw-semibold text-uppercase mb-1"
-              htmlFor="map-province-filter"
-            >
-              Pilih provinsi
-            </label>
-            <select
-              className="form-select form-select-sm mb-2"
-              disabled={mapProvincesQuery.isPending}
-              id="map-province-filter"
-              onChange={(event) => {
-                const nextProvince = provinces.find(
-                  (province) => province.code === event.target.value
-                );
-                packageBoundsRequest.current += 1;
-                setProvincePickMessage("");
-                setSelectedIconCategories(null);
-                setMapBounds(nextProvince?.bounds ?? null);
-                setSelectedImportIds([]);
-                setActiveImportId("");
-                setSelectedCompanyValue("");
-                setProvinceCode(event.target.value);
-                if (!nextProvince) {
-                  map.current?.flyTo({ center: [118, -2.5], zoom: 5.3 });
-                }
-                const instance = map.current;
-                if (instance?.getLayer("province-selection-fill")) {
-                  instance.setPaintProperty(
-                    "province-selection-fill",
-                    "fill-opacity",
-                    nextProvince
-                      ? [
-                          "case",
-                          [
-                            "in",
-                            ["upcase", ["get", "Propinsi"]],
-                            [
-                              "literal",
-                              [
-                                nextProvince.name,
-                                ...(provinceBoundaryAliases[
-                                  nextProvince.code
-                                ] ?? []),
-                              ].map((name) => name.toUpperCase()),
-                            ],
-                          ],
-                          0,
-                          0.3,
-                        ]
-                      : 0.22
-                  );
-                }
-              }}
-              ref={provinceSelectRef}
-              value={provinceCode}
-            >
-              <option value="">
-                {mapProvincesQuery.isPending
-                  ? "Memuat provinsi…"
-                  : "Pilih provinsi untuk melihat aset"}
-              </option>
-              {provinces.map((province) => (
-                <option key={province.code} value={province.code}>
-                  {province.name},{" "}
-                  {province.assetCount.toLocaleString("id-ID")} aset
-                </option>
-              ))}
-            </select>
-            {provincePickMessage && (
-              <small className="text-warning d-block mt-1" role="status">
-                {provincePickMessage}
-              </small>
-            )}
-            {selectedProvince && !selectedImportIds.length && (
-              <small className="text-muted d-block mt-1">
-                {selectedProvince.assetCount.toLocaleString("id-ID")} aset,{" "}
-                {selectedProvince.folderCount.toLocaleString("id-ID")} folder
-                KMZ
-              </small>
-            )}
-            {!mapProvincesQuery.isPending &&
-              !mapProvincesQuery.isError &&
-              !provinces.length && (
-                <small className="text-warning d-block mt-1">
-                  Belum ada provinsi yang cocok dengan data KMZ.
-                </small>
-              )}
-            {mapProvincesQuery.isError && (
-              <small className="text-danger d-block mt-1">
-                Daftar provinsi KMZ gagal dimuat.
-              </small>
-            )}
-          </div>
           <section
             aria-label="Pilih perusahaan dan paket KMZ"
             className="map-package-picker"
           >
-            <header>
-              <label
-                className="form-label fw-semibold text-uppercase mb-1"
-                htmlFor="map-company-select"
+            <div className="map-company-field">
+              <header>
+                <label
+                  className="form-label fw-semibold text-uppercase mb-1"
+                  htmlFor="map-company-select"
+                >
+                  Pilih perusahaan
+                </label>
+                <button
+                  aria-label="Riwayat proses impor"
+                  className="map-package-history"
+                  onClick={() => {
+                    setShowImportHistory(true);
+                    void mapImportsQuery.refetch();
+                  }}
+                  title="Riwayat proses impor"
+                  type="button"
+                >
+                  <i aria-hidden="true" className="bi bi-clock-history" />
+                </button>
+              </header>
+              <select
+                className="form-select form-select-sm mb-2"
+                disabled={
+                  (mapImportsQuery.isPending && !mapImportsQuery.data) ||
+                  (mapImportsQuery.isError && !mapImportsQuery.data) ||
+                  !importPackages.length
+                }
+                id="map-company-select"
+                onChange={(event) => selectCompanyPackages(event.target.value)}
+                value={selectedCompanyValue}
               >
-                Pilih perusahaan
-              </label>
-              <button
-                aria-label="Riwayat proses impor"
-                className="map-package-history"
-                disabled={!provinceCode}
-                onClick={() => {
-                  setShowImportHistory(true);
-                  void mapImportsQuery.refetch();
-                }}
-                title="Riwayat proses impor"
-                type="button"
-              >
-                <i aria-hidden="true" className="bi bi-clock-history" />
-              </button>
-            </header>
-            <select
-              className="form-select form-select-sm mb-2"
-              disabled={
-                !provinceCode ||
-                mapImportsQuery.isPending ||
-                mapImportsQuery.isError ||
-                !provinceImportPackages.length
-              }
-              id="map-company-select"
-              onChange={(event) => selectCompanyPackages(event.target.value)}
-              value={selectedCompanyValue}
-            >
-              <option value="">Pilih perusahaan</option>
-              {companyOptions.map((company) => (
-                <option key={company} value={company}>
-                  {company},{" "}
-                  {
-                    provinceImportPackages.filter((item) =>
-                      item.companies?.includes(company)
-                    ).length
-                  }{" "}
-                  paket
+                <option value="">
+                  {mapImportsQuery.isPending && !mapImportsQuery.data
+                    ? "Memuat daftar perusahaan…"
+                    : "Pilih perusahaan"}
                 </option>
-              ))}
-              {hasUnassignedCompanyPackages && (
-                <option value="__unassigned__">
-                  Tanpa perusahaan,{" "}
-                  {
-                    provinceImportPackages.filter((item) => !item.companies?.length)
-                      .length
-                  }{" "}
-                  paket
-                </option>
-              )}
-              {selectedCompanyValue === "__multiple__" && (
-                <option disabled value="__multiple__">
-                  Beberapa perusahaan
-                </option>
-              )}
-            </select>
-            {provinceCode &&
-              !mapImportsQuery.isPending &&
-              !mapImportsQuery.isError &&
-              !provinceImportPackages.length && (
-                <small className="d-block mb-2 text-muted">
-                  Belum ada paket KMZ di provinsi ini.
+                {companyOptions.map((company) => (
+                  <option key={company} value={company}>
+                    {company},{" "}
+                    {
+                      importPackages.filter((item) =>
+                        item.companies?.includes(company)
+                      ).length
+                    }{" "}
+                    paket
+                  </option>
+                ))}
+                {hasUnassignedCompanyPackages && (
+                  <option value="__unassigned__">
+                    Tanpa perusahaan,{" "}
+                    {
+                      importPackages.filter((item) => !item.companies?.length)
+                        .length
+                    }{" "}
+                    paket
+                  </option>
+                )}
+                {selectedCompanyValue === "__multiple__" && (
+                  <option disabled value="__multiple__">
+                    Beberapa perusahaan
+                  </option>
+                )}
+              </select>
+              {mapImportsQuery.isError && !mapImportsQuery.data && (
+                <small className="d-flex align-items-center gap-2 mb-2 text-danger">
+                  Daftar perusahaan gagal dimuat.
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => void mapImportsQuery.refetch()}
+                    type="button"
+                  >
+                    Coba lagi
+                  </button>
                 </small>
               )}
-            {!provinceCode && (
-              <button
-                className="map-province-guidance"
-                onClick={() => {
-                  provinceSelectRef.current?.focus();
-                  try {
-                    provinceSelectRef.current?.showPicker();
-                  } catch {
-                    // Focus still moves to the province selector if showPicker is unavailable.
+              {!mapImportsQuery.isPending &&
+                !mapImportsQuery.isError &&
+                !importPackages.length && (
+                  <small className="d-block mb-2 text-muted">
+                    Belum ada paket KMZ. Impor file untuk memulai.
+                  </small>
+                )}
+            </div>
+            <div className="map-package-field">
+              <div className="form-label fw-semibold text-uppercase mb-1">
+                Pilih paket KMZ
+              </div>
+              <details
+                onToggle={(event) => {
+                  if (!event.currentTarget.open && pendingImportIds !== null) {
+                    applyPendingMapPackages();
                   }
                 }}
-                type="button"
+                ref={packageMenuRef}
               >
-                Pilih provinsi dulu
-              </button>
-            )}
-            <div className="form-label fw-semibold text-uppercase mb-1">
-              Pilih paket KMZ
-            </div>
-            {provinceCode ? (
-              <details ref={packageMenuRef}>
                 <summary className="form-select form-select-sm">
                   <span title={activeImportPackage?.name}>
                     {activeImportPackage?.name ?? "Pilih paket KMZ"}
                   </span>
                 </summary>
                 <div className="map-package-menu">
-                  {mapImportsQuery.isPending && <small>Memuat paket…</small>}
-                  {mapImportsQuery.isError && (
-                    <small className="text-danger">
-                      Daftar paket gagal dimuat.
-                    </small>
-                  )}
-                  {!(
-                    mapImportsQuery.isPending ||
-                    mapImportsQuery.isError ||
-                    mapImportsQuery.data?.length
-                  ) && (
-                    <small>
-                      Belum ada paket. Impor file KML/KMZ untuk memulai.
-                    </small>
-                  )}
-                  {!selectedCompanyValue &&
-                    !mapImportsQuery.isPending &&
-                    !mapImportsQuery.isError &&
-                    provinceImportPackages.length > 0 && (
-                      <small>Pilih perusahaan terlebih dahulu.</small>
+                    {mapImportsQuery.isPending && <small>Memuat paket…</small>}
+                    {mapImportsQuery.isError && (
+                      <small className="text-danger">
+                        Daftar paket gagal dimuat.
+                      </small>
                     )}
-                  {companyPackages.map((item) => {
-                    const selected = selectedImportIds.includes(item.id);
-                    const active = activeImportId === item.id;
-                    return (
-                      <div
-                        className={`map-package-option ${selected ? "selected" : ""}`}
-                        key={item.id}
-                      >
-                        <input
-                          aria-label={`Tampilkan ${item.name}`}
-                          checked={selected}
-                          onChange={() => toggleMapPackage(item.id)}
-                          type="checkbox"
-                        />
+                    {!(
+                      mapImportsQuery.isPending ||
+                      mapImportsQuery.isError ||
+                      mapImportsQuery.data?.length
+                    ) && (
+                      <small>
+                        Belum ada paket. Impor file KML/KMZ untuk memulai.
+                      </small>
+                    )}
+                    {companyPackages.length > 0 && (
+                      <div className="map-package-bulk-actions">
+                        <span>{companyPackages.length} paket</span>
                         <button
-                          onClick={() => {
-                            if (!selected) {
-                              toggleMapPackage(item.id);
-                            }
-                            setActiveImportId(item.id);
-                            if (packageMenuRef.current) {
-                              packageMenuRef.current.open = false;
-                            }
-                          }}
+                          aria-label="Pilih semua paket yang ditampilkan"
+                          disabled={allVisiblePackagesSelected}
+                          onClick={() => setVisibleMapPackagesChecked(true)}
                           type="button"
                         >
-                          <span>
-                            <b title={item.name}>{item.name}</b>
-                            <small>
-                              {item.importedCount.toLocaleString("id-ID")} objek,{" "}
-                              {item.folderPaths.length.toLocaleString("id-ID")}{" "}
-                              folder KMZ
-                            </small>
-                          </span>
-                          {active && <b>AKTIF</b>}
+                          Pilih semua
                         </button>
-                        {item.folderPaths.length > 0 && (
-                          <details className="map-package-folder-list">
-                            <summary
-                              aria-label={`Lihat ${item.folderPaths.length} folder KMZ`}
-                              title="Lihat folder KMZ"
-                            >
-                              <i className="bi bi-folder2-open" />
-                            </summary>
-                            <div>
-                              <b>
-                                Folder dalam KMZ, {item.folderPaths.length}
-                              </b>
-                              {item.folderPaths.map((name) => (
-                                <small key={name} title={name}>
-                                  {name}
-                                </small>
-                              ))}
-                            </div>
-                          </details>
-                        )}
+                        <button
+                          aria-label="Kosongkan semua pilihan paket yang ditampilkan"
+                          disabled={noVisiblePackagesSelected}
+                          onClick={() => setVisibleMapPackagesChecked(false)}
+                          type="button"
+                        >
+                          Kosongkan
+                        </button>
                       </div>
-                    );
-                  })}
+                    )}
+                    {companyPackages.map((item) => {
+                      const selected = checklistImportIds.includes(item.id);
+                      const active = activeImportId === item.id;
+                      return (
+                        <div
+                          className={`map-package-option ${selected ? "selected" : ""}`}
+                          key={item.id}
+                        >
+                          <input
+                            aria-label={`Tampilkan ${item.name}`}
+                            checked={selected}
+                            onChange={() => toggleMapPackage(item.id)}
+                            type="checkbox"
+                          />
+                          <button
+                            onClick={() => {
+                              if (!selectedImportIds.includes(item.id)) {
+                                if (!selected) {
+                                  toggleMapPackage(item.id);
+                                }
+                                return;
+                              }
+                              setActiveImportId(item.id);
+                              if (pendingImportIds === null && packageMenuRef.current) {
+                                packageMenuRef.current.open = false;
+                              }
+                            }}
+                            type="button"
+                          >
+                            <span>
+                              <b title={item.name}>{item.name}</b>
+                              <small>
+                                {item.importedCount.toLocaleString("id-ID")} objek,{" "}
+                                {item.folderPaths.length.toLocaleString("id-ID")}{" "}
+                                folder KMZ
+                              </small>
+                            </span>
+                            {active && <b>AKTIF</b>}
+                          </button>
+                          {item.folderPaths.length > 0 && (
+                            <details className="map-package-folder-list">
+                              <summary
+                                aria-label={`Lihat ${item.folderPaths.length} folder KMZ`}
+                                title="Lihat folder KMZ"
+                              >
+                                <i className="bi bi-folder2-open" />
+                              </summary>
+                              <div>
+                                <b>
+                                  Folder dalam KMZ, {item.folderPaths.length}
+                                </b>
+                                {item.folderPaths.map((name) => (
+                                  <small key={name} title={name}>
+                                    {name}
+                                  </small>
+                                ))}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               </details>
-            ) : (
-              <div
-                aria-disabled="true"
-                className="map-package-disabled form-select form-select-sm"
-              >
-                Pilih provinsi terlebih dahulu
-              </div>
-            )}
-            {selectedImportPackages.length > 0 && (
-              <small className="map-package-summary">
-                {selectedImportPackages.length} paket ditampilkan, paket aktif
-                digunakan untuk edit dan ekspor
-              </small>
-            )}
+              <small className="d-block mt-1 text-muted">Perubahan diterapkan saat daftar ditutup.</small>
+              {selectedImportPackages.length > 0 && (
+                <small className="map-package-summary">
+                  {selectedImportPackages.length} paket ditampilkan, paket aktif
+                  digunakan untuk edit dan ekspor
+                </small>
+              )}
+            </div>
           </section>
           {showImportHistory && (
             <div className="map-import-history-backdrop">
@@ -3476,7 +3307,7 @@ export function MapPage() {
           )}
           {mapAssetsQuery.isError && (
             <div className="map-error" role="alert">
-              Aset provinsi gagal dimuat.{" "}
+              Data aset gagal dimuat.{" "}
               <button
                 className="btn btn-sm btn-outline-danger ms-2"
                 onClick={() => void mapAssetsQuery.refetch()}
@@ -3487,6 +3318,18 @@ export function MapPage() {
             </div>
           )}
           <div className="map-top-actions">
+            <button
+              className="btn btn-light atlas-choice"
+              disabled={!mapReady || !checklistImportIds.length}
+              onClick={() => {
+                setFileError("");
+                void fitMapToPackages(checklistImportIds);
+              }}
+              type="button"
+            >
+              <i aria-hidden="true" className="bi bi-arrows-fullscreen me-1" />
+              Lihat semua paket terpilih
+            </button>
             <button
               aria-pressed={satelliteEnabled}
               className="btn btn-light atlas-choice"
@@ -3579,8 +3422,7 @@ export function MapPage() {
                 </button>
               </div>
             )}
-            {provinceCode && (
-              <details className="map-icon-filter" ref={iconFilter}>
+            <details className="map-icon-filter" ref={iconFilter}>
                 <summary>
                   <i className="bi bi-funnel" />
                   <span>Filter ikon</span>
@@ -3652,8 +3494,7 @@ export function MapPage() {
                     </small>
                   )}
                 </div>
-              </details>
-            )}
+            </details>
           </div>
           {(mode !== "idle" || routeError) && (
             <div className="route-map-message" role="status">
@@ -4268,9 +4109,7 @@ export function MapPage() {
             >
               {!selectedImportIds.length && (
                 <div className="map-empty-list">
-                  {provinceCode
-                    ? "Pilih perusahaan untuk menampilkan aset."
-                    : "Pilih provinsi, lalu perusahaan untuk menampilkan aset."}
+                  Pilih perusahaan atau paket KMZ untuk menampilkan aset.
                 </div>
               )}
               {Boolean(selectedImportIds.length) && catalogQuery.isPending && (

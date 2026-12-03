@@ -1866,8 +1866,28 @@ body {
   background: #fff0d8;
   border-radius: 12px;
 }
-.booking-table {
-  min-width: 920px;
+/* Keep wide tables readable inside their scroll region. */
+.atlas-data-table-readable > thead > tr > th {
+  min-width: var(--atlas-column-min, 7rem);
+}
+.booking-table > thead > tr > th:nth-child(1) {
+  --atlas-column-min: 12rem;
+}
+.booking-table > thead > tr > th:nth-child(2) {
+  --atlas-column-min: 19rem;
+}
+.booking-table > thead > tr > th:nth-child(5) {
+  --atlas-column-min: 13rem;
+}
+.booking-row-actions {
+  overflow-x: auto;
+}
+.booking-row-actions > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.booking-table .booking-id {
+  overflow-wrap: anywhere;
 }
 .cable-inventory-section {
   padding-block: 16px;
@@ -4798,20 +4818,6 @@ body {
   font-weight: 600;
   color: #36445b;
 }
-.map-package-picker {
-  position: absolute;
-  top: 176px;
-  left: 12px;
-  z-index: 4;
-  width: min(290px, calc(100% - 24px));
-  padding: 12px;
-  color: var(--bs-body-color, #202b3c);
-  background: var(--bs-body-bg, #fff);
-  border: 1px solid #dce3ee;
-  border-radius: 14px;
-  box-shadow: 0 2px 12px #17233b33;
-}
-
 /* Keep the selectors above the map and the actions inside it. */
 .map-layout {
   container-type: inline-size;
@@ -4823,8 +4829,13 @@ body {
   height: auto;
   padding: 12px;
 }
-.map-province-filter,
 .map-package-picker {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
   position: relative;
   inset: auto;
   z-index: 4;
@@ -4874,7 +4885,6 @@ body {
   padding: 0;
   background: var(--bs-body-bg, white);
 }
-.map-canvas-wrap:fullscreen > .map-province-filter,
 .map-canvas-wrap:fullscreen > .map-package-picker,
 
 .map-canvas-wrap:fullscreen > .alert-warning {
@@ -4892,31 +4902,24 @@ body {
   .map-canvas-wrap {
     grid-template-columns: minmax(0, 1fr);
   }
-  .map-province-filter {
-    grid-row: 1;
-  }
   .map-package-picker {
-    grid-row: 2;
-  }
-  .map-top-actions,
-  .map-canvas {
-    grid-row: 3;
+    grid-template-columns: minmax(0, 1fr);
   }
   .map-canvas-wrap:fullscreen .map-top-actions,
   .map-canvas-wrap:fullscreen .map-canvas {
     grid-row: 1;
   }
 }
-.map-package-picker > header {
+.map-company-field > header {
   display: flex;
   gap: 8px;
   align-items: center;
   justify-content: space-between;
 }
-.map-package-picker > header i {
+.map-company-field > header i {
   color: #64748b;
 }
-.map-package-picker > header .form-label {
+.map-company-field > header .form-label {
   margin-bottom: 0.25rem;
 }
 .map-province-guidance {
@@ -4949,7 +4952,7 @@ body {
 .map-package-picker details {
   position: relative;
 }
-.map-package-picker > details > summary.form-select {
+.map-package-field > details > summary.form-select {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -4958,13 +4961,13 @@ body {
   cursor: pointer;
   list-style: none;
 }
-.map-package-picker > details > summary.form-select > span {
+.map-package-field > details > summary.form-select > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.map-package-picker > details > summary.form-select::-webkit-details-marker {
+.map-package-field > details > summary.form-select::-webkit-details-marker {
   display: none;
 }
 .map-package-menu {
@@ -4986,6 +4989,36 @@ body {
 .map-package-menu > small {
   padding: 10px;
   color: #738096;
+}
+.map-package-bulk-actions {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 6px 7px;
+  margin: -8px -8px 2px;
+  background: var(--bs-body-bg, #fff);
+  border-bottom: 1px solid var(--bs-border-color, #dce3ee);
+}
+.map-package-bulk-actions > span {
+  margin-right: auto;
+  font-size: 10px;
+  color: var(--bs-secondary-color, #738096);
+}
+.map-package-bulk-actions > button {
+  padding: 2px 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--bs-primary, #405bd2);
+  background: transparent;
+  border: 0;
+}
+.map-package-bulk-actions > button:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .map-package-option {
   display: flex;
