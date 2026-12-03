@@ -11,7 +11,6 @@ export function CableEndpointSettings({ data: initialData, onSaved, onCancel, on
 }) {
   const [data, setData] = useState(initialData);
   const [dirty, setDirty] = useState(false);
-  const [search, setSearch] = useState({ A: "", B: "" });
   const [ends, setEnds] = useState<Record<"A" | "B", string>>({
     A: initialData.endpoints.find(entry => entry.side === "A")?.nodeAssetId ?? "",
     B: initialData.endpoints.find(entry => entry.side === "B")?.nodeAssetId ?? "",
@@ -25,10 +24,10 @@ export function CableEndpointSettings({ data: initialData, onSaved, onCancel, on
       B: initialData.endpoints.find(entry => entry.side === "B")?.nodeAssetId ?? "" });
   }, [initialData, dirty]);
   useEffect(() => { onDirtyChange?.(dirty || note.trim().length > 0 || reviewed); }, [dirty, note, reviewed, onDirtyChange]);
-  const a = useQuery({ queryKey: ["endpoint-search", data.id, "A", search.A],
-    queryFn: () => api<{ id: string; name: string; distance: number }[]>(`/assets/${data.id}/cores/endpoint-assets?side=A&search=${encodeURIComponent(search.A)}`) });
-  const b = useQuery({ queryKey: ["endpoint-search", data.id, "B", search.B],
-    queryFn: () => api<{ id: string; name: string; distance: number }[]>(`/assets/${data.id}/cores/endpoint-assets?side=B&search=${encodeURIComponent(search.B)}`) });
+  const a = useQuery({ queryKey: ["endpoint-search", data.id, "A"],
+    queryFn: () => api<{ id: string; name: string; distance: number }[]>(`/assets/${data.id}/cores/endpoint-assets?side=A`) });
+  const b = useQuery({ queryKey: ["endpoint-search", data.id, "B"],
+    queryFn: () => api<{ id: string; name: string; distance: number }[]>(`/assets/${data.id}/cores/endpoint-assets?side=B`) });
   const changedSides = (["A", "B"] as const).filter(side => ends[side] !== (data.endpoints.find(entry => entry.side === side)?.nodeAssetId ?? ""));
   const affected = data.cores.filter(core => core.connections.some(connection => changedSides.includes(connection.side as "A" | "B")));
   const save = useMutation({
@@ -48,10 +47,7 @@ export function CableEndpointSettings({ data: initialData, onSaved, onCancel, on
         const saved = data.endpoints.find(entry => entry.side === side);
         const coordinate = data.geometry?.coordinates.at(side === "A" ? 0 : -1);
         return <div className="border rounded-3 bg-body-tertiary p-3" key={side}>
-          <label className="form-label d-block mb-2">Cari aset Ujung {side}
-            <input className="form-control form-control-sm mt-1" value={search[side]} placeholder="Nama atau ID aset"
-              onChange={event => setSearch(current => ({ ...current, [side]: event.target.value }))} />
-          </label>
+          <label className="form-label d-block mb-2">Pilih aset Ujung {side}</label>
           <select aria-label={`Aset Ujung ${side}`} className="form-select form-select-sm" value={ends[side]}
             onChange={event => { setEnds(current => ({ ...current, [side]: event.target.value })); setReviewed(false); setDirty(true); }}>
             <option value="">Belum ditentukan</option>

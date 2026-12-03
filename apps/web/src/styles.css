@@ -1873,6 +1873,43 @@ body {
   padding-block: 16px;
   border-bottom: 1px solid var(--bs-border-color);
 }
+.map-cable-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+  background: var(--bs-tertiary-bg);
+  border-radius: 8px;
+}
+.map-cable-tab {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  color: var(--bs-secondary-color);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  transition: color .16s ease, background-color .16s ease, box-shadow .16s ease;
+}
+.map-cable-tab:hover:not(.active) {
+  color: var(--bs-body-color);
+  background: var(--bs-secondary-bg);
+}
+.map-cable-tab.active {
+  color: var(--bs-primary);
+  font-weight: 650;
+  background: var(--bs-body-bg);
+  box-shadow: 0 1px 3px #17233b1a;
+}
+.map-cable-tab:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 1px;
+}
 .global-tube-template {
   margin: 12px;
   padding: 16px;
