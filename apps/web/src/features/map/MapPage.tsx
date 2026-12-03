@@ -977,6 +977,7 @@ export function MapPage() {
     [number, number, number, number] | null
   >(null);
   const [mapZoom, setMapZoom] = useState(4);
+  const segmentsOnly = mapZoom <= 10 && assetListTab === "cables";
   const mapAssetsQuery = useQuery({
     queryKey: [
       "map-assets",
@@ -984,10 +985,11 @@ export function MapPage() {
       mapZoom,
       provinceCode,
       selectedImportIds,
+      segmentsOnly,
     ],
     queryFn: ({ signal }) =>
       api<NetworkAsset[]>(
-        `/assets/map?view=geometry&bbox=${mapBounds!.join(",")}&zoom=${mapZoom}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${provinceCode ? `&provinceCode=${provinceCode}` : ""}`,
+        `/assets/map?view=geometry&bbox=${mapBounds!.join(",")}&zoom=${mapZoom}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${provinceCode ? `&provinceCode=${provinceCode}` : ""}&segmentsOnly=${segmentsOnly}`,
         { signal, timeout: 30_000 }
       ),
     retry: 0,

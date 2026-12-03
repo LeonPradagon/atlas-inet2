@@ -674,16 +674,14 @@ export class NetworkImportService {
     if (/\.kmz$/iu.test(file.originalname)) {
       try {
         const archive = await JSZip.loadAsync(file.buffer);
-        if (
-          Object.values(archive.files).some(
-            (item) =>
-              (item as typeof item & { _data?: { uncompressedSize?: number } })
-                ._data?.uncompressedSize &&
-              (item as typeof item & { _data: { uncompressedSize: number } })
-                ._data.uncompressedSize >
-                100 * 1024 * 1024
-          )
-        ) {
+        const expandedBytes = Object.values(archive.files).reduce(
+          (total, item) =>
+            total +
+            ((item as typeof item & { _data?: { uncompressedSize?: number } })
+              ._data?.uncompressedSize ?? 0),
+          0
+        );
+        if (expandedBytes > 100 * 1024 * 1024) {
           throw new BadRequestException({
             message: "Isi arsip KMZ melebihi batas ekstraksi 100 MB.",
           });
