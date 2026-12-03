@@ -221,14 +221,18 @@ async function buildRouteDetails(
     ReturnType<AtlasService["terminationPatterns"]>
   > | null
 ) {
+  const [evidenceResult, endsResult] = await Promise.allSettled([
+    atlas.terminationsAlongRoute(route.geometry),
+    atlas.cableEndsAlongRoute(route.geometry),
+  ]);
   let routeEvidence: Awaited<
     ReturnType<AtlasService["terminationsAlongRoute"]>
   > = [];
   let routeEvidenceIncomplete = false;
-  try {
-    routeEvidence = await atlas.terminationsAlongRoute(route.geometry);
+  if (evidenceResult.status === "fulfilled") {
+    routeEvidence = evidenceResult.value;
     routeEvidenceIncomplete = routeEvidence.length >= 100;
-  } catch {
+  } else {
     routeEvidenceIncomplete = true;
   }
 
@@ -239,7 +243,8 @@ async function buildRouteDetails(
   let allCableEnds: Awaited<ReturnType<AtlasService["cableEndsAlongRoute"]>> =
     [];
   try {
-    const ends = await atlas.cableEndsAlongRoute(route.geometry);
+    if (endsResult.status === "rejected") throw endsResult.reason;
+    const ends = endsResult.value;
     allCableEnds = ends;
     connectionCandidatesIncomplete =
       ends.length >= 100 || routeEvidenceIncomplete;
@@ -377,16 +382,10 @@ export async function analyzeCoordinates(
     throw new BadRequestException({ message: "Koordinat tidak valid." });
   }
 
-  const terminations = await atlas.nearbyTerminations(
-    longitude,
-    latitude,
-    allowExpand2km
-  );
-  const nearest = await atlas.nearestNetwork(
-    longitude,
-    latitude,
-    allowExpand2km
-  );
+  const [terminations, nearest] = await Promise.all([
+    atlas.nearbyTerminations(longitude, latitude, allowExpand2km),
+    atlas.nearestNetwork(longitude, latitude, allowExpand2km),
+  ]);
   if (!nearest) {
     return {
       address,
@@ -443,6 +442,10 @@ export async function analyzeCoordinates(
         },
       ];
 
+  const routesByCoordinate = new Map<
+    string,
+    ReturnType<RoutingService["previewNetworkAlternatives"]>
+  >();
   const routesByTarget = await mapWithConcurrency(
     targets,
     6,
@@ -456,10 +459,16 @@ export async function analyzeCoordinates(
         // contract. Preserve compatibility with routing adapters that expose
         // only the single-route method; production RoutingService always
         // provides alternatives.
-        const routes =
-          typeof routing.previewNetworkAlternatives === "function"
-            ? await routing.previewNetworkAlternatives(coordinates)
-            : [await routing.previewNetwork(coordinates)];
+        const key = `${target.longitude},${target.latitude}`;
+        let routeRequest = routesByCoordinate.get(key);
+        if (!routeRequest) {
+          routeRequest =
+            typeof routing.previewNetworkAlternatives === "function"
+              ? routing.previewNetworkAlternatives(coordinates)
+              : routing.previewNetwork(coordinates).then((route) => [route]);
+          routesByCoordinate.set(key, routeRequest);
+        }
+        const routes = await routeRequest;
         return routes.map((route, routeIndex) => ({
           route,
           routeIndex,

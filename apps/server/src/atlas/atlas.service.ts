@@ -888,9 +888,12 @@ export class AtlasService {
     networkKind = "all"
   ) {
     const filter = search.trim();
-    const match = `%${filter}%`;
+    const terms = filter.toLowerCase().split(/[\s_-]+/u).filter(Boolean);
     const provinceCondition = provinceMatch(4);
-    const conditions = `($1='' OR a.name ILIKE $2 OR a.area ILIKE $2 OR a.cable_type ILIKE $2 OR a.asset_type ILIKE $2 OR a.attributes::text ILIKE $2)
+    const conditions = `($1='' OR NOT EXISTS (
+        SELECT 1 FROM unnest($2::text[]) AS term(value)
+        WHERE strpos(lower(concat_ws(' ',a.id,a.name,a.area,a.cable_type,a.asset_type,a.pole,a.odc,a.odp,a.attributes::text)),term.value)=0
+      ))
       AND ($3 IN ('all','points') OR a.asset_type='segment')
       AND ($3<>'points' OR a.asset_type<>'segment')
       AND ($3<>'filled' OR a.total_cores>0)
@@ -922,7 +925,7 @@ export class AtlasService {
         WHERE ${conditions}`,
         [
           filter,
-          match,
+          terms,
           coreFilter,
           provinceCode ?? null,
           importId ?? null,
@@ -948,7 +951,7 @@ export class AtlasService {
         GROUP BY a.id ORDER BY a.name,a.id`,
         [
           filter,
-          match,
+          terms,
           coreFilter,
           provinceCode ?? null,
           importId ?? null,
@@ -3397,9 +3400,20 @@ export class AtlasService {
             (SELECT COALESCE(array_agg(x.core_number ORDER BY x.core_number),ARRAY[]::integer[]) FROM network_core_booking_status x WHERE x.asset_id=c.id AND x.status='Booked') AS "bookedNumbers",
             (SELECT COALESCE(array_agg(x.core_number ORDER BY x.core_number),ARRAY[]::integer[]) FROM network_core_booking_status x WHERE x.asset_id=c.id AND x.status='Available') AS available,
         ST_AsGeoJSON(c.geometry)::json AS geometry
-      FROM network_assets p JOIN network_assets c ON c.asset_type='segment'
+      FROM network_assets p
+      JOIN LATERAL (
+        SELECT nearby.id FROM network_assets nearby
+        WHERE nearby.asset_type='segment'
+          AND ST_DWithin(nearby.geometry::geography,p.geometry::geography,20)
+        UNION
+        SELECT r.segment_id FROM network_asset_relations r WHERE r.asset_id=p.id
+        UNION
+        SELECT mc.asset_id FROM network_core_mappings m
+        JOIN network_cores mc ON mc.id IN (m.core_a_id,m.core_b_id)
+        WHERE m.node_asset_id=p.id
+      ) candidate ON true
+      JOIN network_assets c ON c.id=candidate.id AND c.asset_type='segment'
         AND GeometryType(c.geometry) IN ('LINESTRING','MULTILINESTRING')
-        AND (ST_DWithin(p.geometry::geography,c.geometry::geography,20) OR EXISTS(SELECT 1 FROM network_asset_relations r WHERE r.asset_id=p.id AND r.segment_id=c.id) OR EXISTS(SELECT 1 FROM network_core_mappings m JOIN network_cores mc ON mc.id IN (m.core_a_id,m.core_b_id) WHERE m.node_asset_id=p.id AND mc.asset_id=c.id))
       WHERE p.id=ANY($1::text[]) ORDER BY p.id,recorded DESC,"distanceMeters",c.id`,
       [points.map((point) => point.id)]
     );

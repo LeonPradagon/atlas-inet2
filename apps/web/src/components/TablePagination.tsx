@@ -4,6 +4,7 @@ export function TablePagination({
   total,
   label,
   busy = false,
+  className = "",
   onPageChange,
   onPageSizeChange,
 }: {
@@ -12,6 +13,7 @@ export function TablePagination({
   total: number;
   label: string;
   busy?: boolean;
+  className?: string;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
 }) {
@@ -20,7 +22,7 @@ export function TablePagination({
   return (
     <nav
       aria-label={`Navigasi halaman ${label}`}
-      className="card-footer d-flex align-items-center justify-content-between small text-secondary flex-wrap gap-2"
+      className={`card-footer d-flex align-items-center justify-content-between small text-secondary flex-wrap gap-2 ${className}`}
     >
       <label className="d-flex align-items-center gap-2">
         <span>Per halaman</span>
@@ -39,9 +41,11 @@ export function TablePagination({
         </select>
       </label>
       <span className="flex-grow-1 text-center">
-        Menampilkan {((page - 1) * pageSize + 1).toLocaleString("id-ID")}–
-        {Math.min(page * pageSize, total).toLocaleString("id-ID")} dari{" "}
-        {total.toLocaleString("id-ID")} {label}
+         {total === 0 ? `Tidak ada ${label}` : (
+          <>Menampilkan {((page - 1) * pageSize + 1).toLocaleString("id-ID")}–
+            {Math.min(page * pageSize, total).toLocaleString("id-ID")} dari{" "}
+            {total.toLocaleString("id-ID")} {label}</>
+        )}
       </span>
       <div className="d-flex align-items-center gap-2">
         <span>

@@ -27,6 +27,7 @@ import {
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { TablePagination } from "../../components/TablePagination";
 import { DetailTable } from "../../components/DetailTable";
 import { PageHeader } from "../../components/PageHeader";
 import {
@@ -596,6 +597,7 @@ function matchesAssetSearch(asset: NetworkAsset, query: string) {
     return true;
   }
   const searchable = [
+    asset.id,
     asset.name,
     asset.area,
     asset.cableType,
@@ -611,7 +613,7 @@ function matchesAssetSearch(asset: NetworkAsset, query: string) {
   ]
     .map((value) => String(value ?? "").toLocaleLowerCase("id-ID"))
     .join(" ");
-  return searchable.includes(query);
+  return query.split(/[\s_-]+/u).filter(Boolean).every((term) => searchable.includes(term));
 }
 type AssetListTab = "cables" | "network";
 function cableFamily(asset: NetworkAsset) {
@@ -4400,66 +4402,21 @@ export function MapPage() {
                 )}
             </div>
           </div>
-          {catalogQuery.data && (
-              <div className="asset-pagination">
-                <small className="text-muted">
-                  Menampilkan {catalogQuery.data.items.length} dari {catalogQuery.data.total.toLocaleString("id-ID")} aset, Halaman {assetPage.toLocaleString("id-ID")} dari{" "}
-                  {catalogPageCount.toLocaleString("id-ID")}
-                  {catalogQuery.isFetching ? ", Memuat…" : ""}
-                </small>
-                <label className="d-flex align-items-center gap-2 small text-muted">
-                  Per halaman
-                  <select
-                    aria-label="Jumlah aset per halaman"
-                    className="form-select form-select-sm w-auto"
-                    disabled={catalogQuery.isFetching}
-                    onChange={(event) => {
-                      setAssetPageSize(Number(event.target.value));
-                      setAssetPage(1);
-                    }}
-                    value={assetPageSize}
-                  >
-                    {[5, 10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                </label>
-                {/* biome-ignore lint/a11y/useSemanticElements: Bootstrap btn-group markup; a fieldset breaks its layout */}
-                <div
-                  aria-label="Pagination daftar aset"
-                  className="btn-group btn-group-sm"
-                  role="group"
-                >
-                  <button
-                    aria-label="Sebelumnya"
-                    className="btn btn-outline-secondary"
-                    disabled={assetPage <= 1 || catalogQuery.isPlaceholderData}
-                    onClick={() =>
-                      setAssetPage((page) => Math.max(1, page - 1))
-                    }
-                    title="Sebelumnya"
-                    type="button"
-                  >
-                    <i aria-hidden="true" className="bi bi-chevron-left" />
-                  </button>
-                  <button
-                    aria-label="Berikutnya"
-                    className="btn btn-outline-secondary"
-                    disabled={
-                      assetPage >= catalogPageCount ||
-                      catalogQuery.isPlaceholderData
-                    }
-                    onClick={() =>
-                      setAssetPage((page) =>
-                        Math.min(catalogPageCount, page + 1)
-                      )
-                    }
-                    title="Berikutnya"
-                    type="button"
-                  >
-                    <i aria-hidden="true" className="bi bi-chevron-right" />
-                  </button>
-                </div>
-              </div>
-            )}
+          {isSegmentPickerOpen && catalogQuery.data && (
+            <TablePagination
+              busy={catalogQuery.isPlaceholderData}
+              className="asset-pagination"
+              label={assetListTab === "cables" ? "kabel" : "aset jaringan"}
+              page={assetPage}
+              pageSize={assetPageSize}
+              total={catalogQuery.data.total}
+              onPageChange={setAssetPage}
+              onPageSizeChange={(size) => {
+                setAssetPageSize(size);
+                setAssetPage(1);
+              }}
+            />
+          )}
           <div className="segment-detail">
             {loadCableDetail && !selectedSegment && (
               <p role="status">
