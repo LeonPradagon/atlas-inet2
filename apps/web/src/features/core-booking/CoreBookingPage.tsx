@@ -151,8 +151,12 @@ export function CoreBookingPage() {
   const suggestedEndpoints = suggestedSegment ? suggestedSegment.endpointIds : undefined;
   const reverseEndpoints = targetId === suggestedEndpoints?.A;
   const devicesQuery = useQuery({
-    queryKey: ["bookable-devices"],
-    queryFn: () => api<BookingDevice[]>("/assets/bookable-devices"),
+    queryKey: ["bookable-devices", targetId],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ view: "summary" });
+      if (targetId) params.set("targetId", targetId);
+      return api<BookingDevice[]>(`/assets/bookable-devices?${params}`, { signal });
+    },
     enabled: includeCore && showForm && formMode === "route",
     staleTime: 30_000,
   });

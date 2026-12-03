@@ -201,7 +201,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async listBookableDevices(startId?: string) {
+  async listBookableDevices(startId?: string, targetId?: string, summary = false) {
     const { rows } = await this.db.query<{
       id: string; name: string; type: string | null; area: string | null; latitude: number; longitude: number;
     }>(`
@@ -220,7 +220,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
                 AND ST_DistanceSphere(node.geometry,cable.geometry)<=25)))
       ORDER BY node.name,node.id
     `);
-    const cables = await loadCandidateCables(this.db, startId ?? "", null);
+    if (summary && !startId && !targetId) return rows;
+    const cables = await loadCandidateCables(this.db, startId ?? "", startId ? null : targetId ?? null, false);
     const cablesByNode = new Map<string, {
       id: string; name: string; startId: string | null; endId: string | null;
     }[]>();
@@ -1439,7 +1440,7 @@ function candidateCableIds(routeKey?: string): string[] {
   }
 }
 
-async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endId: string | null) {
+async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endId: string | null, includeCapacity = true) {
   const { rows } = await db.query<{
     id: string; name: string; a: string | null; b: string | null; length: number; available: number;
     access: { node: string; fraction: number }[];
@@ -1447,11 +1448,11 @@ async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endI
     SELECT cable.id, cable.name, COALESCE(a.node_asset_id, near_a.id) AS a,
       COALESCE(b.node_asset_id, near_b.id) AS b,
       ST_Length(cable.geometry::geography)::float8 AS length,
-      (SELECT count(*)::int FROM network_cores core WHERE core.asset_id=cable.id
+      ${includeCapacity ? `(SELECT count(*)::int FROM network_cores core WHERE core.asset_id=cable.id
         AND core.status='Available' AND NOT EXISTS (
           SELECT 1 FROM booking_core_sections section WHERE section.core_id=core.id
             AND section.status IN ('Booked','Used')
-        )) AS available,
+        ))` : "0"} AS available,
       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
         'node', node.id, 'fraction', ST_LineLocatePoint(cable.geometry,node.geometry)
       )), '[]'::jsonb)

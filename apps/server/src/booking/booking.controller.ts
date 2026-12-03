@@ -32,9 +32,14 @@ export class BookingController {
   }
 
   @Get("assets/bookable-devices")
-  async bookableDevices(@Req() req: IncomingMessage, @Query("startId") startId?: string) {
+  async bookableDevices(
+    @Req() req: IncomingMessage,
+    @Query("startId") startId?: string,
+    @Query("targetId") targetId?: string,
+    @Query("view") view?: string
+  ) {
     await this.auth.requireUser(req);
-    return this.booking.listBookableDevices(startId);
+    return this.booking.listBookableDevices(startId, targetId, view === "summary");
   }
 
   @Get("bookings/confirmed-core-paths")

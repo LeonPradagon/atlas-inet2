@@ -834,45 +834,67 @@ export class AtlasService {
     }));
   }
   async listAssetImports() {
-    const { rows } = await this.db.query(`SELECT l.entity_id AS id,
-        COALESCE(l.details->>'fileName', 'Map Package') AS name,
-        COALESCE((l.details->>'importedCount')::int, 0) AS "importedCount",
-        COALESCE((l.details->>'segmentCount')::int, 0) AS "segmentCount",
-        COALESCE((
-          SELECT jsonb_agg(company.name ORDER BY company.name)
-          FROM (
-            SELECT DISTINCT ${companyFromAsset("l.details->>'fileName'")} AS name
-            FROM network_assets a
-            WHERE ${assetImportId}=l.entity_id
-          ) company
-          WHERE company.name IS NOT NULL
-        ), '[]'::jsonb) AS companies,
-        COALESCE((
-          SELECT jsonb_agg(DISTINCT a.attributes->>'__atlasProvinceCode' ORDER BY a.attributes->>'__atlasProvinceCode')
-          FROM network_assets a
-          WHERE ${assetImportId}=l.entity_id
-            AND NULLIF(a.attributes->>'__atlasProvinceCode','') IS NOT NULL
-        ), '[]'::jsonb) AS "provinceCodes",
-        COALESCE((l.details->>'ftthFolderCount')::int, (
-          SELECT count(DISTINCT array_to_string((string_to_array(a.attributes->>'folderPath', '/'))[1:p.ordinality], ' / '))::int
-          FROM network_assets a
-          CROSS JOIN LATERAL unnest(string_to_array(a.attributes->>'folderPath', '/')) WITH ORDINALITY AS p(folder, ordinality)
-          WHERE ${assetImportId}=l.entity_id AND p.folder ILIKE '%ftth%'
-        ), 0) AS "ftthFolderCount",
-        COALESCE(l.details->'folderPaths', (
-          SELECT COALESCE(jsonb_agg(folders.path ORDER BY folders.path), '[]'::jsonb)
-          FROM (
-            SELECT DISTINCT array_to_string((string_to_array(a.attributes->>'folderPath', '/'))[1:p.ordinality], ' / ') AS path
-            FROM network_assets a
-            CROSS JOIN LATERAL unnest(string_to_array(a.attributes->>'folderPath', '/')) WITH ORDINALITY AS p(folder, ordinality)
-            WHERE ${assetImportId}=l.entity_id AND COALESCE(a.attributes->>'folderPath','')<>''
-          ) folders
-        )) AS "folderPaths",
-        l.created_at AS "createdAt",u.name AS "actorName",u.email AS "actorEmail"
-      FROM audit_logs l LEFT JOIN "user" u ON u.id=l.actor_id
-      WHERE l.action='NETWORK_IMPORTED' AND l.entity_type='NETWORK_IMPORT' AND l.entity_id IS NOT NULL
-        AND EXISTS (SELECT 1 FROM network_assets a WHERE ${assetImportId}=l.entity_id)
-      ORDER BY l.created_at DESC LIMIT 50`);
+    const { rows } = await this.db.query(`WITH legacy_imports AS (
+        SELECT DISTINCT ON (created_at) created_at, entity_id
+        FROM audit_logs
+        WHERE action='NETWORK_IMPORTED' AND entity_type='NETWORK_IMPORT'
+          AND details->>'source'='kml/kmz'
+        ORDER BY created_at,id
+      ), imported_assets AS MATERIALIZED (
+        SELECT COALESCE(a.attributes->>'__atlasImportId', legacy.entity_id) AS import_id,
+          a.attributes
+        FROM network_assets a
+        LEFT JOIN legacy_imports legacy ON legacy.created_at=a.created_at
+          AND a.source='kml' AND a.attributes->>'__atlasImportId' IS NULL
+        WHERE a.attributes->>'__atlasImportId' IS NOT NULL OR a.source='kml'
+      ), asset_imports AS (
+        SELECT DISTINCT import_id FROM imported_assets WHERE import_id IS NOT NULL
+      ), recent_imports AS MATERIALIZED (
+        SELECT l.entity_id AS id, l.details, l.created_at AS "createdAt",
+          u.name AS "actorName", u.email AS "actorEmail"
+        FROM audit_logs l JOIN asset_imports imports ON imports.import_id=l.entity_id
+        LEFT JOIN "user" u ON u.id=l.actor_id
+        WHERE l.action='NETWORK_IMPORTED' AND l.entity_type='NETWORK_IMPORT'
+          AND l.entity_id IS NOT NULL
+        ORDER BY l.created_at DESC LIMIT 50
+      ), asset_rows AS MATERIALIZED (
+        SELECT a.import_id,
+          COALESCE(NULLIF(btrim(a.attributes->>'Company'),''),
+            NULLIF(btrim(a.attributes->>'company'),''),
+            substring(upper(i.details->>'fileName') FROM '^RTFTTH_([A-Z0-9]+)_')) AS company,
+          NULLIF(a.attributes->>'__atlasProvinceCode','') AS province_code,
+          CASE WHEN i.details->'folderPaths' IS NULL OR i.details->>'ftthFolderCount' IS NULL
+            THEN NULLIF(a.attributes->>'folderPath','') END AS folder_path
+        FROM imported_assets a
+        JOIN recent_imports i ON a.import_id=i.id
+      ), folder_paths AS (
+        SELECT DISTINCT r.import_id,
+          array_to_string((string_to_array(r.folder_path, '/'))[1:p.ordinality], ' / ') AS path,
+          p.folder
+        FROM (SELECT DISTINCT import_id, folder_path FROM asset_rows WHERE folder_path IS NOT NULL) r
+        CROSS JOIN LATERAL unnest(string_to_array(r.folder_path, '/')) WITH ORDINALITY AS p(folder, ordinality)
+      ), asset_summary AS (
+        SELECT r.import_id,
+          COALESCE(jsonb_agg(DISTINCT r.company ORDER BY r.company) FILTER (WHERE r.company IS NOT NULL), '[]'::jsonb) AS companies,
+          COALESCE(jsonb_agg(DISTINCT r.province_code ORDER BY r.province_code) FILTER (WHERE r.province_code IS NOT NULL), '[]'::jsonb) AS "provinceCodes"
+        FROM asset_rows r GROUP BY r.import_id
+      ), folder_summary AS (
+        SELECT import_id, jsonb_agg(DISTINCT path ORDER BY path) AS "folderPaths",
+          count(DISTINCT path) FILTER (WHERE folder ILIKE '%ftth%')::int AS "ftthFolderCount"
+        FROM folder_paths GROUP BY import_id
+      )
+      SELECT i.id, COALESCE(i.details->>'fileName', 'Map Package') AS name,
+        COALESCE((i.details->>'importedCount')::int, 0) AS "importedCount",
+        COALESCE((i.details->>'segmentCount')::int, 0) AS "segmentCount",
+        COALESCE(s.companies, '[]'::jsonb) AS companies,
+        COALESCE(s."provinceCodes", '[]'::jsonb) AS "provinceCodes",
+        COALESCE((i.details->>'ftthFolderCount')::int, f."ftthFolderCount", 0) AS "ftthFolderCount",
+        COALESCE(i.details->'folderPaths', f."folderPaths", '[]'::jsonb) AS "folderPaths",
+        i."createdAt", i."actorName", i."actorEmail"
+      FROM recent_imports i
+      LEFT JOIN asset_summary s ON s.import_id=i.id
+      LEFT JOIN folder_summary f ON f.import_id=i.id
+      ORDER BY i."createdAt" DESC`);
     return rows;
   }
   async listAssetPage(
@@ -1297,14 +1319,30 @@ export class AtlasService {
       count(c.id) FILTER (WHERE c.status='Used')::int AS "usedCores",
       count(c.id) FILTER (WHERE c.status='Booked')::int AS "bookedCores",
       count(c.id) FILTER (WHERE c.status='Available')::int AS "idleCores",`;
+    const mapOnly = geometryOnly && segmentsOnly;
+    const mapAttributes = mapOnly
+      ? `jsonb_strip_nulls(jsonb_build_object(
+          'name',a.attributes->'name','folderPath',a.attributes->'folderPath',
+          '__kmlStyle',a.attributes->'__kmlStyle','Spesifikasi',a.attributes->'Spesifikasi',
+          'Splitter',a.attributes->'Splitter','Tipe Perangkat',a.attributes->'Tipe Perangkat',
+          'assetKind',a.attributes->'assetKind','routeType',a.attributes->'routeType',
+          'lineColor',a.attributes->'lineColor','source',a.attributes->'source'
+        ))`
+      : "a.attributes";
+    const assetColumns = mapOnly
+      ? `a.id,a.name,a.asset_type AS "assetType",a.source,a.cable_type AS "cableType",
+        a.total_cores AS "totalCores",
+        ST_AsGeoJSON(CASE WHEN $5::float8 > 0 THEN ST_SimplifyPreserveTopology(a.geometry,$5::float8) ELSE a.geometry END,6)::json AS geometry,
+        ${mapAttributes} AS attributes`
+      : `a.id,a.name,a.area,a.asset_type AS "assetType",a.source,a.cable_type AS "cableType",
+        a.installation,a.road_side AS side,a.pole,a.pole_height AS "poleHeight",a.odc,a.odp,a.total_cores AS "totalCores",
+        ${coreColumns}
+        ST_AsGeoJSON(CASE WHEN $5::float8 > 0 THEN ST_SimplifyPreserveTopology(a.geometry,$5::float8) ELSE a.geometry END,6)::json AS geometry,
+        GeometryType(a.geometry) AS "geometryType",a.attributes,a.created_at AS "createdAt"`;
     const coreJoin = geometryOnly ? "" : "LEFT JOIN network_core_booking_status c ON c.asset_id=a.id";
     const grouping = geometryOnly ? "" : "GROUP BY a.id";
     const { rows } = await this.db.query<AssetRecord>(
-      `SELECT a.id,a.name,a.area,a.asset_type AS "assetType",a.source,a.cable_type AS "cableType",
-      a.installation,a.road_side AS side,a.pole,a.pole_height AS "poleHeight",a.odc,a.odp,a.total_cores AS "totalCores",
-      ${coreColumns}
-      ST_AsGeoJSON(CASE WHEN $5::float8 > 0 THEN ST_SimplifyPreserveTopology(a.geometry,$5::float8) ELSE a.geometry END,6)::json AS geometry,
-      GeometryType(a.geometry) AS "geometryType",a.attributes,a.created_at AS "createdAt"
+      `SELECT ${assetColumns}
       FROM network_assets a ${coreJoin}
       LEFT JOIN indonesia_provinces p ON $9::text IS NOT NULL AND p.code=a.attributes->>'__atlasProvinceCode'
       LEFT JOIN LATERAL (
@@ -1328,6 +1366,9 @@ export class AtlasService {
       ${grouping} ORDER BY a.name`,
       [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null, segmentsOnly]
     );
+    if (geometryOnly) {
+      return rows;
+    }
     const pattern = new RegExp((await this.getCableNamePattern()).pattern);
     return rows.map((asset) => ({
       ...asset,
@@ -3196,7 +3237,19 @@ export class AtlasService {
       this.db.transaction(async (client) => {
         await client.query("SET LOCAL jit = off");
         return client.query(
-        `WITH core_usage AS (
+        `WITH legacy_imports AS (
+          SELECT DISTINCT ON (created_at) created_at, entity_id
+          FROM audit_logs
+          WHERE action='NETWORK_IMPORTED' AND entity_type='NETWORK_IMPORT'
+            AND details->>'source'='kml/kmz'
+          ORDER BY created_at,id
+        ), package_names AS (
+          SELECT DISTINCT ON (entity_id) entity_id, details->>'fileName' AS file_name
+          FROM audit_logs
+          WHERE action='NETWORK_IMPORTED' AND entity_type='NETWORK_IMPORT'
+            AND details->>'source'='kml/kmz'
+          ORDER BY entity_id,id
+        ), core_usage AS (
           SELECT asset_id,
             count(*) FILTER (WHERE status='Used')::int AS "usedCores",
             count(*) FILTER (WHERE status='Booked')::int AS "bookedCores",
@@ -3226,13 +3279,10 @@ export class AtlasService {
           FROM network_assets a
           LEFT JOIN indonesia_provinces p ON p.code=a.attributes->>'__atlasProvinceCode'
           LEFT JOIN core_usage c ON c.asset_id=a.id
-          LEFT JOIN LATERAL (
-            SELECT l.details->>'fileName' AS file_name
-            FROM audit_logs l
-            WHERE l.action='NETWORK_IMPORTED' AND l.entity_type='NETWORK_IMPORT'
-              AND l.details->>'source'='kml/kmz' AND l.entity_id=${assetImportId}
-            ORDER BY l.id LIMIT 1
-          ) package_import ON true
+          LEFT JOIN legacy_imports legacy ON legacy.created_at=a.created_at
+            AND a.source='kml' AND a.attributes->>'__atlasImportId' IS NULL
+          LEFT JOIN package_names package_import
+            ON package_import.entity_id=COALESCE(a.attributes->>'__atlasImportId',legacy.entity_id)
           WHERE a.asset_type='segment'
         ), company_totals AS (
           SELECT company,count(*)::int AS "segmentCount",sum("lengthMeters")::float8 AS "lengthMeters"
