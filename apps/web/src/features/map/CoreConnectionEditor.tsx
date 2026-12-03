@@ -135,9 +135,12 @@ function ConnectionFields({
     ? `Titik tengah · ${Number(peer.peerRouteMeasureM).toFixed(1)} m`
     : `Ujung ${peer.peerSide}`;
 
-  const replacement =
-    selectedPeer?.isOccupied &&
-    selectedPeer.connectionGroupId !== value.connectionGroupId;
+  const [replaceLocation, setReplaceLocation] = useState<string>();
+  const replacementKey = JSON.stringify([scope, cable, location]);
+  const replacing = replaceLocation === replacementKey;
+  const isOccupied = (peer: Peer) => peer.isOccupied &&
+    !(peer.connectionGroupId && peer.connectionGroupId === value.connectionGroupId);
+  const replacement = selectedPeer && isOccupied(selectedPeer);
   useEffect(() => {
     if (selectedPeer) {
       onPeerRevision(selectedPeer.peerSegmentId, selectedPeer.peerRevision);
@@ -266,9 +269,10 @@ function ConnectionFields({
               <div className="d-flex flex-wrap gap-1" role="group" aria-label="Pilih nomor core">
                 {candidates.filter(peer => referenceFor(peer).tube === tube).map(peer => {
                   const reference = referenceFor(peer);
-                  const occupied = peer.isOccupied && peer.connectionGroupId !== value.connectionGroupId;
+                  const occupied = isOccupied(peer);
                   return (
                     <button key={peer.peerCoreNumber} type="button" aria-pressed={peer === selectedPeer}
+                      disabled={occupied && (!replacing || !peer.connectionGroupId)}
                       aria-label={reference.label + (occupied ? ", sudah tersambung" : "")}
                       className={`btn btn-sm ${peer === selectedPeer ? "btn-primary" : occupied ? "btn-outline-warning" : "btn-outline-secondary"}`}
                       onClick={() => { if (peer !== selectedPeer) choosePeer(peer); }}>
@@ -277,9 +281,19 @@ function ConnectionFields({
                   );
                 })}
               </div>
-              {candidates.some(peer => referenceFor(peer).tube === tube && peer.isOccupied &&
-                peer.connectionGroupId !== value.connectionGroupId) &&
-                <p className="small text-body-secondary mb-0 mt-1">* Core sudah tersambung</p>}
+              {candidates.some(isOccupied) && (
+                <p className="small text-body-secondary mb-0 mt-1">
+                  {replacing
+                    ? "Pilih core bertanda * yang sambungan lamanya ingin diganti."
+                    : "* Core sudah tersambung di titik ini."}
+                </p>
+              )}
+              {!replacing && candidates.some(peer => isOccupied(peer) && peer.connectionGroupId) && (
+                <button className="btn btn-sm btn-outline-warning mt-2" type="button"
+                  onClick={() => setReplaceLocation(replacementKey)}>
+                  Ganti sambungan
+                </button>
+              )}
             </fieldset>
           )}
           {value.peerCoreNumber != null && (
@@ -319,18 +333,11 @@ function ConnectionFields({
                 required
                 type="checkbox"
               />
-              Ganti sambungan pada tujuan ini. Hubungan lama ke kabel{" "}
-              {selectedPeer.connectedSegmentName ??
-                selectedPeer.connectedSegmentId ??
-                "—"}
-              ,{" "}
+              Saya setuju melepas{" "}
               {selectedPeer.connectedCoreNumber
-                ? coreReference(
-                    selectedPeer.connectedCoreNumber,
-                    selectedPeer.connectedConfig ?? defaultTubeConfig
-                  ).label
-                : "Core belum tercatat"}{" "}
-              akan dilepas.
+                ? `sambungan ke ${readableAssetName(selectedPeer.connectedSegmentName ?? selectedPeer.connectedSegmentId)}, ${coreReference(selectedPeer.connectedCoreNumber, selectedPeer.connectedConfig ?? defaultTubeConfig).label}`
+                : "catatan sambungan atau terminasi lama"}{" "}
+              pada core tujuan ini saat disimpan.
             </label>
           )}
           {value.peerSide === "R" && (
@@ -488,6 +495,14 @@ export function CoreConnectionEditor({
     JSON.stringify(
       serializeMiddle(core.connections.filter((entry) => entry.side === "R"))
     );
+  const replacedRecords = core.connections.filter(entry => {
+    if (entry.side !== "R") {
+      return changedEnds.includes(entry.side) &&
+        JSON.stringify(serialize(entry)) !== JSON.stringify(serialize(ends[entry.side]));
+    }
+    const draft = middle.find(item => item.id === entry.id);
+    return !draft || JSON.stringify(serializeMiddle([entry])) !== JSON.stringify(serializeMiddle([draft]));
+  });
   const changed =
     changedEnds.length > 0 || middleChanged || status !== core.inventoryStatus;
   const missingTarget = [...changedEnds.map(side => ends[side]), ...(middleChanged ? middle : [])]
@@ -832,9 +847,20 @@ export function CoreConnectionEditor({
             required
             type="checkbox"
           />
-          Saya sudah memeriksa perubahan sambungan dan kabel tujuan pada
-          ringkasan di atas.
+          {replacedRecords.length
+            ? "Saya setuju mengganti atau melepas catatan lama yang tercantum di bawah saat menyimpan."
+            : "Saya sudah memeriksa perubahan sambungan dan kabel tujuan pada ringkasan di atas."}
         </label>
+        {replacedRecords.length > 0 && (
+          <ul className="small text-body-secondary mb-2">
+            {replacedRecords.map(entry => (
+              <li key={entry.id}>
+                {entry.side === "R" ? "Titik tengah" : `Ujung ${entry.side}`} · {readableAssetName(entry.nodeAssetName)} · {connectionLabel(entry.connectionType)}
+                {entry.peerSegmentName && ` (${readableAssetName(entry.peerSegmentName)}, ${readableCoreReference(entry.peerReference)})`}
+              </li>
+            ))}
+          </ul>
+        )}
       </fieldset>
       {save.isError && (
         <p className="small text-danger" role="alert">
