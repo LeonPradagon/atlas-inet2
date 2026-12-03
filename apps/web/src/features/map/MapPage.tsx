@@ -4529,14 +4529,14 @@ export function MapPage() {
                     )}
                   </div>
                 </section>
-                <div className="nav nav-tabs mb-2" role="tablist" aria-label="Detail kabel">
+                <div className="map-cable-tabs mb-2" role="tablist" aria-label="Detail kabel">
                   {(["tube", "details"] as const).map((tab) => (
                     <button
                       key={tab}
                       id={`map-cable-tab-${tab}`}
                       aria-controls={`map-cable-panel-${tab}`}
                       aria-selected={activeCableTab === tab}
-                      className={`nav-link${activeCableTab === tab ? " active" : ""}`}
+                      className={`map-cable-tab${activeCableTab === tab ? " active" : ""}`}
                       onClick={() => setCableTab({ id: selectedSegment.id, tab })}
                       onKeyDown={(event) => {
                         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
