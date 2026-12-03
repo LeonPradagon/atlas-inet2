@@ -1288,7 +1288,8 @@ export class AtlasService {
     company?: string,
     geometryOnly = false,
     province?: string,
-    installation?: string
+    installation?: string,
+    segmentsOnly = false
   ) {
     // Display geometry only; original geometry stays available for editing and exports.
     const tolerance = zoom >= 16 ? 0 : 360 / (512 * 2 ** zoom);
@@ -1323,8 +1324,9 @@ export class AtlasService {
           ELSE lower(${assetCompany})=lower($8) END)
         AND ($9::text IS NULL OR ${dashboardProvince}=$9)
         AND ($10::text IS NULL OR (${dashboardInstallation})=$10)
+        AND (NOT $11::boolean OR a.asset_type='segment')
       ${grouping} ORDER BY a.name`,
-      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null]
+      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null, segmentsOnly]
     );
     const pattern = new RegExp((await this.getCableNamePattern()).pattern);
     return rows.map((asset) => ({
@@ -3191,7 +3193,9 @@ export class AtlasService {
        (SELECT count(*)::int FROM network_core_booking_status c JOIN network_assets a ON a.id=c.asset_id WHERE a.asset_type='segment' AND c.status='Used') AS "usedCores",
        (SELECT count(*)::int FROM network_core_booking_status c JOIN network_assets a ON a.id=c.asset_id WHERE a.asset_type='segment' AND c.status='Booked') AS "bookedCores"`),
       this.booking.listBookings(),
-      this.db.query(
+      this.db.transaction(async (client) => {
+        await client.query("SET LOCAL jit = off");
+        return client.query(
         `WITH core_usage AS (
           SELECT asset_id,
             count(*) FILTER (WHERE status='Used')::int AS "usedCores",
@@ -3200,7 +3204,15 @@ export class AtlasService {
           FROM network_core_booking_status GROUP BY asset_id
         ), base AS MATERIALIZED (
           SELECT a.id,a.name,
-            COALESCE(NULLIF(btrim(a.area),''),NULLIF(btrim(a.attributes->>'Region'),''),NULLIF(btrim(a.attributes->>'region'),''),NULLIF(btrim(a.attributes->>'Wilayah'),''),NULLIF(btrim(a.attributes->>'wilayah'),''),NULLIF(btrim(a.attributes->>'Kota'),''),NULLIF(btrim(a.attributes->>'kota'),''),'Wilayah belum dicatat') AS area,
+            COALESCE(
+              NULLIF(btrim(a.area),''),NULLIF(btrim(a.attributes->>'Region'),''),
+              NULLIF(btrim(a.attributes->>'region'),''),NULLIF(btrim(a.attributes->>'Wilayah'),''),
+              NULLIF(btrim(a.attributes->>'wilayah'),''),NULLIF(btrim(a.attributes->>'Kota'),''),
+              NULLIF(btrim(a.attributes->>'kota'),''),
+              CASE WHEN ${dashboardProvince}<>'Provinsi belum dicatat'
+                THEN 'Provinsi · ' || ${dashboardProvince}
+                ELSE 'Wilayah belum dicatat' END
+            ) AS area,
             ${dashboardProvince} AS province,
             a.cable_type AS "cableType",
             ${dashboardInstallation} AS installation,
@@ -3272,7 +3284,8 @@ export class AtlasService {
             FROM filtered ORDER BY "lengthMeters" DESC,name LIMIT $3 OFFSET $4
           ) segments),'[]'::jsonb) AS "segmentItems"`,
         [unassignedCompany, companyValue, safePageSize, offset, province?.trim() || null, installation?.trim() || null]
-      ),
+        );
+      }),
     ]);
     return {
       ...assets.rows[0],

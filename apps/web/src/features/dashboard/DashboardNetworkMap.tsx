@@ -47,7 +47,7 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
     queryKey: ["dashboard-map-assets", company, province, installation],
     queryFn: () =>
       api<NetworkAsset[]>(
-        `/assets/map?bbox=${indonesiaBounds}&zoom=5&${filters}`
+        `/assets/map?bbox=${indonesiaBounds}&zoom=5&view=geometry&segmentsOnly=true&${filters}`
       ),
     staleTime: 30_000,
     retry: 0,

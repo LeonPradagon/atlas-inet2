@@ -429,6 +429,7 @@ export class AtlasController {
   @ApiQuery({ name: "importIds", type: String, required: false })
   @ApiQuery({ name: "company", type: String, required: false })
   @ApiQuery({ name: "view", enum: ["geometry"], required: false })
+  @ApiQuery({ name: "segmentsOnly", type: Boolean, required: false })
   @ApiQuery({ name: "province", type: String, required: false })
   @ApiQuery({ name: "installation", type: String, required: false })
   async mapAssets(
@@ -441,7 +442,8 @@ export class AtlasController {
     @Query("company") company?: string,
     @Query("view") view?: string,
     @Query("province") province?: string,
-    @Query("installation") installation?: string
+    @Query("installation") installation?: string,
+    @Query("segmentsOnly") segmentsOnly?: string
   ) {
     await this.auth.requireUser(req);
     const values = bbox?.split(",").map(Number) ?? [];
@@ -461,6 +463,9 @@ export class AtlasController {
     if (!Number.isFinite(level) || level < 0 || level > 24) {
       throw new BadRequestException({ message: "Zoom peta tidak valid." });
     }
+    if (segmentsOnly !== undefined && !["true", "false"].includes(segmentsOnly)) {
+      throw new BadRequestException({ message: "Filter jenis aset peta tidak valid." });
+    }
     if (provinceCode !== undefined && !/^\d{2}$/u.test(provinceCode)) {
       throw new BadRequestException({ message: "Kode provinsi tidak valid." });
     }
@@ -472,7 +477,8 @@ export class AtlasController {
       company?.trim() || undefined,
       view === "geometry",
       province,
-      installation
+      installation,
+      segmentsOnly === "true"
     );
   }
 

@@ -386,7 +386,7 @@ export function DashboardPage() {
             <div className="col-xl-7">
               <section className="card panel-card h-100">
                 <div className="card-header dashboard-card-header">
-                  <div><h3>Sebaran wilayah</h3><p>Area dengan jumlah segmen terbanyak</p></div>
+                  <div><h3>Sebaran wilayah</h3><p>Area kosong ditampilkan pada tingkat provinsi yang terpetakan.</p></div>
                 </div>
                 <div className="card-body p-0">
                   {value?.regions.length ? (
