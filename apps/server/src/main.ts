@@ -187,15 +187,40 @@ async function bootstrap() {
     return document;
   };
   SwaggerModule.setup("api/docs", app, createOpenApiDocument);
-  const analysisDocument = createAnalysisReference(createOpenApiDocument());
+  const referenceDocument = createOpenApiDocument();
+  const analysisDocument = createAnalysisReference(referenceDocument);
   app.use("/api/analysis-reference", apiReference({
     content: analysisDocument,
     pageTitle: "API Analisis ATLAS",
     persistAuth: false,
     telemetry: false,
   }));
+  const referenceSections: [string, RegExp][] = [
+    ["Dashboard dan laporan", /^\/api\/(dashboard|audit-trails|reports)(\/|$)/],
+    ["Tube dan core", /^\/api\/(settings\/tube-template|assets\/[^/]+\/(cores|core-mappings))(\/|$)/],
+    ["Impor aset", /^\/api\/assets\/imports?(\/|$)/],
+    ["Booking core", /^\/api\/(bookings|assets\/bookable-(segments|devices))(\/|$)/],
+    ["Peta dan aset jaringan", /^\/api\/(assets|regions)(\/|$)/],
+    ["Analisis massal", /^\/api\/analysis\/bulk(\/|$)/],
+    ["Analisis jaringan", /^\/api\/(analysis|routes)(\/|$)/],
+    ["Survei lapangan", /^\/api\/surveys(\/|$)/],
+    ["Pengaturan", /^\/api\/settings(\/|$)/],
+    ["Notifikasi", /^\/api\/notifications(\/|$)/],
+    ["Akun dan autentikasi", /^\/api\/(auth|users)(\/|$)/],
+    ["Status layanan", /^\/api\/health$/],
+  ];
+  for (const [path, operations] of Object.entries(referenceDocument.paths)) {
+    const section = referenceSections.find(([, pattern]) => pattern.test(path));
+    for (const operation of Object.values(operations)) {
+      if (operation && typeof operation === "object" && "responses" in operation) {
+        if (section) operation.tags = [section[0]];
+        else if (operation.tags?.includes("Auth")) operation.tags = ["Akun dan autentikasi"];
+      }
+    }
+  }
+  referenceDocument.tags = referenceSections.map(([name]) => ({ name }));
   app.use("/api/reference", apiReference({
-    url: "/api/docs-json",
+    content: referenceDocument,
     persistAuth: false,
   }));
   app.enableShutdownHooks();
