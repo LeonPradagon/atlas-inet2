@@ -49,7 +49,6 @@ const navSections = [
   {
     label: "KAPASITAS",
     items: [
-      { to: "/estimasi-harga", label: "Estimasi Harga", icon: "bi-calculator" },
       { to: "/booking-core", label: "Booking Core", icon: "bi-diagram-3" },
       { to: "/harga-jaringan", label: "Manajemen Harga", icon: "bi-currency-exchange" },
     ],
