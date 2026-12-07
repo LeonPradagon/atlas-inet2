@@ -1,3 +1,4 @@
+import { cableAssetLabel } from "./assetDetailTitle";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -341,7 +342,7 @@ function CorridorMap({ inventory, points, route, plan, nearby, onPoint, onCable,
     }] : [] });
   }, [ready, hoveredCable, nearby, inventory]);
   const hoverName = hoverLabel?.id === inventory.id
-    ? inventory.name : nearby.find(cable => cable.id === hoverLabel?.id)?.name;
+    ? cableAssetLabel(inventory) : nearby.find(cable => cable.id === hoverLabel?.id)?.name;
   return <div className="core-corridor-map-wrap">
     <div className="map-core-canvas" ref={canvas} role="region" aria-label="Peta pemilihan ruas core" />
     {hoverLabel && hoverName && <div className="core-corridor-hover-label"
@@ -386,7 +387,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
 }) {
   const [from, setFrom] = useState("");
   const [originId, setOriginId] = useState(inventory.id);
-  const [originName, setOriginName] = useState(inventory.name);
+  const [originName, setOriginName] = useState(cableAssetLabel(inventory));
   useEffect(() => {
     onOriginNameChange(originName);
     return () => onOriginNameChange(undefined);
@@ -401,7 +402,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
     queryKey: ["core-corridor", originId], queryFn: () => api<Corridor>(`/assets/${originId}/cores/corridor`),
   });
   const [destinationId, setDestinationId] = useState(inventory.id);
-  const [destinationName, setDestinationName] = useState(inventory.name);
+  const [destinationName, setDestinationName] = useState(cableAssetLabel(inventory));
   const [viewport, setViewport] = useState("");
   const [overlap, setOverlap] = useState<string[]>([]);
   const [hoveredCable, setHoveredCable] = useState<string>();
@@ -415,7 +416,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
   const destinationPoints = destinationId === originId ? originPoints : destination.data?.points ?? emptyPoints;
   const cableQuery = useQuery({
     queryKey: ["core-corridor-nearby", viewport],
-    queryFn: ({ signal }) => api<NearbyCable[]>(`/assets/map?view=geometry&segmentsOnly=true&zoom=16&bbox=${viewport}`, { signal }),
+    queryFn: ({ signal }) => api<NearbyCable[]>(`/assets/map?view=geometry&segmentsOnly=true&zoom=16&bbox=${viewport}`, { signal }).then(cables => cables.map(cable => ({ ...cable, name: cableAssetLabel(cable) }))),
     enabled: Boolean(viewport), placeholderData: previous => previous,
   });
   const near = cableQuery.data ?? emptyNearby;
@@ -516,7 +517,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
     if (cable === destinationId && from) setPoint("to", key);
   };
   const selectCable = (id: string) => {
-    const name = near.find(cable => cable.id === id)?.name ?? (id === originId ? originName : inventory.name);
+    const name = near.find(cable => cable.id === id)?.name ?? (id === originId ? originName : cableAssetLabel(inventory));
     if (id === destinationId) return;
     setDestinationId(id);
     setDestinationName(name);
@@ -546,12 +547,12 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
         <label className="form-label d-block">Kabel asal
           <select className="form-select" value={originId} onChange={event => {
             const id = event.target.value;
-            const name = near.find(cable => cable.id === id)?.name ?? inventory.name;
+            const name = near.find(cable => cable.id === id)?.name ?? cableAssetLabel(inventory);
             setOriginId(id); setOriginName(name); setFrom(""); setTo(""); setRouteId(""); reset();
             setDestinationId(id); setDestinationName(name);
             setOverlap([]); setHoveredCable(undefined);
           }}>
-            <option value={inventory.id}>{readableAssetName(inventory.name)}</option>
+            <option value={inventory.id}>{readableAssetName(cableAssetLabel(inventory))}</option>
             {originId !== inventory.id && !near.some(cable => cable.id === originId) &&
               <option value={originId}>{readableAssetName(originName)}</option>}
             {near.filter(cable => cable.id !== inventory.id).map(cable => <option key={cable.id} value={cable.id}>
@@ -567,7 +568,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
         </label>
         <label className="form-label d-block">Kabel tujuan
           <select className="form-select" value={destinationId} onChange={event => selectCable(event.target.value)}>
-            <option value={inventory.id}>{readableAssetName(inventory.name)}{originId === inventory.id ? " · Kabel asal" : ""}</option>
+            <option value={inventory.id}>{readableAssetName(cableAssetLabel(inventory))}{originId === inventory.id ? " · Kabel asal" : ""}</option>
             {destinationId !== inventory.id && !near.some(cable => cable.id === destinationId) &&
               <option value={destinationId}>{readableAssetName(destinationName)}</option>}
             {near.filter(cable => cable.id !== inventory.id).map(cable => <option key={cable.id} value={cable.id}>
@@ -581,7 +582,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
             onMouseEnter={() => setHoveredCable(id)} onMouseLeave={() => setHoveredCable(undefined)}
             onFocus={() => setHoveredCable(id)} onBlur={() => setHoveredCable(undefined)}
             onClick={() => { selectCable(id); setOverlap([]); setHoveredCable(undefined); }}>
-            {readableAssetName(near.find(cable => cable.id === id)?.name ?? inventory.name)}
+            {readableAssetName(near.find(cable => cable.id === id)?.name ?? cableAssetLabel(inventory))}
           </button>)}
         </div>}
         <label className="form-label d-block">Titik akhir

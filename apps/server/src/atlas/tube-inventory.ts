@@ -54,7 +54,7 @@ export async function inventory(client: PoolClient, assetId: string) {
         'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,
         'connectionType',e.connection_type,'portReference',e.port_reference,
         'connectionGroupId',e.connection_group_id,'verificationStatus',e.verification_status,
-        'peerSegmentId',p.asset_id,'peerSegmentName',pa.name,'peerCoreNumber',p.core_number,
+        'peerSegmentId',p.asset_id,'peerSegmentName',COALESCE(NULLIF(NULLIF(btrim(pa.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(pa.attributes->>'ID Aset'),''),'-'),pa.name),'peerCoreNumber',p.core_number,
         'peerSide',e.peer_side,'peerRouteMeasureM',e.peer_route_measure_m,
         'peerRoutePhysicalSide',e.peer_route_physical_side,
         'peerConfig',pa.attributes->'__tubeConfig',

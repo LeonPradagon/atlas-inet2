@@ -1325,6 +1325,7 @@ export class AtlasService {
     const mapAttributes = mapOnly
       ? `jsonb_strip_nulls(jsonb_build_object(
           'name',a.attributes->'name','folderPath',a.attributes->'folderPath',
+          'ID_Aset',a.attributes->'ID_Aset','ID Aset',a.attributes->'ID Aset',
           '__kmlStyle',a.attributes->'__kmlStyle','Spesifikasi',a.attributes->'Spesifikasi',
           'Splitter',a.attributes->'Splitter','Tipe Perangkat',a.attributes->'Tipe Perangkat',
           'assetKind',a.attributes->'assetKind','routeType',a.attributes->'routeType',
@@ -2063,7 +2064,7 @@ export class AtlasService {
       const { rows: globalRows } = await client.query("SELECT value FROM app_settings WHERE key='tube_config'");
       const globalConfig = globalRows[0]?.value;
       const loadCore = async (segmentId: string, number: number): Promise<TraceCoreNode | null> => {
-        const { rows } = await client.query(`SELECT a.id AS "assetId",a.name AS "assetName",a.total_cores AS "totalCores",
+        const { rows } = await client.query(`SELECT a.id AS "assetId",COALESCE(NULLIF(NULLIF(btrim(a.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(a.attributes->>'ID Aset'),''),'-'),a.name) AS "assetName",a.total_cores AS "totalCores",
           a.core_revision AS revision,a.attributes,ST_Length(a.geometry::geography) AS "lengthMeters",
           ST_AsGeoJSON(a.geometry)::json AS geometry,c.id AS "coreId",c.core_number AS "coreNumber",
           COALESCE(s.status,c.status,'Available') AS status,
@@ -2076,7 +2077,7 @@ export class AtlasService {
             'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,
             'connectionType',e.connection_type,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
             'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),'portReference',e.port_reference,
-            'verificationStatus',e.verification_status,'peerAssetId',p.asset_id,'peerAssetName',pa.name,
+            'verificationStatus',e.verification_status,'peerAssetId',p.asset_id,'peerAssetName',COALESCE(NULLIF(NULLIF(btrim(pa.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(pa.attributes->>'ID Aset'),''),'-'),pa.name),
             'peerCoreId',p.id,'peerCoreNumber',p.core_number,'peerSide',e.peer_side,
             'peerRouteMeasureM',e.peer_route_measure_m,'peerRoutePhysicalSide',e.peer_route_physical_side,
             'reciprocalRecorded',EXISTS(SELECT 1 FROM network_core_end_connections reciprocal
@@ -2288,7 +2289,7 @@ export class AtlasService {
               AND abs($4::numeric-(ST_LineLocatePoint(segment.geometry,
                 ST_ClosestPoint(segment.geometry,node.geometry))*ST_Length(segment.geometry::geography)))<=1.5 END
       ), peer_positions AS (
-        SELECT peer.id AS segment_id,peer.name,peer.total_cores,peer.attributes->>'Company' AS company,
+        SELECT peer.id AS segment_id,COALESCE(NULLIF(NULLIF(btrim(peer.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(peer.attributes->>'ID Aset'),''),'-'),peer.name) AS name,peer.total_cores,peer.attributes->>'Company' AS company,
           peer.attributes->>'Distribution ID' AS distribution_id,endpoint.side,
           NULL::numeric AS route_measure_m,source.node_asset_id,
           peerEndpoint.node_asset_id AS recorded_node_asset_id
@@ -2304,7 +2305,7 @@ export class AtlasService {
         WHERE ST_DistanceSphere(source.node_geometry,endpoint.point)<=25
           AND (peerEndpoint.segment_id IS NULL OR peerEndpoint.node_asset_id=source.node_asset_id)
         UNION ALL
-        SELECT peer.id,peer.name,peer.total_cores,peer.attributes->>'Company',
+        SELECT peer.id,COALESCE(NULLIF(NULLIF(btrim(peer.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(peer.attributes->>'ID Aset'),''),'-'),peer.name),peer.total_cores,peer.attributes->>'Company',
           peer.attributes->>'Distribution ID','R'::text,
           round((ST_LineLocatePoint(peer.geometry,
             ST_ClosestPoint(peer.geometry,source.node_geometry))*ST_Length(peer.geometry::geography))::numeric,2),
@@ -2329,7 +2330,7 @@ export class AtlasService {
         COALESCE((SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=peerPosition.segment_id),
           (SELECT value FROM app_settings WHERE key='tube_config')) AS "peerConfig",
         (SELECT core_revision FROM network_assets WHERE id=peerPosition.segment_id) AS "peerRevision",
-        (SELECT name FROM network_assets WHERE id=connectedCore.asset_id) AS "connectedSegmentName",
+        (SELECT COALESCE(NULLIF(NULLIF(btrim(attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(attributes->>'ID Aset'),''),'-'),name) FROM network_assets WHERE id=connectedCore.asset_id) AS "connectedSegmentName",
         COALESCE((SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=connectedCore.asset_id),
           (SELECT value FROM app_settings WHERE key='tube_config')) AS "connectedConfig",
         COALESCE((SELECT jsonb_agg(booking) FROM (

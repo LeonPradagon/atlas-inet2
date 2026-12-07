@@ -1366,7 +1366,7 @@ export function MapPage() {
       ? selectedAsset
       : undefined;
   const imported = networkSegments.filter((item) => item.source !== "managed");
-  const selectedName = selectedAsset?.name ?? "Pilih aset jaringan";
+  const selectedName = selectedAsset ? assetDetailTitle(selectedAsset) : "Pilih aset jaringan";
   const coresQuery = useQuery({
     queryKey: ["cores", selectedSegment?.id],
     queryFn: () =>
@@ -2166,7 +2166,7 @@ export function MapPage() {
         const title = document.createElement("strong");
         const detail = document.createElement("small");
         const isCluster = false;
-        title.textContent = String(feature.properties?.name ?? "Aset jaringan");
+        title.textContent = String((feature.properties?.assetType === "segment" ? feature.properties.sourceLabel : feature.properties?.name) ?? "Aset jaringan");
         const sourceLabel =
           feature.properties?.source === "kml"
             ? "KML/KMZ"
@@ -3544,7 +3544,7 @@ export function MapPage() {
                     <div className="map-asset-choice-list">
                       {visibleAssetChoices?.map((asset) => (
                         <button
-                          aria-label={`Pilih ${assetIconCategory(asset)}, ${asset.name}`}
+                          aria-label={`Pilih ${assetIconCategory(asset)}, ${assetDetailTitle(asset)}`}
                           className="map-asset-choice-option"
                           key={asset.id}
                           onClick={() => {
@@ -4088,7 +4088,7 @@ export function MapPage() {
                 }
                 role="combobox"
                 value={
-                  isSegmentPickerOpen ? search : selectedAsset?.name || search
+                  isSegmentPickerOpen || !selectedAsset ? search : assetDetailTitle(selectedAsset)
                 }
               />
             </div>
@@ -4125,8 +4125,8 @@ export function MapPage() {
                   >
                     <span className="segment-meta">
                       <b>
-                        <span className="segment-name" title={segment.name}>
-                          {segment.name}
+                        <span className="segment-name" title={assetDetailTitle(segment)}>
+                          {assetDetailTitle(segment)}
                         </span>
                         <VerificationStatus asset={segment} />
                       </b>
@@ -4173,9 +4173,9 @@ export function MapPage() {
                             <b>
                               <span
                                 className="segment-name"
-                                title={segment.name}
+                                title={assetDetailTitle(segment)}
                               >
-                                {segment.name}
+                                {assetDetailTitle(segment)}
                               </span>
                               <VerificationStatus asset={segment} />
                             </b>
@@ -4202,8 +4202,8 @@ export function MapPage() {
                   <span className="segment-meta imported-segment-meta">
                     <span className="imported-segment-identity">
                       <span className="imported-segment-title">
-                        <span className="segment-name" title={line.name}>
-                          {line.name}
+                        <span className="segment-name" title={assetDetailTitle(line)}>
+                          {assetDetailTitle(line)}
                         </span>
                         <VerificationStatus asset={line} />
                       </span>

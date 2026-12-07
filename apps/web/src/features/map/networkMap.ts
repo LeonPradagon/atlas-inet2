@@ -301,7 +301,7 @@ export const assetFeatures = (
             iconCategory,
             legendLabelSize:
               style?.labelScale ?? (style?.iconHref ? 1 : legend.labelSize),
-            sourceLabel: item.attributes?.name ?? item.name,
+            sourceLabel: assetDetailTitle(item),
             labelColor:
               style?.labelColor ??
               (item.source === "kml" ? "#ffffff" : "#17356f"),

@@ -1,3 +1,4 @@
+import { cableAssetLabel } from "./assetDetailTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type GeoJSONSource,
@@ -769,7 +770,7 @@ export function CoreSegmentMap({
             ? "core-trace-cable-name text-break"
             : "small mb-0 text-break"}>
             {corridorEditing && data
-              ? corridorCableName ?? readableAssetName(data.name)
+              ? corridorCableName ?? cableAssetLabel(data)
               : "Peta menampilkan kabel yang terhubung berdasarkan catatan sambungan."}
           </p>
         </div>
@@ -905,7 +906,7 @@ export function CoreSegmentMap({
                       data.config
                     )}
                   </strong>
-                  <span>{readableAssetName(data.name)}</span>
+                  <span>{cableAssetLabel(data)}</span>
                   {core && (
                     <span
                       className={`badge ${core.status === "Available" ? "text-bg-success" : core.status === "Booked" ? "text-bg-warning" : "text-bg-primary"}`}

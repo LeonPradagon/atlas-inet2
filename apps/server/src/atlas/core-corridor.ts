@@ -39,7 +39,7 @@ export async function getCoreCorridor(client: Reader, assetId: string) {
   const { rows: records } = await client.query<Record>(
     `SELECT c.core_number AS "coreNumber", e.side, e.node_asset_id AS "pointId",
        e.route_physical_side AS direction, e.connection_group_id AS "groupId",
-       e.connection_type AS type, p.name AS "peerName", pc.core_number AS "peerNumber",
+       e.connection_type AS type, COALESCE(NULLIF(NULLIF(btrim(p.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(p.attributes->>'ID Aset'),''),'-'),p.name) AS "peerName", pc.core_number AS "peerNumber",
        pc.asset_id AS "peerId", e.verification_status='confirmed' AS confirmed,
        e.route_measure_m::float8 AS meters, e.peer_side AS "peerSide",
        e.peer_route_measure_m::float8 AS "peerMeters", e.peer_route_physical_side AS "peerDirection"
@@ -140,7 +140,7 @@ export async function planCoreCorridor(client: Reader, assetId: string, from: st
       const b = index === candidate.cableIds.length - 1 ? end : data.points.find(point => point.id === nodeIds[index + 1]);
       if (!a || !b || Math.abs(a.meters - b.meters) < 0.1) break;
       const { rows: [cable] } = await client.query(
-        `SELECT name AS name,ST_AsGeoJSON(geometry)::json AS geometry,
+        `SELECT COALESCE(NULLIF(NULLIF(btrim(attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(attributes->>'ID Aset'),''),'-'),name) AS name,ST_AsGeoJSON(geometry)::json AS geometry,
           COALESCE(attributes->'__tubeConfig',(SELECT value FROM app_settings WHERE key='tube_config')) AS config
           FROM network_assets WHERE id=$1`, [cableId]);
       const points = corridorPoints(data.points, a.key, b.key);
