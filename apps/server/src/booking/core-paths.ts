@@ -134,7 +134,8 @@ export function buildCoreSections(input: {
     !cut.confirmed || !cut.physicalSide ||
     !Number.isFinite(cut.positionMeters) || cut.positionMeters <= 0 ||
     cut.positionMeters >= lengthMeters ||
-    (index > 0 && cut.positionMeters === cuts[index - 1].positionMeters)
+    (index > 0 && cut.positionMeters === cuts[index - 1].positionMeters &&
+      cut.physicalSide === cuts[index - 1].physicalSide)
   )) {
     return [];
   }
@@ -143,6 +144,7 @@ export function buildCoreSections(input: {
   let previous = 0;
   for (const cut of cuts) {
     const position = cut.positionMeters;
+    if (position === previous) continue;
     const left = `${coreId}:R:${position}:toward_A`;
     const right = `${coreId}:R:${position}:toward_B`;
     sections.push({

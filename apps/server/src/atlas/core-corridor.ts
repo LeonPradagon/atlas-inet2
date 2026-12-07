@@ -1,0 +1,291 @@
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
+import { audit } from "../database/audit";
+import { getCandidateRoutes } from "../booking/booking.service";
+import { readTubeConfig } from "./tube-inventory";
+
+type Reader = Pick<PoolClient, "query">;
+type Direction = "toward_A" | "toward_B";
+type TerminationStatus = "termination" | "non-termination" | "needs-confirmation" | "unknown";
+type Point = {
+  key: string; id: string; name: string; meters: number; longitude: number; latitude: number; required: boolean;
+  terminationStatus: TerminationStatus;
+  attributes: { [key: string]: unknown }; source: string;
+};
+function deviceTerminationStatus(attributes: Point["attributes"] | null): TerminationStatus {
+  for (const value of [attributes?.Tipe_Perangkat, attributes?.["Tipe Perangkat"]]) {
+    if (typeof value !== "string") continue;
+    switch (value.trim().replace(/\s+/gu, " ").toLowerCase()) {
+      case "terminasi": return "termination";
+      case "non terminasi": return "non-termination";
+      case "terminasi (need confirm)": return "needs-confirmation";
+    }
+  }
+  return "unknown";
+}
+type Record = {
+  coreNumber: number; side: "A" | "B" | "R"; pointId: string; direction: Direction | null;
+  groupId: string; type: string; peerName: string | null; peerNumber: number | null;
+  peerId: string | null; confirmed: boolean; meters: number | null; peerDirection: Direction | null;
+  peerSide: string | null; peerMeters: number | null;
+};
+
+export async function getCoreCorridor(client: Reader, assetId: string) {
+  const { rows: [asset] } = await client.query<{ revision: number; length: number }>(
+    `SELECT core_revision AS revision, ST_Length(geometry::geography) AS length
+     FROM network_assets WHERE id=$1 AND asset_type='segment' AND GeometryType(geometry)='LINESTRING' FOR SHARE`, [assetId]);
+  if (!asset) throw new NotFoundException("Kabel tidak ditemukan.");
+  const { rows: records } = await client.query<Record>(
+    `SELECT c.core_number AS "coreNumber", e.side, e.node_asset_id AS "pointId",
+       e.route_physical_side AS direction, e.connection_group_id AS "groupId",
+       e.connection_type AS type, p.name AS "peerName", pc.core_number AS "peerNumber",
+       pc.asset_id AS "peerId", e.verification_status='confirmed' AS confirmed,
+       e.route_measure_m::float8 AS meters, e.peer_side AS "peerSide",
+       e.peer_route_measure_m::float8 AS "peerMeters", e.peer_route_physical_side AS "peerDirection"
+     FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+     LEFT JOIN network_cores pc ON pc.id=e.peer_core_id
+     LEFT JOIN network_assets p ON p.id=pc.asset_id WHERE c.asset_id=$1`, [assetId]);
+  const { rows: middle } = await client.query<Omit<Point, "key" | "required" | "terminationStatus"> & { nearA: boolean; nearB: boolean }>(
+    `WITH cable AS (SELECT geometry FROM network_assets WHERE id=$1)
+     SELECT point.id, point.name, point.source, point.attributes,
+       ST_X(point.geometry) AS longitude, ST_Y(point.geometry) AS latitude,
+       ST_DistanceSphere(point.geometry,ST_StartPoint(cable.geometry))<=25 AS "nearA",
+       ST_DistanceSphere(point.geometry,ST_EndPoint(cable.geometry))<=25 AS "nearB",
+       round((ST_LineLocatePoint(cable.geometry, point.geometry)*$2::float8)::numeric,2)::float8 AS meters
+     FROM cable JOIN network_assets point ON point.asset_type='asset'
+       AND GeometryType(point.geometry)='POINT' AND point.geometry && ST_Expand(cable.geometry,0.001)
+     WHERE ST_DWithin(point.geometry::geography,cable.geometry::geography,25)
+       AND (EXISTS (SELECT 1 FROM unnest(ARRAY[point.attributes->>'Perangkat',point.attributes->>'assetKind',
+           point.attributes->>'Tipe_Perangkat',point.attributes->>'Tipe Perangkat']) AS t(value)
+           WHERE upper(regexp_replace(btrim(value),'[[:space:]]+',' ','g')) IN
+             ('OLT','POP','OTB','ODC','ODP','FAT','CLOSURE','SLACK','SLACK / COIL','TIANG','POLE',
+              'TERMINASI','NON TERMINASI','TERMINASI (NEED CONFIRM)'))
+         OR point.id=ANY($3::text[]))
+     ORDER BY meters,point.id`, [assetId, asset.length, records.map(record => record.pointId)]);
+  const { rows: ends } = await client.query<Omit<Point, "required" | "terminationStatus">>(
+    `SELECT e.side AS key,n.id,n.name,n.source,n.attributes,ST_X(n.geometry) AS longitude,ST_Y(n.geometry) AS latitude,
+       CASE e.side WHEN 'A' THEN 0 ELSE $2::float8 END AS meters
+     FROM network_segment_endpoints e JOIN network_assets n ON n.id=e.node_asset_id
+     WHERE e.segment_id=$1`, [assetId, asset.length]);
+  const { rows: cores } = await client.query<{ number: number; available: boolean }>(
+    `SELECT c.core_number AS number,c.status='Available' AND NOT EXISTS (
+       SELECT 1 FROM booking_cores bc JOIN bookings b ON b.id=bc.booking_id
+       WHERE bc.core_id=c.id AND b.status IN ('Booked','Used')
+     ) AS available FROM network_cores c WHERE c.asset_id=$1 ORDER BY c.core_number`, [assetId]);
+  const { rows: allocations } = await client.query<{ number: number; start: number; end: number }>(
+    `SELECT c.core_number AS number,b.start_m::float8 AS start,b.end_m::float8 AS "end"
+      FROM booking_core_sections b JOIN network_cores c ON c.id=b.core_id
+      WHERE c.asset_id=$1 AND b.status IN ('Booked','Used')`, [assetId]);
+  const requiredIds = new Set(records.filter(record => record.side === "R").map(record => record.pointId));
+  const points: Point[] = [...ends.map(point => ({ ...point, terminationStatus: deviceTerminationStatus(point.attributes), required: false })),
+    ...middle.flatMap(point => {
+      if (ends.some(end => end.id === point.id)) return [];
+      const terminationStatus = deviceTerminationStatus(point.attributes);
+      const recorded = requiredIds.has(point.id);
+      if (recorded || (point.meters > 25 && point.meters < asset.length - 25)) {
+        return [{ ...point, key: `R:${point.id}`, terminationStatus, required: recorded || terminationStatus === "termination" }];
+      }
+      if (point.nearA && !ends.some(end => end.key === "A")) return [{ ...point, key: `A:${point.id}`, meters: 0, terminationStatus, required: false }];
+      if (point.nearB && !ends.some(end => end.key === "B")) return [{ ...point, key: `B:${point.id}`, meters: asset.length, terminationStatus, required: false }];
+      return [];
+    })];
+  return { ...asset, points, cores, allocations, records };
+}
+
+export function corridorPoints(points: Point[], from: string, to: string) {
+  const start = points.find(point => point.key === from);
+  const end = points.find(point => point.key === to);
+  if (!start || !end || Math.abs(start.meters - end.meters) < 0.1) {
+    throw new BadRequestException("Pilih dua posisi berbeda pada kabel yang sama.");
+  }
+  const low = Math.min(start.meters, end.meters);
+  const high = Math.max(start.meters, end.meters);
+  const stops = points.filter(point => point.required && point.meters > low && point.meters < high)
+    .sort((a, b) => (a.meters - b.meters) * Math.sign(end.meters - start.meters));
+  const route = [start, ...stops, end];
+  if (route.some((point, index) => index > 0 && Math.abs(point.meters - route[index - 1].meters) < 0.1)) {
+    throw new ConflictException("Ada titik wajib yang bertumpuk pada posisi yang sama. Periksa data kabel.");
+  }
+  return route;
+}
+
+export async function planCoreCorridor(client: Reader, assetId: string, from: string, destinationId: string, to: string) {
+  const origin = await getCoreCorridor(client, assetId);
+  const destination = assetId === destinationId ? origin : await getCoreCorridor(client, destinationId);
+  const start = origin.points.find(point => point.key === from);
+  const end = destination.points.find(point => point.key === to);
+  if (!start || !end) throw new BadRequestException("Pilih titik awal dan akhir yang valid.");
+  // A single shared point is edited by the existing point splice editor.
+  if (start.id === end.id) return [];
+  const candidates = assetId === destinationId
+    ? [{ cableIds: [assetId], junctionIds: [] }]
+    : await getCandidateRoutes(client, start.id, end.id, 1, [], {
+      firstCable: assetId, lastCable: destinationId, startMeters: start.meters, endMeters: end.meters,
+    });
+  const plans = [];
+  const dataByCable = new Map([[assetId, origin], [destinationId, destination]]);
+  for (const candidate of candidates) {
+    if (candidate.cableIds.length > 20 || new Set(candidate.cableIds).size !== candidate.cableIds.length) continue;
+    const nodeIds = [start.id, ...candidate.junctionIds, end.id];
+    const spans = [];
+    const cables: (Awaited<ReturnType<typeof getCoreCorridor>> & {
+      id: string; name: string; geometry: { type: "LineString"; coordinates: number[][] };
+      config: ReturnType<typeof readTubeConfig>;
+    })[] = [];
+    for (const [index, cableId] of candidate.cableIds.entries()) {
+      let data = dataByCable.get(cableId);
+      if (!data) { data = await getCoreCorridor(client, cableId); dataByCable.set(cableId, data); }
+      const a = index === 0 ? start : data.points.find(point => point.id === nodeIds[index]);
+      const b = index === candidate.cableIds.length - 1 ? end : data.points.find(point => point.id === nodeIds[index + 1]);
+      if (!a || !b || Math.abs(a.meters - b.meters) < 0.1) break;
+      const { rows: [cable] } = await client.query(
+        `SELECT name AS name,ST_AsGeoJSON(geometry)::json AS geometry,
+          COALESCE(attributes->'__tubeConfig',(SELECT value FROM app_settings WHERE key='tube_config')) AS config
+          FROM network_assets WHERE id=$1`, [cableId]);
+      const points = corridorPoints(data.points, a.key, b.key);
+      cables.push({ id: cableId, ...cable, ...data, config: cable.config ?? readTubeConfig({}) });
+      for (let i = 1; i < points.length; i++) spans.push({ cableId, from: points[i - 1], to: points[i] });
+    }
+    if (cables.length === candidate.cableIds.length && spans.length <= 128) {
+      plans.push({ id: JSON.stringify([candidate.cableIds, nodeIds]), cables, spans });
+    }
+  }
+  return [...new Map(plans.map(plan => [plan.id, plan])).values()];
+}
+
+export async function saveCoreCorridor(client: PoolClient, assetId: string, actorId: string, body: unknown) {
+  const input = (body ?? {}) as { from?: unknown; to?: unknown; revision?: unknown; cores?: unknown; replaceGroups?: unknown; destinationId?: string; routeId?: string; revisions?: { [id: string]: number } };
+  if (typeof input.from !== "string" || typeof input.to !== "string" || (!input.destinationId && !Number.isSafeInteger(input.revision)) ||
+    !Array.isArray(input.cores) || !input.cores.length || input.cores.length > 128 ||
+    !input.cores.every(span => Array.isArray(span) && span.length > 0 && span.length <= 288 &&
+      span.every(Number.isSafeInteger) && new Set(span).size === span.length) ||
+    !Array.isArray(input.replaceGroups) || input.replaceGroups.length > 4096 ||
+    !input.replaceGroups.every(group => typeof group === "string" && /^[0-9a-f-]{36}$/i.test(group)) ||
+    input.cores.flat().length > 4096) {
+    throw new BadRequestException("Pilihan ruas atau core tidak valid.");
+  }
+  const destinationId = input.destinationId ?? assetId;
+  const revisions = input.revisions ?? { [assetId]: input.revision };
+  const ids = Object.keys(revisions);
+  if (typeof destinationId !== "string" || ids.length > 20 || !ids.includes(assetId) ||
+    !ids.includes(destinationId) || ids.some(id => !Number.isSafeInteger(revisions[id]))) {
+    throw new BadRequestException("Revisi rute tidak valid.");
+  }
+  await client.query(`SELECT id FROM network_assets WHERE id=ANY($1::text[]) OR id IN (
+    SELECT p.asset_id FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+    JOIN network_cores p ON p.id=e.peer_core_id WHERE c.asset_id=ANY($1::text[])
+  ) ORDER BY id FOR UPDATE`, [ids]);
+  const plans = await planCoreCorridor(client, assetId, input.from, destinationId, input.to);
+  const plan = input.routeId ? plans.find(candidate => candidate.id === input.routeId) : plans[0];
+  if (!plan || plan.cables.some(cable => revisions[cable.id] !== cable.revision)) {
+    throw new ConflictException("Data kabel atau rute berubah. Muat ulang dan tinjau kembali rute.");
+  }
+  const spans = input.cores as number[][];
+  const lanes = spans[0].length;
+  if (spans.length !== plan.spans.length || spans.some(span => span.length !== lanes)) {
+    throw new BadRequestException("Lengkapi jumlah core yang sama pada semua ruas.");
+  }
+  const { rows: cores } = await client.query<{ id: string; cableId: string; number: number }>(
+    `SELECT c.id,c.asset_id AS "cableId", c.core_number AS number
+      FROM network_cores c WHERE c.asset_id=ANY($1::text[]) AND c.core_number=ANY($2::int[]) ORDER BY c.id FOR UPDATE OF c`,
+    [ids, [...new Set(spans.flat())]]);
+  const coreByNumber = new Map(cores.map(core => [`${core.cableId}:${core.number}`, core]));
+  const cables = new Map(plan.cables.map(cable => [cable.id, cable]));
+  type End = { cable: string; number: number; id: string; point: Point; side: string; meters: number | null; direction: Direction | null };
+  const endFor = (index: number, number: number, incoming: boolean): End => {
+    const span = plan.spans[index];
+    const point = incoming ? span.to : span.from;
+    const side = point.key.split(":")[0];
+    const forward = span.from.meters < span.to.meters;
+    return { cable: span.cableId, number, id: coreByNumber.get(`${span.cableId}:${number}`)!.id, point, side,
+      meters: side === "R" ? point.meters : null,
+      direction: side === "R" ? (forward === incoming ? "toward_A" : "toward_B") : null };
+  };
+  for (const [index, numbers] of spans.entries()) {
+    const span = plan.spans[index];
+    const data = cables.get(span.cableId)!;
+    const low = Math.min(span.from.meters, span.to.meters);
+    const high = Math.max(span.from.meters, span.to.meters);
+    for (const number of numbers) {
+      if (!data.cores.some(core => core.number === number && core.available) ||
+        data.allocations.some(item => item.number === number && item.start < high && low < item.end)) {
+        throw new ConflictException(`Ruas ${index + 1}: Core ${number} tidak tersedia.`);
+      }
+      if (data.records.some(record => record.coreNumber === number && record.side === "R" &&
+        record.meters !== null && record.meters > low + 0.1 && record.meters < high - 0.1)) {
+        throw new ConflictException(`Ruas ${index + 1}: Core ${number} punya titik putus di dalam ruas. Periksa data kabel.`);
+      }
+    }
+  }
+  const groups = new Set<string>();
+  const splices: { a: End; b: End }[] = [];
+  const recordsAt = (end: End) => cables.get(end.cable)!.records.filter(record =>
+    record.coreNumber === end.number && record.side === end.side && record.pointId === end.point.id &&
+    (!record.direction || record.direction === end.direction));
+  const matches = (record: Record, end: End, peer: End) =>
+    record.direction === end.direction && record.meters === end.meters &&
+    record.peerId === peer.cable && record.peerNumber === peer.number && record.peerSide === peer.side &&
+    record.peerMeters === peer.meters && record.peerDirection === peer.direction;
+  spans.slice(0, -1).forEach((numbers, index) => numbers.forEach((number, lane) => {
+    const a = endFor(index, number, true);
+    const b = endFor(index + 1, spans[index + 1][lane], false);
+    const oldA = recordsAt(a);
+    const oldB = recordsAt(b);
+    if (oldA.length === 1 && oldB.length === 1 && oldA[0].groupId === oldB[0].groupId &&
+      matches(oldA[0], a, b) && matches(oldB[0], b, a)) return;
+    [...oldA, ...oldB].forEach(record => groups.add(record.groupId));
+    splices.push({ a, b });
+  }));
+  const confirmedGroups = new Set(input.replaceGroups as string[]);
+  if (groups.size !== confirmedGroups.size || [...groups].some(group => !confirmedGroups.has(group))) {
+    throw new ConflictException("Daftar sambungan lama berubah. Tinjau dan konfirmasi kembali penggantian.");
+  }
+  const { rows: affected } = await client.query<{ id: string; asset_id: string }>(
+    `SELECT DISTINCT c.id,c.asset_id FROM network_core_end_connections e JOIN network_cores c
+       ON c.id IN (e.core_id,e.peer_core_id) WHERE e.connection_group_id=ANY($1::uuid[])`, [[...groups]]);
+  if (affected.length) {
+    const { rows: busy } = await client.query(
+      `SELECT 1 FROM network_core_booking_status WHERE id=ANY($1::bigint[]) AND status IN ('Booked','Used') LIMIT 1`,
+      [affected.map(core => core.id)]);
+    if (busy.length) throw new ConflictException("Sambungan lama memiliki booking aktif dan tidak dapat diganti dari editor ini.");
+    const { rows: previous } = await client.query(
+      "SELECT * FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [[...groups]]);
+    await audit(client, actorId, "CORE_CONNECTIONS_PREVIOUS", "ASSET", assetId, { connections: previous });
+    await client.query("DELETE FROM network_core_end_connections WHERE connection_group_id=ANY($1::uuid[])", [[...groups]]);
+  }
+  for (const { a, b } of splices) {
+    for (const end of [a, b]) {
+      if (end.side === "R") continue;
+      const endpoint = await client.query(`INSERT INTO network_segment_endpoints
+        (segment_id,side,node_asset_id,verification_status,source,created_by)
+        VALUES ($1,$2,$3,'confirmed','Data operasional',$4)
+        ON CONFLICT(segment_id,side) DO UPDATE SET updated_at=now()
+        WHERE network_segment_endpoints.node_asset_id=EXCLUDED.node_asset_id RETURNING segment_id`,
+      [end.cable, end.side, end.point.id, actorId]);
+      if (!endpoint.rowCount) throw new ConflictException("Ujung kabel tercatat pada aset lain. Muat ulang pilihan.");
+    }
+    await client.query(`INSERT INTO network_core_end_connections
+      (connection_group_id,connection_type,core_id,side,node_asset_id,route_measure_m,peer_core_id,peer_side,
+       peer_route_measure_m,verification_status,source,created_by,route_physical_side,peer_route_physical_side)
+      VALUES ($1,'splice',$2,$4,$6,$7,$3,$5,$8,'confirmed','Editor ruas core',$9,$10,$11),
+             ($1,'splice',$3,$5,$6,$8,$2,$4,$7,'confirmed','Editor ruas core',$9,$11,$10)`,
+    [randomUUID(), a.id, b.id, a.side, b.side, a.point.id, a.meters, b.meters, actorId, a.direction, b.direction]);
+  }
+  if (splices.length) {
+    const ids = [...new Set([...splices.flatMap(splice => [splice.a.id, splice.b.id]), ...affected.map(core => core.id)])];
+    await client.query("DELETE FROM network_core_inspections WHERE core_id=ANY($1::bigint[])", [ids]);
+    await client.query(`UPDATE network_assets SET core_revision=core_revision+1,updated_at=now(),
+      attributes=COALESCE(attributes,'{}') || jsonb_build_object('__coreUsageVerified',false,
+        '__coreUsageVerification',COALESCE(attributes->'__coreUsageVerification','{}') ||
+        '{"verified":false,"reviewRequired":true}'::jsonb)
+      WHERE id=ANY($1::text[])`, [[...new Set([...plan.cables.map(cable => cable.id), ...affected.map(core => core.asset_id)])]]);
+  } else {
+    await client.query(`UPDATE network_assets SET core_revision=core_revision+1,updated_at=now()
+      WHERE id=ANY($1::text[])`, [plan.cables.map(cable => cable.id)]);
+  }
+  await audit(client, actorId, "CORE_CORRIDOR_SAVED", "ASSET", assetId, {
+    route: plan.spans.map(span => ({ cableId: span.cableId, from: span.from.key, to: span.to.key })), spans, replacedGroups: [...groups],
+  });
+  return { saved: true, allocations: spans.length * lanes, splices: splices.length };
+}

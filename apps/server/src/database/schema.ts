@@ -276,7 +276,7 @@ export const networkSegmentEndpoints = pgTable(
     ),
     check(
       "network_segment_endpoints_source_check",
-      sql`source = ANY (ARRAY['Survei lapangan'::text, 'Data operasional'::text, 'Dokumen inventaris'::text])`
+      sql`source IN ('Survei lapangan','Data operasional','Dokumen inventaris','Editor ruas core')`
     ),
   ]
 );
@@ -330,7 +330,7 @@ export const networkCoreEndConnections = pgTable(
       .on(table.coreId, table.side)
       .where(sql`side = ANY (ARRAY['A'::text, 'B'::text])`),
     uniqueIndex("network_core_end_connections_route_node_key")
-      .on(table.coreId, table.nodeAssetId, table.routeMeasureM)
+      .on(table.coreId, table.nodeAssetId, table.routeMeasureM, sql`COALESCE(${table.routePhysicalSide}, '')`)
       .where(sql`side = 'R'::text`),
     check(
       "network_core_end_connections_side_check",
@@ -370,7 +370,10 @@ export const networkCoreEndConnections = pgTable(
     ),
     check(
       "network_core_end_connections_not_self_check",
-      sql`peer_core_id IS NULL OR peer_core_id <> core_id OR peer_side <> side`
+      sql`peer_core_id IS NULL OR peer_core_id <> core_id OR peer_side <> side OR
+        (source='Editor ruas core' AND side='R' AND route_measure_m=peer_route_measure_m
+          AND route_physical_side IS NOT NULL AND peer_route_physical_side IS NOT NULL
+          AND route_physical_side<>peer_route_physical_side)`
     ),
   ]
 );

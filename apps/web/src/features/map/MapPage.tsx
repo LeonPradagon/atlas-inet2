@@ -4351,8 +4351,7 @@ export function MapPage() {
                   href={`/booking-core?${new URLSearchParams({ bookingId: returnBookingId })}`}>Kembali ke booking</a>}
                 <CableInventoryPanel key={selectedSegment.id} assetId={selectedSegment.id}
                   tab={activeCableTab} admin={user?.role === "ADMIN"}
-                  initialCore={returnBookingId && selectedSegment.id === linkedCableId && Number.isSafeInteger(linkedCore) && linkedCore > 0 ? linkedCore : undefined}
-                  onChangeTab={tab => setCableTab({ id: selectedSegment.id, tab })} />
+                  initialCore={returnBookingId && selectedSegment.id === linkedCableId && Number.isSafeInteger(linkedCore) && linkedCore > 0 ? linkedCore : undefined} />
                 </div>
                 <div hidden={activeCableTab !== "details"}>
                 <details className="core-list-details my-3">

@@ -4,6 +4,11 @@ import { api, type NetworkAsset } from "../../lib/api";
 import { kmzLegend } from "./kmzLegend";
 import { assetDetailTitle } from "./assetDetailTitle";
 
+type MapAssetAppearance = Pick<NetworkAsset,
+  "id" | "name" | "area" | "assetType" | "source" | "cableType" | "totalCores" |
+  "usedCores" | "bookedCores" | "idleCores" | "geometry" | "attributes"
+>;
+
 type ImportedStyle = {
   lineColor?: string;
   lineOpacity?: number;
@@ -59,7 +64,7 @@ function getIconCategory(folderPath: unknown, assetName: unknown) {
   return "LAINNYA";
 }
 
-export function assetIconCategory(asset: NetworkAsset) {
+export function assetIconCategory(asset: Pick<MapAssetAppearance, "name" | "attributes">) {
   const assetKind = String(asset.attributes?.assetKind ?? "").toUpperCase();
   const categories: Record<string, string> = {
     JOINT_CLOSURE: "JC",
@@ -93,7 +98,7 @@ export function assetIconCategory(asset: NetworkAsset) {
   );
 }
 
-export function legendStyle(asset: NetworkAsset) {
+export function legendStyle(asset: Pick<MapAssetAppearance, "name" | "attributes" | "assetType" | "totalCores">) {
   const normalize = (value: unknown) =>
     String(value ?? "")
       .toUpperCase()
@@ -208,7 +213,7 @@ function mapGeometryParts(geometry: Geometry): Geometry[] {
 }
 
 export const assetFeatures = (
-  items: NetworkAsset[]
+  items: MapAssetAppearance[]
 ): Feature<Geometry, Record<string, unknown>>[] =>
   items
     .reduce<Feature<Geometry, Record<string, unknown>>[]>((features, item) => {
@@ -695,6 +700,7 @@ export function addNetworkAssetLayers(
       ],
       "icon-size": ["get", "legendIconScale"],
       "icon-anchor": ["get", "iconAnchor"],
+      "icon-offset": ["get", "iconOffset"],
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
     },

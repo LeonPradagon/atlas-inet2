@@ -14,8 +14,7 @@ import {
   tubeSwatch,
 } from "../../lib/core-reference";
 import { confirmAction } from "../../lib/dialogs";
-import { CableEndpointSettings } from "./CableEndpointSettings";
-import { CoreConnectionEditor } from "./CoreConnectionEditor";
+import { CoreCorridorEditor } from "./CoreCorridorEditor";
 import type {
   CableInventory,
   CoreConnection,
@@ -509,11 +508,13 @@ function TraceMap({
 export function CoreSegmentMap({
   assetId,
   initialCore,
+  startInEditMode = false,
   admin,
   onClose,
 }: {
   assetId: string;
   initialCore: number;
+  startInEditMode?: boolean;
   admin: boolean;
   onClose: () => void;
 }) {
@@ -530,9 +531,10 @@ export function CoreSegmentMap({
     null
   );
   const detailRef = useRef<HTMLElement>(null);
-  const [editTarget, setEditTarget] = useState<TraceSelection | null>(null);
-  const [showEndpointSettings, setShowEndpointSettings] = useState(false);
-  const [endpointHelp, setEndpointHelp] = useState(false);
+  const [corridorEditing, setCorridorEditing] = useState(startInEditMode);
+  const [corridorCableName, setCorridorCableName] = useState<string>();
+  const traceBody = useRef<HTMLDivElement>(null);
+  useEffect(() => { traceBody.current?.scrollTo({ top: 0 }); }, [corridorEditing]);
   const [editorDirty, setEditorDirty] = useState(false);
   const [showAll, setShowAll] = useState(true);
   const reportEditorDirty = useCallback(
@@ -550,21 +552,12 @@ export function CoreSegmentMap({
       api<TraceResult>(
         `/assets/${selected.assetId}/cores/${selected.coreNumber}/trace`
       ),
-    enabled: query.isSuccess,
-  });
-  const editorQuery = useQuery({
-    queryKey: ["cable-inventory", editTarget?.assetId],
-    queryFn: () =>
-      api<CableInventory>(`/assets/${editTarget!.assetId}/cores/inventory`),
-    enabled: Boolean(editTarget),
+    enabled: query.isSuccess && !corridorEditing,
   });
   const data = query.data;
   const trace = traceQuery.data;
   const core = data?.cores.find(
     (entry) => entry.coreNumber === selected.coreNumber
-  );
-  const editorCore = editorQuery.data?.cores.find(
-    (entry) => entry.coreNumber === editTarget?.coreNumber
   );
   const groups = [...new Set(data?.cores.map((entry) => entry.tube) ?? [])];
   const traceNodes = useMemo(
@@ -625,7 +618,8 @@ export function CoreSegmentMap({
   const confirmDiscardChanges = async () =>
     !editorDirty ||
     (await confirmAction(
-      "Perubahan sambungan belum disimpan. Buang perubahan ini?"
+      "Perubahan sambungan belum disimpan. Buang perubahan ini?",
+      document.getElementById("core-segment-map-title")?.closest("dialog") ?? undefined
     ));
   const requestClose = async () => {
     if (await confirmDiscardChanges()) {
@@ -643,44 +637,16 @@ export function CoreSegmentMap({
     if (!(await confirmDiscardChanges())) {
       return;
     }
-    setEditTarget(null);
-    setShowEndpointSettings(false);
-    setEndpointHelp(false);
     setEditorDirty(false);
     setSelected(next);
-  };
-  const requestEndpointSettings = async () => {
-    if (!(await confirmDiscardChanges())) {
-      return;
-    }
-    setEditorDirty(false);
-    setShowEndpointSettings(true);
-    setEndpointHelp(false);
-  };
-  const returnToConnectionEditor = async () => {
-    if (!(await confirmDiscardChanges())) {
-      return;
-    }
-    setEditorDirty(false);
-    setShowEndpointSettings(false);
-  };
-  const cancelEditor = async () => {
-    if (!(await confirmDiscardChanges())) {
-      return;
-    }
-    setEditTarget(null);
-    setShowEndpointSettings(false);
-    setEndpointHelp(false);
-    setEditorDirty(false);
   };
   const openEditor = async (target: TraceSelection) => {
     if (!(await confirmDiscardChanges())) {
       return;
     }
     setEditorDirty(false);
-    setShowEndpointSettings(false);
-    setEndpointHelp(false);
-    setEditTarget(target);
+    setSelected(target);
+    setCorridorEditing(true);
   };
   const renderConnectionRow = (connection: TraceConnection) => {
     const source = traceNodes.get(
@@ -799,8 +765,12 @@ export function CoreSegmentMap({
       <div className="modal-heading">
         <div>
           <h3 id="core-segment-map-title">Peta sambungan core</h3>
-          <p className="small mb-0">
-            Peta menampilkan kabel yang terhubung berdasarkan catatan sambungan.
+          <p className={data && corridorEditing
+            ? "core-trace-cable-name text-break"
+            : "small mb-0 text-break"}>
+            {corridorEditing && data
+              ? corridorCableName ?? readableAssetName(data.name)
+              : "Peta menampilkan kabel yang terhubung berdasarkan catatan sambungan."}
           </p>
         </div>
         <button
@@ -810,7 +780,26 @@ export function CoreSegmentMap({
           type="button"
         />
       </div>
-      <div className="core-trace-body">
+      <div className="core-trace-body" ref={traceBody}>
+        {corridorEditing && data ? (
+          <CoreCorridorEditor inventory={data} admin={admin} onDirty={reportEditorDirty}
+            onOriginNameChange={setCorridorCableName}
+            onCancel={() => {
+              void confirmDiscardChanges().then(discard => {
+                if (discard) { setCorridorEditing(false); setEditorDirty(false); }
+              });
+            }}
+            onSaved={async () => {
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["cable-inventory"] }),
+                queryClient.invalidateQueries({ queryKey: ["core-trace"] }),
+                queryClient.invalidateQueries({ queryKey: ["core-corridor"] }),
+                queryClient.invalidateQueries({ queryKey: ["core-corridor-plan"] }),
+              ]);
+              setEditorDirty(false);
+              setCorridorEditing(false);
+            }} />
+        ) : <>
         {query.isPending && <p role="status">Memuat kabel…</p>}
         {query.isError && (
           <div role="alert">
@@ -1270,85 +1259,6 @@ export function CoreSegmentMap({
                     {displayedConnections.map(renderConnectionRow)}
                   </div>
                 </section>
-                {editTarget && editorQuery.isPending && (
-                  <p className="small" role="status">
-                    Memuat form sambungan…
-                  </p>
-                )}
-                {editTarget && editorQuery.isError && (
-                  <div className="alert alert-warning" role="alert">
-                    Data untuk mengedit gagal dimuat.{" "}
-                    <button
-                      className="btn btn-sm btn-outline-secondary"
-                      onClick={() => void editorQuery.refetch()}
-                      type="button"
-                    >
-                      Coba lagi
-                    </button>
-                  </div>
-                )}
-                {editTarget &&
-                  editorQuery.data &&
-                  editorCore &&
-                  showEndpointSettings &&
-                  admin && (
-                    <CableEndpointSettings
-                      data={editorQuery.data}
-                      onCancel={() => void returnToConnectionEditor()}
-                      onDirtyChange={reportEditorDirty}
-                      onSaved={async () => {
-                        await Promise.all([
-                          queryClient.invalidateQueries({
-                            queryKey: ["cable-inventory"],
-                          }),
-                          queryClient.invalidateQueries({
-                            queryKey: ["core-trace"],
-                          }),
-                        ]);
-                        setShowEndpointSettings(false);
-                        setEditorDirty(false);
-                      }}
-                    />
-                  )}
-                {editTarget &&
-                  editorQuery.data &&
-                  editorCore &&
-                  !showEndpointSettings && (
-                    <CoreConnectionEditor
-                      admin={admin}
-                      core={editorCore}
-                      inventory={editorQuery.data}
-                      key={`${editTarget.assetId}:${editTarget.coreNumber}`}
-                      onCancel={() => void cancelEditor()}
-                      onDirtyChange={reportEditorDirty}
-                      onSaved={async () => {
-                        await Promise.all([
-                          queryClient.invalidateQueries({
-                            queryKey: ["cable-inventory"],
-                          }),
-                          queryClient.invalidateQueries({
-                            queryKey: ["core-trace"],
-                          }),
-                        ]);
-                        setEditTarget(null);
-                        setEndpointHelp(false);
-                        setEditorDirty(false);
-                      }}
-                      onSetEndpoints={() => {
-                        if (admin) {
-                          void requestEndpointSettings();
-                        } else {
-                          setEndpointHelp(true);
-                        }
-                      }}
-                    />
-                  )}
-                {endpointHelp && (
-                  <div className="alert alert-info" role="status">
-                    Admin perlu menetapkan aset ujung kabel di menu Detail &amp;
-                    verifikasi sebelum sambungan ujung dapat dicatat.
-                  </div>
-                )}
                 <section className="core-trace-booking">
                   <h4 className="h6">Booking pada core awal</h4>
                   {core?.allocations.length ? (
@@ -1387,6 +1297,7 @@ export function CoreSegmentMap({
             )}
           </>
         )}
+        </>}
       </div>
       <div className="modal-actions">
         <button
