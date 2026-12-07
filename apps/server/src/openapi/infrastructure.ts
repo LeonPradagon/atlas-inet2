@@ -15,12 +15,6 @@ Mohon siapkan tiga VM dengan spesifikasi awal berikut untuk deployment ATLAS.
 - Tempatkan Production DB di jaringan privat tanpa IP publik. Izinkan akses TCP 5432 hanya dari Production App dan gunakan volume persisten untuk data PostgreSQL.
 - Pisahkan database dan kredensial production dari staging. Gunakan data uji atau data yang sudah disamarkan di staging.
 
-### Backup dan serah terima
-
-- Jadwalkan backup Production DB harian ke penyimpanan di luar VM, dengan retensi awal 30 hari. Uji pemulihan sebelum go-live.
-- Saat serah terima, mohon konfirmasi hostname, IP privat, domain, akses admin, kapasitas volume, dan status backup.
-- Spek ini adalah titik awal pengadaan. Tinjau penggunaan disk setelah indeks Photon dan GraphHopper dipasang serta paket KMZ dimuat.
-
 ### Catatan deployment
 
 Compose produksi di repositori masih menyertakan PostGIS lokal. Untuk topologi dua VM production, siapkan deployment aplikasi yang tidak menjalankan PostGIS lokal dan arahkan koneksi backend melalui ATLAS_DATABASE_URL ke Production DB. Simpan kredensial di konfigurasi lingkungan server.
