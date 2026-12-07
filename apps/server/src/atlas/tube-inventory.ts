@@ -47,7 +47,6 @@ export async function inventory(client: PoolClient, assetId: string) {
   const config = (asset.attributes?.__tubeConfig as TubeConfig | undefined) ?? globalConfig;
   const { rows: cores } = await client.query(
     `SELECT c.id,c.core_number AS "coreNumber",s.status,c.status AS "inventoryStatus",
-      i.checked_at AS "checkedAt",i.checked_by AS "checkedBy",
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id',e.id,'side',e.side,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
         'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),
@@ -80,7 +79,6 @@ export async function inventory(client: PoolClient, assetId: string) {
       COALESCE((SELECT jsonb_agg(jsonb_build_object('bookingId',b.id,'customer',b.customer,'status',b.status))
         FROM booking_cores bc JOIN bookings b ON b.id=bc.booking_id WHERE bc.core_id=c.id AND b.status IN ('Booked','Used')),'[]') AS "legacyBookings"
      FROM network_cores c LEFT JOIN network_core_booking_status s ON s.id=c.id
-     LEFT JOIN network_core_inspections i ON i.core_id=c.id
      WHERE c.asset_id=$1 ORDER BY c.core_number`, [assetId]);
   const { rows: endpoints } = await client.query(
     `SELECT e.side,e.node_asset_id AS "nodeAssetId",n.name,ST_X(n.geometry) AS longitude,

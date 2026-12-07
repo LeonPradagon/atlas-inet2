@@ -1988,9 +1988,6 @@ body {
 .cable-inventory-toolbar > button {
   justify-self: end;
 }
-.cable-inventory-inspection {
-  grid-column: 1 / -1;
-}
 .cable-core-table {
   width: 100%;
   min-width: 1250px;
@@ -2000,7 +1997,6 @@ body {
 .cable-core-col-name { width: 19%; }
 .cable-core-col-status { width: 10%; }
 .cable-core-col-connection { width: 26%; }
-.cable-core-col-inspection { width: 12%; }
 .cable-core-col-actions { width: 33%; }
 .cable-core-table .cable-core-actions {
   display: flex;
@@ -2012,84 +2008,11 @@ body {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-.cable-core-table td:has(> .cable-core-actions) {
-  vertical-align: top;
-  padding-top: 16px;
-}
-.cable-connection-list {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-.cable-connection-summary {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding-inline-start: 16px;
-}
-.cable-connection-summary + .cable-connection-summary {
-  padding-top: 10px;
-  border-top: 1px solid var(--bs-border-color);
-}
-.cable-connection-summary::before {
-  position: absolute;
-  inset-block: 7px 9px;
-  inset-inline-start: 4px;
-  width: 2px;
-  background: var(--bs-primary-border-subtle);
-  content: "";
-}
-.cable-connection-node {
-  position: relative;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.cable-connection-node::before {
-  position: absolute;
-  inset-block-start: 4px;
-  inset-inline-start: -16px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--bs-primary);
-  border-radius: 50%;
-  background: var(--bs-body-bg);
-  content: "";
-}
-.cable-connection-node-peer::before {
-  border-radius: 2px;
-  background: var(--bs-primary);
-}
-.cable-connection-location-label,
-.cable-connection-position {
-  display: block;
-  color: var(--bs-secondary-color);
-  font-size: 11px;
-  line-height: 1.35;
-}
-.cable-connection-asset {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
+.cable-core-connection-summary {
   line-height: 1.4;
 }
-.cable-connection-core-badge {
-  display: inline-flex;
-  margin-top: 4px;
-  padding: 2px 7px;
-  border: 1px solid var(--bs-primary-border-subtle);
-  border-radius: 999px;
-  background: var(--bs-primary-bg-subtle);
-  color: var(--bs-primary-text-emphasis);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-.cable-connection-ending {
-  display: block;
+.cable-core-connection-summary small {
   margin-top: 2px;
-  font-size: 12px;
-  font-weight: 600;
 }
 .cable-core-table th,
 .cable-core-table td {

@@ -4353,7 +4353,7 @@ export function MapPage() {
                       tabIndex={activeCableTab === tab ? 0 : -1}
                       type="button"
                     >
-                      {tab === "tube" ? "Tube & Core" : "Detail & verifikasi"}
+                      {tab === "tube" ? "Tube & Core" : "Detail kabel"}
                     </button>
                   ))}
                 </div>

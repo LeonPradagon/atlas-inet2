@@ -3068,10 +3068,6 @@ export class AtlasService {
         });
         return { assetId, saved: true };
       }
-      const { rows: unchecked } = await client.query(
-        `SELECT count(*)::int AS count FROM network_cores c
-         LEFT JOIN network_core_inspections i ON i.core_id=c.id WHERE c.asset_id=$1 AND i.core_id IS NULL`, [assetId]);
-      if (unchecked[0].count) throw new BadRequestException("Tandai seluruh core yang sudah diperiksa sebelum verifikasi kabel.");
       const { rows: invalidConnections } = await client.query(
         `SELECT 1 FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
          WHERE c.asset_id=$1 AND e.verification_status<>'confirmed' LIMIT 1`, [assetId]);
