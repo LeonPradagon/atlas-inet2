@@ -47,11 +47,10 @@ export class BookingController {
     @Req() req: IncomingMessage,
     @Query("startId") startId?: string,
     @Query("endId") endId?: string,
-    @Query("cores") cores?: string,
-    @Query("preferredRoute") preferredRoute?: string
+    @Query("cores") cores?: string
   ) {
     await this.auth.requireUser(req);
-    return this.booking.previewConfirmedCorePaths(startId ?? "", endId ?? "", Number(cores), preferredRoute);
+    return this.booking.previewConfirmedCorePaths(startId ?? "", endId ?? "", Number(cores));
   }
 
   @Get("bookings")

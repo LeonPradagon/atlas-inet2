@@ -140,12 +140,17 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
    * Legacy whole-cable allocations remain unavailable. New section
    * allocations are checked against each physical section.
    */
-  async previewConfirmedCorePaths(startId: string, endId: string, requested: number, preferredRoute?: string) {
+  async previewConfirmedCorePaths(startId: string, endId: string, requested: number) {
     if (!startId || !endId || startId === endId || !Number.isInteger(requested) || requested < 1 || requested > 4096) {
       throw new BadRequestException({ message: "Pilih dua perangkat berbeda dan jumlah core yang valid." });
     }
     const result = await getConfirmedRouteOptions(this.db, startId, endId, requested);
-    const options = await getCapacityRouteOptions(this.db, startId, endId, requested, result.options, preferredRoute);
+    const options = result.options.map((route) => ({
+      ...route,
+      junctionIds: [],
+      needsVerification: false,
+      segmentAvailability: route.cableIds.map(() => route.availableCores),
+    }));
     const cableIds = [...new Set(options.flatMap((option) => option.cableIds))];
     const { rows: cableDetails } = await this.db.query<{
       id: string; available: number; endpoints: { id: string; name: string }[];
@@ -374,18 +379,16 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         await this.requireVerifiedAnalysisSurvey(client, input.analysisSource, userId);
       }
       const snapshot = await getConfirmedRouteOptions(client, startNodeId, endNodeId, requestedCores);
-      const selected = (await getCapacityRouteOptions(client, startNodeId, endNodeId, requestedCores, snapshot.options, routeKey))
-        .find((option) => option.routeKey === routeKey);
-      if (!selected) throw new ConflictException({ message: "Jalur berubah atau tidak lagi tersedia. Cari jalur terbaru lalu pilih kembali." });
+      const selected = snapshot.options.find((option) => option.routeKey === routeKey);
+      if (!selected) throw new ConflictException({ message: "Pilih jalur dengan sambungan core yang sudah terverifikasi." });
       await lockRouteAssets(client, [startNodeId, endNodeId, ...selected.cableIds]);
       const current = await getConfirmedRouteOptions(client, startNodeId, endNodeId, requestedCores);
-      const route = (await getCapacityRouteOptions(client, startNodeId, endNodeId, requestedCores, current.options, routeKey, spanCoreCounts))
-        .find((option) => option.routeKey === routeKey);
+      const route = current.options.find((option) => option.routeKey === routeKey);
       if (!route) throw new ConflictException({ message: "Jalur berubah saat diajukan. Cari jalur terbaru lalu pilih kembali." });
       if (spanCoreCounts && spanCoreCounts.length !== route.cableIds.length) {
         throw new ConflictException({ message: "Susunan ruas berubah. Tinjau jalur dan jumlah core lagi." });
       }
-      if (!route.needsVerification && spanCoreCounts?.some(count => count !== requestedCores)) {
+      if (spanCoreCounts?.some(count => count !== requestedCores)) {
         throw new ConflictException({ message: "Jalur terverifikasi memakai jumlah core yang sama di setiap ruas." });
       }
       const counts = spanCoreCounts ?? route.cableIds.map(() => requestedCores);
@@ -435,7 +438,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         requestedCores, spanCoreCounts: counts, startNodeId, endNodeId, cableIds: route.cableIds,
         lengthMeters: totalLength, status, proposedAllocations: allocations, priceSnapshot,
       });
-      return { id, status, needsVerification: route.needsVerification, cores: requestedCores, priceSnapshot, route: { cableIds: route.cableIds, cableNames: route.cableNames, lengthMeters: totalLength, allocations } };
+      return { id, status, needsVerification: false, cores: requestedCores, priceSnapshot, route: { cableIds: route.cableIds, cableNames: route.cableNames, lengthMeters: totalLength, allocations } };
     });
   }
 

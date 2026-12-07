@@ -51,29 +51,21 @@ async function main() {
         VALUES($1,'splice',$2,'A','device-mid',$3,'B','confirmed','Dokumen inventaris')`, [group,right,left]);
     };
     const service = new BookingService(db);
-    const nearbyCandidate = (await service.previewConfirmedCorePaths("device-start", "device-end", 1)).options[0];
-    assert.equal(nearbyCandidate.needsVerification, true);
-    const rejectedCandidate = await service.createPathBooking({
-      customer: "Unusable Route", picCustomer: "PIC", picPresales: "Presales",
-      startNodeId: "device-start", endNodeId: "device-end", requestedCores: 1, routeKey: nearbyCandidate.routeKey,
-    }, "presales");
-    assert.equal((await service.rejectBooking(rejectedCandidate.id, "admin")).status, "Rejected");
+    assert.deepEqual((await service.previewConfirmedCorePaths("device-start", "device-end", 1)).options, []);
+    await assert.rejects(
+      () => service.createPathBooking({
+        customer: "Unverified route", picCustomer: "PIC", picPresales: "Presales",
+        startNodeId: "device-start", endNodeId: "device-end", requestedCores: 1,
+        routeKey: 'verify:["cable-a","cable-b"]',
+      }, "presales"),
+      /sambungan core yang sudah terverifikasi/i
+    );
     await q(`INSERT INTO network_segment_endpoints(segment_id,side,node_asset_id,source)
       VALUES ('cable-a','A','device-start','Dokumen inventaris'),
         ('cable-a','B','device-mid','Dokumen inventaris'),
         ('cable-b','A','device-mid','Dokumen inventaris'),
         ('cable-b','B','device-end','Dokumen inventaris')`);
-    const candidate = (await service.previewConfirmedCorePaths("device-start", "device-end", 1)).options[0];
-    assert.equal(candidate.needsVerification, true);
-    const verificationBooking = await service.createPathBooking({
-      customer: "Verification Customer", picCustomer: "PIC", picPresales: "Presales",
-      startNodeId: "device-start", endNodeId: "device-end", requestedCores: 1, routeKey: candidate.routeKey,
-    }, "presales");
-    assert.equal(verificationBooking.needsVerification, true);
-    assert.equal(verificationBooking.status, "Waiting List");
-    assert.deepEqual(verificationBooking.route.allocations, []);
-    await assert.rejects(() => service.approveBooking(verificationBooking.id, "admin"));
-    await assert.rejects(() => service.resubmitBooking(verificationBooking.id, "presales"));
+    assert.deepEqual((await service.previewConfirmedCorePaths("device-start", "device-end", 1)).options, []);
     for (const suffix of [1, 2]) {
       const left = byKey.get(`cable-a:${suffix}`);
       const right = byKey.get(`cable-b:${suffix}`);
@@ -86,11 +78,7 @@ async function main() {
     await q(`INSERT INTO network_assets(id,name,asset_type,source,total_cores,attributes,geometry)
       VALUES ('device-tap','Closure Tap','asset','managed',0,'{"Tipe Perangkat":"CLOSURE"}',ST_GeomFromText('POINT(106.0005 -6)',4326))`);
     assert((await service.listBookableDevices()).some((device) => device.id === "device-tap"));
-    const tap = (await service.previewConfirmedCorePaths("device-start", "device-tap", 1)).options[0];
-    assert.equal(tap.needsVerification, true);
-    assert.deepEqual(tap.cableIds, ["cable-a"]);
-    assert(tap.lengthMeters > 50 && tap.lengthMeters < 60);
-    assert.equal((await service.resubmitBooking(verificationBooking.id, "presales")).status, "Pending Approval");
+    assert.deepEqual((await service.previewConfirmedCorePaths("device-start", "device-tap", 1)).options, []);
     const preview = await service.previewConfirmedCorePaths("device-start", "device-end", 1);
     assert.equal(preview.options.length, 1);
     assert.equal(preview.options[0].meetsRequest, true);
@@ -102,6 +90,7 @@ async function main() {
       endNodeId: "device-end", requestedCores: 1, routeKey: preview.options[0].routeKey,
     }, "presales");
     assert.equal(request.status, "Pending Approval");
+    assert.equal(request.needsVerification, false);
     assert.equal(request.route.allocations.length, 2);
     assert.equal((await q("SELECT count(*)::int AS n FROM booking_core_sections WHERE booking_id=$1", [request.id])).rows[0].n, 0);
 
@@ -158,7 +147,9 @@ async function main() {
     assert.equal((await service.resubmitBooking(waiter.id, "presales")).status, "Pending Approval");
     assert.equal((await q("SELECT count(*)::int AS n FROM booking_core_sections WHERE booking_id=$1 AND status='Released'", [request.id])).rows[0].n, 2);
     assert.equal((await q("SELECT count(*)::int AS n FROM network_cores WHERE status='Available' AND asset_id IN ('cable-a','cable-b')")).rows[0].n, 4, "partial route reservations do not change the whole-core status");
-    console.log("PASS: connected device path, proposed core review, section approval, PO, and admin release");
+    assert.equal((await service.rejectBooking(waiter.id, "admin")).status, "Rejected");
+    assert.equal((await service.listBookings(true)).find((booking) => booking.id === waiter.id).status, "Rejected");
+    console.log("PASS: verified route, approval, waiting list, PO, release, resubmission, and rejection");
   } finally {
     if (db) await db.pool.end();
     if (created) await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);

@@ -3102,23 +3102,18 @@ export function MapPage() {
                     )}
                     {companyPackages.length > 0 && (
                       <div className="map-package-bulk-actions">
-                        <span>{companyPackages.length} paket</span>
-                        <button
-                          aria-label="Pilih semua paket yang ditampilkan"
-                          disabled={allVisiblePackagesSelected}
-                          onClick={() => setVisibleMapPackagesChecked(true)}
-                          type="button"
-                        >
+                        <label>
+                          <input
+                            checked={allVisiblePackagesSelected}
+                            onChange={(event) => setVisibleMapPackagesChecked(event.currentTarget.checked)}
+                            ref={(input) => {
+                              if (input) input.indeterminate = !allVisiblePackagesSelected && !noVisiblePackagesSelected;
+                            }}
+                            type="checkbox"
+                          />
                           Pilih semua
-                        </button>
-                        <button
-                          aria-label="Kosongkan semua pilihan paket yang ditampilkan"
-                          disabled={noVisiblePackagesSelected}
-                          onClick={() => setVisibleMapPackagesChecked(false)}
-                          type="button"
-                        >
-                          Kosongkan
-                        </button>
+                        </label>
+                        <span>{companyPackages.length} paket</span>
                       </div>
                     )}
                     {companyPackages.map((item) => {
