@@ -54,6 +54,7 @@ type TraceConnection = CoreConnection & {
   fromCoreNumber: number;
   toAssetId?: string;
   toCoreNumber?: number;
+  peerAssetName?: string;
   directionKnown: boolean;
   depth: number;
   longitude?: number;
@@ -76,6 +77,8 @@ type TraceResult = {
   warnings: string[];
 };
 type TraceSelection = { assetId: string; coreNumber: number };
+
+const formatMeter = (value: number) => Number(value).toLocaleString("id-ID", { maximumFractionDigits: 1 });
 
 const relationId = (connection: TraceConnection) =>
   connection.connectionGroupId ??
@@ -577,6 +580,11 @@ export function CoreSegmentMap({
   const selectedEdge = (trace?.connections ?? []).find(
     (connection) => relationId(connection) === selectedConnection
   );
+  const pointConnections = selectedEdge
+    ? (trace?.connections ?? []).filter(connection => connection.nodeAssetId === selectedEdge.nodeAssetId)
+    : [];
+  const edgeFrom = selectedEdge && traceNodes.get(`${selectedEdge.fromAssetId}:${selectedEdge.fromCoreNumber}`);
+  const edgeTo = selectedEdge && traceNodes.get(`${selectedEdge.toAssetId}:${selectedEdge.toCoreNumber}`);
   const selectedNode = trace?.nodes.find(
     (node) =>
       node.assetId === selectedAsset &&
@@ -616,6 +624,8 @@ export function CoreSegmentMap({
       : status === "Booked"
         ? "Dibooking"
         : "Terpakai";
+  const statusBadge = (status: InventoryCore["status"]) =>
+    status === "Available" ? "text-bg-success" : status === "Booked" ? "text-bg-warning" : "text-bg-primary";
   const confirmDiscardChanges = async () =>
     !editorDirty ||
     (await confirmAction(
@@ -893,56 +903,21 @@ export function CoreSegmentMap({
             {trace && (
               <>
                 <div className="core-trace-origin">
-                  <span>Mulai dari</span>
-                  <strong className="core-trace-core-label">
-                    {core && (
-                      <i
-                        aria-hidden="true"
-                        style={{ backgroundColor: tubeSwatch(core.tubeColor) }}
-                      />
-                    )}
-                    {traceCoreLabel(
-                      core?.coreNumber ?? selected.coreNumber,
-                      data.config
-                    )}
-                  </strong>
-                  <span>{cableAssetLabel(data)}</span>
-                  {core && (
-                    <span
-                      className={`badge ${core.status === "Available" ? "text-bg-success" : core.status === "Booked" ? "text-bg-warning" : "text-bg-primary"}`}
-                    >
-                      {statusLabel(core.status)}
-                    </span>
-                  )}
+                  <strong className="text-break">{cableAssetLabel(data)}</strong>
+                  <span className="core-trace-core-label">
+                    {core && <i aria-hidden="true" style={{ backgroundColor: tubeSwatch(core.tubeColor) }} />}
+                    {traceCoreLabel(core?.coreNumber ?? selected.coreNumber, data.config)}
+                  </span>
+                  {core && <span className={`badge ${statusBadge(core.status)}`}>{statusLabel(core.status)}</span>}
+                  <button className="btn btn-sm btn-outline-primary" type="button"
+                    onClick={() => void openEditor({
+                      assetId: selectedNode?.assetId ?? selected.assetId,
+                      coreNumber: selectedNode?.coreNumber ?? selected.coreNumber,
+                    })}>Atur di peta</button>
                 </div>
                 <div className="core-trace-map-layout">
                   <div className="core-trace-map-panel">
-                    <div className="core-trace-legend">
-                      <span>
-                        <i className="core-trace-swatch is-origin" />
-                        Ruas core awal
-                      </span>
-                      <span>
-                        <i className="core-trace-swatch is-connected" />
-                        Ruas core yang tersambung
-                      </span>
-                      <span>
-                        <i className="core-trace-swatch is-context" />
-                        Kabel lain sebagai konteks
-                      </span>
-                      <span>
-                        <i className="core-trace-marker" />
-                        Titik sambungan
-                      </span>
-                      <span>
-                        <i className="core-trace-marker is-uncertain" />
-                        Catatan perlu diperiksa
-                      </span>
-                      <span>
-                        <i className="core-trace-swatch is-selected" />
-                        Kabel terpilih
-                      </span>
-                    </div>
+                    <p className="small fw-semibold mb-2">Klik titik sambung untuk melihat pasangan core.</p>
                     <TraceMap
                       onSelect={setSelectedConnection}
                       onSelectAsset={(id) => selectCable(id)}
@@ -950,14 +925,35 @@ export function CoreSegmentMap({
                       selectedConnection={selectedConnection}
                       trace={trace}
                     />
-                    <p className="small text-body-secondary mt-2 mb-0">
-                      Klik jalur kabel atau titik sambungan untuk melihat
-                      detail. Pilih baris di bawah untuk menyorot sambungan.
-                    </p>
+                    <div className="core-trace-legend" role="group" aria-label="Legenda peta">
+                      <span>
+                        <i className="core-trace-swatch is-origin" />
+                        Ruas core awal
+                      </span>
+                      <span>
+                        <i className="core-trace-swatch is-connected" />
+                        Ruas tersambung
+                      </span>
+                      <span>
+                        <i className="core-trace-swatch is-context" />
+                        Kabel sekitar
+                      </span>
+                      <span>
+                        <i className="core-trace-marker" />
+                        Titik sambungan
+                      </span>
+                      {trace.connections.some(connection => !connection.directionKnown ||
+                        (connection.toAssetId && connection.toCoreNumber && !connection.reciprocalRecorded)) && (
+                        <span><i className="core-trace-marker is-uncertain" />Catatan perlu diperiksa</span>
+                      )}
+                      <span>
+                        <i className="core-trace-swatch is-selected" />
+                        Kabel terpilih
+                      </span>
+                    </div>
                   </div>
                   <aside
-                    aria-label="Informasi titik terpilih"
-                    aria-live="polite"
+                    aria-label="Informasi pilihan peta"
                     className="core-trace-detail"
                     ref={detailRef}
                     tabIndex={-1}
@@ -965,236 +961,73 @@ export function CoreSegmentMap({
                     {selectedEdge ? (
                       <>
                         <div>
-                          <small>Titik sambungan</small>
-                          <strong>
-                            {readableAssetName(selectedEdge.nodeAssetName)}
-                          </strong>
-                          <span>
+                          <small>Titik sambung</small>
+                          <strong>{readableAssetName(selectedEdge.nodeAssetName)}</strong>
+                          <span className="small text-body-secondary">
                             {selectedEdge.side === "R"
-                              ? typeof selectedEdge.routeMeasureM ===
-                                  "number" &&
-                                Number.isFinite(selectedEdge.routeMeasureM)
-                                ? `Posisi ${selectedEdge.routeMeasureM.toFixed(1)} m dari ujung A`
+                              ? Number.isFinite(selectedEdge.routeMeasureM)
+                                ? `${selectedEdge.routeMeasureM!.toLocaleString("id-ID", { maximumFractionDigits: 1 })} m dari ujung A`
                                 : "Posisi titik tengah belum tercatat"
                               : `Ujung ${selectedEdge.side}`}
                           </span>
                         </div>
-                        <div className="core-trace-detail-state">
-                          <span>
-                            <strong>Core asal</strong>
-                            {traceCoreLabel(
-                              selectedEdge.fromCoreNumber,
-                              traceNodes.get(
-                                `${selectedEdge.fromAssetId}:${selectedEdge.fromCoreNumber}`
-                              )?.config ?? data.config
-                            )}
-                            <small>
-                              {readableAssetName(
-                                traceNodes.get(
-                                  `${selectedEdge.fromAssetId}:${selectedEdge.fromCoreNumber}`
-                                )?.assetName
-                              )}
-                            </small>
-                          </span>
-                          <span>
-                            <strong>
-                              {selectedEdge.toAssetId
-                                ? "Core tujuan"
-                                : "Akhir sambungan"}
-                            </strong>
-                            {selectedEdge.toCoreNumber &&
-                            selectedEdge.toAssetId ? (
-                              <>
-                                {traceCoreLabel(
-                                  selectedEdge.toCoreNumber,
-                                  traceNodes.get(
-                                    `${selectedEdge.toAssetId}:${selectedEdge.toCoreNumber}`
-                                  )?.config ?? data.config
-                                )}
-                                <small>
-                                  {readableAssetName(
-                                    traceNodes.get(
-                                      `${selectedEdge.toAssetId}:${selectedEdge.toCoreNumber}`
-                                    )?.assetName
-                                  )}
-                                </small>
-                              </>
-                            ) : selectedEdge.connectionType ===
-                              "device_port" ? (
-                              `Port ${selectedEdge.portReference || "belum tercatat"}`
-                            ) : (
-                              "Berakhir di aset ini"
-                            )}
-                          </span>
-                          <span>
-                            {selectedEdge.directionKnown
-                              ? "Arah serat diketahui"
-                              : "Arah serat belum diketahui"}
-                          </span>
-                          {selectedEdge.connectionType === "splice" && (
-                            <span>
-                              {selectedEdge.reciprocalRecorded
-                                ? "Catatan pasangan cocok di kedua kabel"
-                                : "Catatan pasangan belum cocok di kedua kabel"}
-                            </span>
-                          )}
-                          {selectedEdge.cycle && (
-                            <span>
-                              Sambungan ini kembali ke core yang sudah
-                              ditampilkan.
-                            </span>
-                          )}
+                        <div className="core-trace-pair">
+                          <div>
+                            <small>Core asal</small>
+                            <strong>{readableAssetName(edgeFrom?.assetName ?? selectedEdge.fromAssetId)}</strong>
+                            <span>{traceCoreLabel(selectedEdge.fromCoreNumber, edgeFrom?.config ?? data.config)}</span>
+                          </div>
+                          <i className="bi bi-arrow-down" aria-hidden="true" />
+                          <div>
+                            <small>{selectedEdge.toCoreNumber ? "Core pasangan" : "Akhir sambungan"}</small>
+                            {selectedEdge.toAssetId && selectedEdge.toCoreNumber ? <>
+                              <strong>{readableAssetName(edgeTo?.assetName ?? selectedEdge.peerAssetName ?? selectedEdge.toAssetId)}</strong>
+                              <span>{traceCoreLabel(selectedEdge.toCoreNumber, edgeTo?.config ?? data.config)}</span>
+                            </> : <strong>{selectedEdge.connectionType === "device_port"
+                              ? `Port ${selectedEdge.portReference || "belum tercatat"}`
+                              : "Berakhir di aset ini"}</strong>}
+                          </div>
                         </div>
-                        <button
-                          className="btn btn-sm btn-outline-primary"
-                          onClick={() =>
-                            void openEditor({
-                              assetId: selectedEdge.fromAssetId,
-                              coreNumber: selectedEdge.fromCoreNumber,
-                            })
-                          }
-                          type="button"
-                        >
-                          Edit sambungan
-                        </button>
+                        {pointConnections.length > 1 && (
+                          <label className="form-label mb-0">Pasangan pada titik ini
+                            <select className="form-select form-select-sm mt-1" value={relationId(selectedEdge)}
+                              onChange={event => setSelectedConnection(event.target.value)}>
+                              {pointConnections.map(connection => {
+                                const from = traceNodes.get(`${connection.fromAssetId}:${connection.fromCoreNumber}`);
+                                const to = traceNodes.get(`${connection.toAssetId}:${connection.toCoreNumber}`);
+                                return <option key={relationId(connection)} value={relationId(connection)}>
+                                  {readableAssetName(from?.assetName ?? connection.fromAssetId)} · Core {connection.fromCoreNumber}
+                                  {connection.toCoreNumber ? ` → ${readableAssetName(to?.assetName ?? connection.peerAssetName ?? connection.toAssetId)} · Core ${connection.toCoreNumber}` : " · Terminasi"}
+                                </option>;
+                              })}
+                            </select>
+                          </label>
+                        )}
                       </>
                     ) : selectedEndpoint ? (
-                      <>
-                        <div>
-                          <small>Ujung kabel terpilih</small>
-                          <strong>
-                            {readableAssetName(selectedEndpoint.endpoint.name)}
-                          </strong>
-                          <span>{`Ujung ${selectedEndpoint.endpoint.side} pada ${readableAssetName(selectedEndpoint.node.assetName)}`}</span>
-                        </div>
-                        <div className="core-trace-detail-state">
-                          <span>
-                            <strong>Core</strong>
-                            {traceCoreLabel(
-                              selectedEndpoint.node.coreNumber,
-                              selectedEndpoint.node.config
-                            )}
-                          </span>
-                          <span>Lokasi ujung kabel tercatat</span>
-                        </div>
-                        <button
-                          className="btn btn-sm btn-outline-primary"
-                          onClick={() =>
-                            void openEditor({
-                              assetId: selectedEndpoint.node.assetId,
-                              coreNumber: selectedEndpoint.node.coreNumber,
-                            })
-                          }
-                          type="button"
-                        >
-                          Catat sambungan di sini
-                        </button>
-                      </>
+                      <div>
+                        <small>Ujung kabel terpilih</small>
+                        <strong>{readableAssetName(selectedEndpoint.endpoint.name)}</strong>
+                        <span>Ujung {selectedEndpoint.endpoint.side} · {readableAssetName(selectedEndpoint.node.assetName)}</span>
+                        <span>{traceCoreLabel(selectedEndpoint.node.coreNumber, selectedEndpoint.node.config)}</span>
+                      </div>
                     ) : selectedNode ? (
                       <>
                         <div>
                           <small>Kabel terpilih</small>
-                          <strong>
-                            {readableAssetName(selectedNode.assetName)}
-                          </strong>
-                          <span>
-                            {traceCoreLabel(
-                              selectedNode.coreNumber,
-                              selectedNode.config
-                            )}
-                          </span>
+                          <strong>{readableAssetName(selectedNode.assetName)}</strong>
+                          <span>{traceCoreLabel(selectedNode.coreNumber, selectedNode.config)}</span>
                         </div>
-                        <div className="core-trace-detail-state">
-                          <span>{statusLabel(selectedNode.status)}</span>
-                          <span>
-                            {selectedNode.connections.length
-                              ? `${selectedNode.connections.length} catatan sambungan pada core ini`
-                              : "Belum ada sambungan tercatat pada core ini"}
-                          </span>
+                        <div className="core-trace-cable-summary">
+                          <span className={`badge ${statusBadge(selectedNode.status)}`}>{statusLabel(selectedNode.status)}</span>
+                          <span>{selectedNode.connections.length
+                            ? `${selectedNode.connections.length} catatan sambungan`
+                            : "Belum ada sambungan tercatat"}</span>
                         </div>
-                        <dl className="core-cable-facts">
-                          <div>
-                            <dt>Panjang kabel</dt>
-                            <dd>
-                              {Number(selectedNode.lengthMeters).toLocaleString(
-                                "id-ID",
-                                { maximumFractionDigits: 1 }
-                              )}{" "}
-                              m
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>Kapasitas</dt>
-                            <dd>{selectedNode.totalCores} core</dd>
-                          </div>
-                          {(["A", "B"] as const).map((side) => (
-                            <div key={side}>
-                              <dt>Ujung {side}</dt>
-                              <dd>
-                                {readableAssetName(
-                                  selectedNode.endpoints.find(
-                                    (endpoint) => endpoint.side === side
-                                  )?.name ?? "Belum ditentukan"
-                                )}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                        <details className="small">
-                          <summary>
-                            Sambungan core ini (
-                            {selectedNode.connections.length})
-                          </summary>
-                          {selectedNode.connections.length ? (
-                            selectedNode.connections.map(
-                              (connection, index) => (
-                                <p
-                                  className="mt-2 mb-0"
-                                  key={connection.id ?? index}
-                                >
-                                  <strong>
-                                    {connection.side === "R"
-                                      ? "Titik tengah"
-                                      : `Ujung ${connection.side}`}
-                                  </strong>
-                                  :{" "}
-                                  {readableAssetName(connection.nodeAssetName)}
-                                  <br />
-                                  {connection.connectionType === "splice"
-                                    ? `Ke ${readableAssetName(connection.peerSegmentName)}${connection.peerReference ? ` · ${connection.peerReference}` : ""}`
-                                    : connection.connectionType ===
-                                        "device_port"
-                                      ? `Port ${connection.portReference || "belum tercatat"}`
-                                      : "Berakhir di aset"}
-                                </p>
-                              )
-                            )
-                          ) : (
-                            <p className="mt-2">
-                              Belum ada sambungan tercatat.
-                            </p>
-                          )}
-                        </details>
-                        <button
-                          className="btn btn-primary"
-                          onClick={() =>
-                            void openEditor({
-                              assetId: selectedNode.assetId,
-                              coreNumber: selectedNode.coreNumber,
-                            })
-                          }
-                          type="button"
-                        >
-                          {selectedNode.connections.length
-                            ? "Kelola sambungan core ini"
-                            : "Catat sambungan pertama"}
-                        </button>
+                        <p className="small text-body-secondary mb-0">Klik titik di peta untuk melihat pasangan core.</p>
                       </>
                     ) : (
-                      <p className="small text-body-secondary mb-0">
-                        Pilih kabel atau titik pada peta untuk melihat rincian
-                        sambungannya.
-                      </p>
+                      <p className="small text-body-secondary mb-0">Pilih kabel atau titik sambung di peta.</p>
                     )}
                   </aside>
                 </div>
@@ -1210,38 +1043,11 @@ export function CoreSegmentMap({
                     </ul>
                   </details>
                 )}
-                <section
-                  aria-labelledby="core-trace-graph-title"
-                  className="core-trace-section"
-                >
-                  <div className="core-trace-section-heading">
-                    <div>
-                      <h4 className="h6 mb-1" id="core-trace-graph-title">
-                        Urutan sambungan
-                      </h4>
-                      <p className="small text-body-secondary mb-0">
-                        Klik kabel untuk melihat detail, atau lokasi sambungan
-                        untuk memeriksa titiknya.
-                      </p>
-                    </div>
-                    <div className="core-trace-section-actions">
-                      <span className="small text-body-secondary">
-                        {displayedConnections.length} hubungan
-                      </span>
-                      <button
-                        className="btn btn-sm btn-outline-primary"
-                        onClick={() =>
-                          void openEditor({
-                            assetId: data.id,
-                            coreNumber: selected.coreNumber,
-                          })
-                        }
-                        type="button"
-                      >
-                        Kelola sambungan core awal
-                      </button>
-                    </div>
-                  </div>
+                <details className="core-trace-section core-trace-disclosure">
+                  <summary>
+                    <span>Urutan sambungan</span>
+                    <small className="text-body-secondary">{displayedConnections.length} hubungan</small>
+                  </summary>
                   <label className="core-trace-toggle core-trace-list-toggle">
                     <input
                       checked={showAll}
@@ -1259,41 +1065,39 @@ export function CoreSegmentMap({
                   <div className="core-trace-list">
                     {displayedConnections.map(renderConnectionRow)}
                   </div>
-                </section>
-                <section className="core-trace-booking">
-                  <h4 className="h6">Booking pada core awal</h4>
+                </details>
+                <details className="core-trace-booking core-trace-disclosure">
+                  <summary>
+                    <span>Pemakaian core awal</span>
+                    <small className="text-body-secondary">
+                      {core?.allocations.length ?? 0} ruas
+                      {core?.legacyBookings.length ? ` · ${core.legacyBookings.length} booking tanpa posisi` : ""}
+                    </small>
+                  </summary>
                   {core?.allocations.length ? (
-                    core.allocations.map((allocation) => (
-                      <div
-                        className="core-map-detail-row"
-                        key={`${allocation.bookingId}:${allocation.startMeters}:${allocation.endMeters}`}
-                      >
-                        <strong>{allocation.customer}</strong>
-                        <small className="d-block">
-                          {allocation.status === "Booked"
-                            ? "Dibooking"
-                            : "Terpakai"}
-                          , posisi {Number(allocation.startMeters).toFixed(1)}{" "}
-                          sampai {Number(allocation.endMeters).toFixed(1)} m
-                        </small>
-                        <small className="d-block text-break">
-                          {allocation.bookingId}
-                        </small>
-                      </div>
-                    ))
+                    <div className="table-responsive">
+                      <table className="table table-sm align-middle small mb-0">
+                        <thead><tr><th scope="col">Posisi dari ujung A</th><th scope="col">Status</th><th scope="col">Sumber</th></tr></thead>
+                        <tbody>
+                          {core.allocations.map(allocation => (
+                            <tr key={`${allocation.bookingId}:${allocation.startMeters}:${allocation.endMeters}`}>
+                              <td className="text-nowrap">{formatMeter(allocation.startMeters)}–{formatMeter(allocation.endMeters)} m</td>
+                              <td>{allocation.status === "Booked" ? "Dibooking" : "Terpakai"}</td>
+                              <td className="text-break">{allocation.customer}{allocation.bookingId && ` · ${allocation.bookingId}`}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   ) : (
-                    <p className="small text-body-secondary mb-0">
-                      Tidak ada booking dengan posisi ruas yang tercatat.
-                    </p>
+                    <p className="small text-body-secondary mb-0">Belum ada pemakaian dengan posisi ruas yang tercatat.</p>
                   )}
-                  {core &&
-                    !core.allocations.length &&
-                    core.legacyBookings.map((booking) => (
-                      <p className="small mb-1" key={booking.bookingId}>
-                        {booking.customer}, ID booking {booking.bookingId}
-                      </p>
-                    ))}
-                </section>
+                  {core?.legacyBookings.map(booking => (
+                    <p className="small mt-2 mb-0 text-break" key={booking.bookingId}>
+                      {booking.customer} · {booking.bookingId} · Posisi ruas belum tercatat
+                    </p>
+                  ))}
+                </details>
               </>
             )}
           </>

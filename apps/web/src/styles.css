@@ -2319,24 +2319,16 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 7px 10px;
   margin-bottom: 10px;
-  border: 1px solid var(--bs-primary-border-subtle);
+  border: 1px solid var(--bs-border-color);
   border-radius: 8px;
-  background: var(--bs-primary-bg-subtle);
+  background: var(--bs-tertiary-bg);
 }
-.core-trace-origin > span:first-child {
+.core-trace-origin .core-trace-core-label {
   color: var(--bs-secondary-color);
-  font-size: 12px;
 }
-.core-trace-origin > strong {
-  color: var(--bs-primary-text-emphasis);
-}
-.core-trace-origin > span:nth-child(3) {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.core-trace-origin .badge {
+.core-trace-origin > button {
   margin-inline-start: auto;
 }
 .core-trace-map-layout {
@@ -2534,10 +2526,6 @@ body {
 .core-connection-destination > span:last-child { line-height: 1.5; }
 .core-map-candidates { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; border: 0; padding: 12px 0; }
 .core-map-candidates > strong { flex-basis: 100%; font-size: 13px; }
-.core-cable-facts { margin: 0; display: grid; gap: 10px; font-size: 13px; }
-.core-cable-facts div { display: grid; gap: 2px; }
-.core-cable-facts dt { color: var(--bs-secondary-color); font-weight: 400; }
-.core-cable-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 767px) {
   .core-connection-item { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 10px; }
   .core-connection-arrow { justify-self: start; margin-left: 16px; font-size: 18px; transform: rotate(90deg); }
@@ -2554,7 +2542,7 @@ body {
   background: var(--bs-tertiary-bg);
 }
 .core-trace-detail > div:first-child,
-.core-trace-detail-state {
+.core-trace-pair > div {
   display: grid;
   gap: 3px;
   min-width: 0;
@@ -2563,14 +2551,37 @@ body {
 .core-trace-detail > div:first-child strong {
   font-size: 15px;
 }
-.core-trace-detail-state {
-  color: var(--bs-secondary-color);
-  font-size: 12px;
+.core-trace-cable-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
 }
-.core-trace-detail-state strong {
-  display: block;
-  margin-top: 4px;
+.core-trace-pair {
+  display: grid;
+  gap: 4px;
+}
+.core-trace-pair > div {
+  padding: 8px 10px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  background: var(--bs-body-bg);
+}
+.core-trace-pair > i {
+  justify-self: center;
+  color: var(--bs-secondary-color);
+}
+.core-trace-disclosure > summary {
+  cursor: pointer;
   color: var(--bs-body-color);
+  font-weight: 600;
+}
+.core-trace-disclosure > summary small {
+  margin-inline-start: 8px;
+  font-weight: 400;
+}
+.core-trace-disclosure[open] > summary {
+  margin-bottom: 10px;
 }
 .core-trace-booking {
   padding-block: 12px;
