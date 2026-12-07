@@ -336,13 +336,13 @@ function TraceMap({
     map.current.setPaintProperty("core-trace-lines", "line-color", [
       "case",
       ["==", ["get", "assetId"], selectedAsset],
-      "#c66b00",
+      "#00814f",
       ["get", "color"],
     ]);
     map.current.setPaintProperty("core-trace-context", "line-color", [
       "case",
       ["==", ["get", "assetId"], selectedAsset],
-      "#c66b00",
+      "#00814f",
       "#8a929e",
     ]);
     map.current.setPaintProperty("core-trace-context", "line-width", [

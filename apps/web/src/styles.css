@@ -2358,7 +2358,7 @@ body {
   flex-shrink: 0;
 }
 .core-trace-swatch.is-selected {
-  background: #c66b00;
+  background: #00814f;
 }
 .core-trace-legend i {
   flex-shrink: 0;
@@ -2451,9 +2451,12 @@ body {
 .core-trace-swatch.is-connected {
   background: #16836e;
 }
+.core-trace-swatch.is-destination {
+  background: #df7900;
+}
 .core-trace-swatch.is-route {
   height: 6px;
-  background: #1459d4;
+  background: #683ab7;
 }
 .core-corridor-legend-termination {
   display: inline-grid;

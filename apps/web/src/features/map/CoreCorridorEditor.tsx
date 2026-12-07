@@ -243,7 +243,9 @@ function CorridorMap({ inventory, points, route, plan, nearby, onPoint, onCable,
   }, [deviceFeatures, ready]);
   useEffect(() => {
     if (!ready || !instance.current) return;
-    const cableProperties = (id: string) => ({ cableId: id, selected: false });
+    const cableColor = (id: string) => id === anchors.origin ? "#00814f"
+      : id === anchors.destination ? "#df7900" : undefined;
+    const cableProperties = (id: string) => ({ cableId: id, selected: Boolean(cableColor(id)), color: cableColor(id) });
     const features: GeoJSON.Feature[] = [{ type: "Feature", id: inventory.id, geometry: inventory.geometry, properties: cableProperties(inventory.id) }];
     nearby.forEach(cable => {
       if (cable.geometry && cable.id !== inventory.id) features.push({
@@ -256,7 +258,7 @@ function CorridorMap({ inventory, points, route, plan, nearby, onPoint, onCable,
       const [low, high] = [span.from.meters, span.to.meters].sort((a, b) => a - b);
       const coordinates = clipLineByDistance(cable.geometry.coordinates, low, high);
       if (coordinates) features.push({ type: "Feature", geometry: { type: "LineString", coordinates },
-        properties: { route: true, selected: true, color: "#1459d4" } });
+        properties: { route: true, selected: true, color: "#683ab7" } });
     });
     (instance.current.getSource("corridor") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
     const markers = points.map(point => {
@@ -533,6 +535,8 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
         pending={save.isPending} hoveredCable={hoveredCable} onHoverCable={setHoveredCable}
         onViewport={setViewport} onCable={ids => { if (!save.isPending) { if (ids.length === 1) selectCable(ids[0]); else setOverlap(ids); } }} />
       <div className="core-trace-legend" role="group" aria-label="Legenda peta">
+        <span><i className="core-trace-swatch is-selected" aria-hidden="true" />Kabel asal</span>
+        <span><i className="core-trace-swatch is-destination" aria-hidden="true" />Kabel tujuan</span>
         <span><i className="core-trace-swatch is-route" aria-hidden="true" />Rute A–B</span>
         <span><i className="core-corridor-legend-termination" aria-hidden="true">T</i>Terminasi wajib</span>
         <span><i className="core-corridor-legend-termination is-junction" aria-hidden="true">S</i>Titik sambung</span>

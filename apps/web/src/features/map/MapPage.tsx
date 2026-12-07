@@ -1019,6 +1019,8 @@ export function MapPage() {
   const returnBookingId = linkedParams.get("bookingId");
   const linkedCore = Number(linkedParams.get("core"));
   const [selectedId, setSelectedId] = useState(linkedCableId ?? "");
+  const [listSelection, setListSelection] = useState<NetworkAsset>();
+  const geometryFocusRequest = useRef(0);
   const [cableTab, setCableTab] = useState<{ id: string; tab: "tube" | "details" }>();
   const coreDetailsRef = useRef<HTMLDivElement>(null);
   const openedLinkedCable = useRef(false);
@@ -1248,7 +1250,8 @@ export function MapPage() {
     () => pointCollection(routePoints),
     [routePoints]
   );
-  const knownSelection = knownAssets.find((item) => item.id === selectedId);
+  const pinnedSelection = listSelection?.id === selectedId ? listSelection : undefined;
+  const knownSelection = knownAssets.find((item) => item.id === selectedId) ?? pinnedSelection;
   const loadCableDetail = Boolean(selectedId && (knownSelection?.assetType === "segment" || selectedId === linkedCableId));
   const cableDetailQuery = useQuery({
     queryKey: ["segments", "cable-detail", selectedId],
@@ -1256,7 +1259,7 @@ export function MapPage() {
     enabled: loadCableDetail,
   });
   const cableDetail = cableDetailQuery.data?.find((item) => item.id === selectedId && item.assetType === "segment");
-  const selectedAsset = cableDetail ? { ...knownSelection, ...cableDetail, geometry: knownSelection?.geometry ?? null } : knownSelection;
+  const selectedAsset = cableDetail ? { ...knownSelection, ...cableDetail, geometry: knownSelection?.geometry ?? cableDetail.geometry } : knownSelection;
   const selectedDraftId = selectedAsset
     ? ftthDesignGroupId(selectedAsset)
     : undefined;
@@ -1610,10 +1613,10 @@ export function MapPage() {
       ? [...filteredSegments, ...filteredImported]
       : filteredImported;
   useEffect(() => {
-    if (!catalogQuery.isPending && visibleAssets.length === 0 && selectedId && selectedId !== linkedCableId) {
+    if (!catalogQuery.isPending && visibleAssets.length === 0 && selectedId && selectedId !== linkedCableId && !pinnedSelection) {
       setSelectedId("");
     }
-  }, [catalogQuery.isPending, linkedCableId, visibleAssets.length, selectedId]);
+  }, [catalogQuery.isPending, linkedCableId, visibleAssets.length, selectedId, pinnedSelection]);
   const catalogPageCount = Math.max(
     1,
     Math.ceil(
@@ -2908,8 +2911,10 @@ export function MapPage() {
     setPoints([]);
     setRouteDistance(null);
   }
-  const focusGeometry = async (id: string, existing?: Geometry | null) => {
-    if (!map.current) {
+  const focusGeometry = async (id: string, existing?: Geometry | null, fitEntireCable = false) => {
+    const instance = map.current;
+    const request = ++geometryFocusRequest.current;
+    if (!instance) {
       return;
     }
     try {
@@ -2920,7 +2925,7 @@ export function MapPage() {
             geometry: Geometry | null;
           }>(`/assets/${id}/geometry`)
         ).geometry;
-      if (!geometry) {
+      if (!geometry || map.current !== instance || geometryFocusRequest.current !== request) {
         return;
       }
       if (geometry.type === "Point") {
@@ -2934,6 +2939,11 @@ export function MapPage() {
       const bounds = new LngLatBounds();
       geometryBounds(geometry, bounds);
       if (!bounds.isEmpty()) {
+        if (fitEntireCable) {
+          instance.fitBounds(bounds, { padding: 48, maxZoom: 17, duration: 500 });
+          instance.getContainer().scrollIntoView({ block: "nearest", inline: "nearest" });
+          return;
+        }
         const camera = map.current.cameraForBounds(bounds, { padding: 64 });
         const currentZoom = map.current.getZoom();
         if (camera) {
@@ -2952,12 +2962,13 @@ export function MapPage() {
     }
   };
   const focusAsset = async (asset: NetworkAsset) => {
+    setListSelection(asset);
     setSelectedId(asset.id);
     setSearch("");
     setIsSegmentPickerOpen(false);
     setAssetPopup(null);
     setAssetChoices(null);
-    await focusGeometry(asset.id, asset.geometry);
+    await focusGeometry(asset.id, asset.geometry, asset.assetType === "segment");
   };
   return (
     <>
