@@ -7,6 +7,7 @@ import { Pool } from "pg";
 import { AtlasService } from "./atlas/atlas.service";
 import { migrateDatabase } from "./database/migration-runner";
 import { createAnalysisReference } from "./openapi/analysis-reference";
+import { infrastructureSpecification } from "./openapi/infrastructure";
 import { addResponseSchemas } from "./openapi/responses";
 
 async function bootstrap() {
@@ -115,6 +116,7 @@ async function bootstrap() {
     .setTitle("ATLAS API")
     .setDescription(
       "Dokumentasi API ATLAS. Endpoint analisis menerima sesi login atau X-API-Key dari ANALYSIS_API_KEY; endpoint lain menggunakan sesi. Data impor dan hasil analisis yang dinamis dapat memiliki field tambahan."
+        + "\n\n" + infrastructureSpecification
     )
     .setVersion("0.1.0")
     .addApiKey(
