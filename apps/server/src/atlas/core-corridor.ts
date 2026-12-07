@@ -75,7 +75,7 @@ export async function getCoreCorridor(client: Reader, assetId: string) {
      ) AS available FROM network_cores c WHERE c.asset_id=$1 ORDER BY c.core_number`, [assetId]);
   const { rows: allocations } = await client.query<{ number: number; start: number; end: number }>(
     `SELECT c.core_number AS number,b.start_m::float8 AS start,b.end_m::float8 AS "end"
-      FROM booking_core_sections b JOIN network_cores c ON c.id=b.core_id
+      FROM network_core_section_usage b JOIN network_cores c ON c.id=b.core_id
       WHERE c.asset_id=$1 AND b.status IN ('Booked','Used')`, [assetId]);
   const requiredIds = new Set(records.filter(record => record.side === "R").map(record => record.pointId));
   const points: Point[] = [...ends.map(point => ({ ...point, terminationStatus: deviceTerminationStatus(point.attributes), required: false })),
@@ -272,6 +272,17 @@ export async function saveCoreCorridor(client: PoolClient, assetId: string, acto
              ($1,'splice',$3,$5,$6,$8,$2,$4,$7,'confirmed','Editor ruas core',$9,$11,$10)`,
     [randomUUID(), a.id, b.id, a.side, b.side, a.point.id, a.meters, b.meters, actorId, a.direction, b.direction]);
   }
+  const usage = plan.spans.flatMap((span, index) => {
+    const [start, end] = [span.from.meters, span.to.meters].sort((a, b) => a - b);
+    return spans[index].map(number => ({
+      core_id: coreByNumber.get(`${span.cableId}:${number}`)!.id,
+      start_m: start,
+      end_m: end,
+    }));
+  });
+  await client.query(`INSERT INTO network_core_corridor_usage (core_id,start_m,end_m)
+    SELECT core_id,start_m,end_m FROM jsonb_to_recordset($1::jsonb)
+    AS usage(core_id bigint,start_m float8,end_m float8)`, [JSON.stringify(usage)]);
   if (splices.length) {
     const ids = [...new Set([...splices.flatMap(splice => [splice.a.id, splice.b.id]), ...affected.map(core => core.id)])];
     await client.query("DELETE FROM network_core_inspections WHERE core_id=ANY($1::bigint[])", [ids]);

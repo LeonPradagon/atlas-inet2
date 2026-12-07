@@ -107,7 +107,7 @@ const usageVerified = sql<boolean>`(${or(
 const coreAvailableForWholeCable = and(
   eq(networkCores.status, "Available"),
   sql`NOT EXISTS (
-    SELECT 1 FROM booking_core_sections section
+    SELECT 1 FROM network_core_section_usage section
     WHERE section.core_id = ${networkCores.id}
       AND section.status IN ('Booked', 'Used')
   )`
@@ -158,7 +158,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       SELECT asset.id,
         (SELECT count(*)::int FROM network_cores core
          WHERE core.asset_id=asset.id AND core.status='Available'
-           AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+           AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
              WHERE section.core_id=core.id AND section.status IN ('Booked','Used'))) AS available,
         COALESCE((SELECT jsonb_agg(DISTINCT jsonb_build_object('id', node.id, 'name', node.name))
           FROM network_segment_endpoints endpoint
@@ -487,8 +487,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         assetType: networkAssets.assetType,
         id: networkAssets.id,
         idleCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${coreAvailableForWholeCable})::int`,
-        bookedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Booked' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM booking_core_sections section WHERE section.core_id=${networkCores.id} AND section.status='Booked') AND NOT EXISTS (SELECT 1 FROM booking_core_sections section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
-        usedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Used' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM booking_core_sections section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
+        bookedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Booked' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM network_core_section_usage section WHERE section.core_id=${networkCores.id} AND section.status='Booked') AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
+        usedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Used' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM network_core_section_usage section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
         name: networkAssets.name,
         totalCores: networkAssets.totalCores,
       })
@@ -860,7 +860,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
                    AND requested.cores > (
                      SELECT count(*) FROM network_cores core
                      WHERE core.asset_id=$1 AND core.status='Available'
-                       AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+                       AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
                          WHERE section.core_id=core.id AND section.status IN ('Booked','Used'))
                    ))
                OR (waiting.segment_id=$1
@@ -868,7 +868,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
                  AND waiting.cores > (
                    SELECT count(*) FROM network_cores core
                    WHERE core.asset_id=$1 AND core.status='Available'
-                     AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+                     AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
                        WHERE section.core_id=core.id AND section.status IN ('Booked','Used'))
                  ))
              )
@@ -1369,7 +1369,7 @@ async function allocateCapacitySpans(
     JOIN network_cores core ON core.asset_id=span.cable_id AND core.status='Available'
     JOIN network_assets asset ON asset.id=core.asset_id
     WHERE span.end_m > span.start_m AND NOT EXISTS (
-      SELECT 1 FROM booking_core_sections section WHERE section.core_id=core.id
+      SELECT 1 FROM network_core_section_usage section WHERE section.core_id=core.id
         AND section.status IN ('Booked','Used')
         AND section.start_m < span.end_m AND section.end_m > span.start_m
     )
@@ -1457,7 +1457,7 @@ async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endI
       ST_Length(cable.geometry::geography)::float8 AS length,
       ${includeCapacity ? `(SELECT count(*)::int FROM network_cores core WHERE core.asset_id=cable.id
         AND core.status='Available' AND NOT EXISTS (
-          SELECT 1 FROM booking_core_sections section WHERE section.core_id=core.id
+          SELECT 1 FROM network_core_section_usage section WHERE section.core_id=core.id
             AND section.status IN ('Booked','Used')
         ))` : "0"} AS available,
       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -1640,7 +1640,7 @@ async function getConfirmedRouteOptions(queryable: RouteQueryExecutor, startId: 
   `);
   const { rows: allocations } = await queryable.query<{ coreId: number; startMeters: number; endMeters: number }>(`
     SELECT core_id::int AS "coreId",start_m::float8 AS "startMeters",end_m::float8 AS "endMeters"
-    FROM booking_core_sections WHERE status IN ('Booked','Used')
+    FROM network_core_section_usage WHERE status IN ('Booked','Used')
   `);
   const topology = buildRecordedTopology(topologyCores, connections, allocations);
   const paths = findCorePaths(
@@ -1712,7 +1712,7 @@ export async function allocateWaiting(client: PoolClient, segmentId: string, _ac
           UNION ALL SELECT b.segment_id,b.cores WHERE NOT EXISTS (SELECT 1 FROM booking_segments s WHERE s.booking_id=b.id)
         ) requested WHERE (SELECT count(*) FROM network_cores c
           WHERE c.asset_id=requested.segment_id AND c.status='Available'
-            AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+            AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
               WHERE section.core_id=c.id AND section.status IN ('Booked', 'Used'))) < requested.cores
       )`, [segmentId]);
   for (const booking of rows) {

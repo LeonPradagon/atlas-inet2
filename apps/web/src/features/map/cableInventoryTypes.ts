@@ -15,7 +15,7 @@ export type InventoryCore = {
   id: string; coreNumber: number; coreInTube: number; tube: number; tubeColor: string; tubeGroup: number; label: string;
   status: "Available" | "Booked" | "Used"; inventoryStatus: "Available" | "Booked" | "Used";
   checkedAt: string | null; connections: CoreConnection[];
-  allocations: { bookingId: string; customer: string; status: string; startMeters: number; endMeters: number; geometry?: GeoJSON.LineString }[];
+  allocations: { bookingId: string | null; customer: string; status: string; startMeters: number; endMeters: number; geometry?: GeoJSON.LineString }[];
   legacyBookings: { bookingId: string; customer: string; status: string }[];
 };
 export type CableInventory = {

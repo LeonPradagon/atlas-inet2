@@ -69,12 +69,12 @@ export async function inventory(client: PoolClient, assetId: string) {
         LEFT JOIN network_cores p ON p.id=e.peer_core_id LEFT JOIN network_assets pa ON pa.id=p.asset_id
         WHERE e.core_id=c.id),'[]') AS connections,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
-        'bookingId',b.id,'customer',b.customer,'status',bs.status,
+        'bookingId',b.id,'customer',COALESCE(b.customer,'Rute core'),'status',bs.status,
         'startMeters',bs.start_m,'endMeters',bs.end_m,
         'geometry',ST_AsGeoJSON(ST_LineSubstring(cable.geometry,
           LEAST(1,GREATEST(0,bs.start_m/NULLIF(ST_Length(cable.geometry::geography),0))),
           LEAST(1,GREATEST(0,bs.end_m/NULLIF(ST_Length(cable.geometry::geography),0)))))::json) ORDER BY bs.start_m)
-        FROM booking_core_sections bs JOIN bookings b ON b.id=bs.booking_id
+        FROM network_core_section_usage bs LEFT JOIN bookings b ON b.id=bs.booking_id
         JOIN network_assets cable ON cable.id=c.asset_id
         WHERE bs.core_id=c.id AND bs.status IN ('Booked','Used')),'[]') AS allocations,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('bookingId',b.id,'customer',b.customer,'status',b.status))
