@@ -186,7 +186,6 @@ async function bootstrap() {
     addResponseSchemas(document);
     return document;
   };
-  SwaggerModule.setup("api/docs", app, createOpenApiDocument);
   const referenceDocument = createOpenApiDocument();
   const analysisDocument = createAnalysisReference(referenceDocument);
   app.use("/api/analysis-reference", apiReference({
@@ -219,6 +218,9 @@ async function bootstrap() {
     }
   }
   referenceDocument.tags = referenceSections.map(([name]) => ({ name }));
+  SwaggerModule.setup("api/docs", app, referenceDocument, {
+    swaggerOptions: { docExpansion: "none" },
+  });
   app.use("/api/reference", apiReference({
     content: referenceDocument,
     persistAuth: false,
