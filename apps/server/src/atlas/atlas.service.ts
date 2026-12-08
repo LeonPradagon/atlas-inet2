@@ -70,6 +70,15 @@ const assetImportId = `COALESCE(a.attributes->>'__atlasImportId', (SELECT legacy
   WHERE legacy.action='NETWORK_IMPORTED' AND legacy.entity_type='NETWORK_IMPORT'
     AND legacy.details->>'source'='kml/kmz' AND legacy.created_at=a.created_at AND a.source='kml'
   ORDER BY legacy.id LIMIT 1))`;
+const mapImportJoin = `LEFT JOIN (
+  SELECT DISTINCT ON (created_at) created_at, entity_id
+  FROM audit_logs
+  WHERE action='NETWORK_IMPORTED' AND entity_type='NETWORK_IMPORT'
+    AND details->>'source'='kml/kmz'
+  ORDER BY created_at, id
+) legacy_import ON a.source='kml' AND legacy_import.created_at=a.created_at
+  AND a.attributes->>'__atlasImportId' IS NULL`;
+const mapImportId = "COALESCE(a.attributes->>'__atlasImportId', legacy_import.entity_id)";
 const companyFromAsset = (packageFileName: string) => `COALESCE(
   NULLIF(btrim(a.attributes->>'Company'),''),
   NULLIF(btrim(a.attributes->>'company'),''),
@@ -844,7 +853,7 @@ export class AtlasService {
         ORDER BY created_at,id
       ), imported_assets AS MATERIALIZED (
         SELECT COALESCE(a.attributes->>'__atlasImportId', legacy.entity_id) AS import_id,
-          a.attributes
+          a.attributes, Box2D(a.geometry) AS asset_bounds
         FROM network_assets a
         LEFT JOIN legacy_imports legacy ON legacy.created_at=a.created_at
           AND a.source='kml' AND a.attributes->>'__atlasImportId' IS NULL
@@ -860,7 +869,7 @@ export class AtlasService {
           AND l.entity_id IS NOT NULL
         ORDER BY l.created_at DESC LIMIT 50
       ), asset_rows AS MATERIALIZED (
-        SELECT a.import_id,
+        SELECT a.import_id, a.asset_bounds,
           COALESCE(NULLIF(btrim(a.attributes->>'Company'),''),
             NULLIF(btrim(a.attributes->>'company'),''),
             substring(upper(i.details->>'fileName') FROM '^RTFTTH_([A-Z0-9]+)_')) AS company,
@@ -877,6 +886,10 @@ export class AtlasService {
         CROSS JOIN LATERAL unnest(string_to_array(r.folder_path, '/')) WITH ORDINALITY AS p(folder, ordinality)
       ), asset_summary AS (
         SELECT r.import_id,
+          CASE WHEN count(r.asset_bounds) > 0 THEN jsonb_build_array(
+            min(ST_XMin(r.asset_bounds)), min(ST_YMin(r.asset_bounds)),
+            max(ST_XMax(r.asset_bounds)), max(ST_YMax(r.asset_bounds))
+          ) END AS bounds,
           COALESCE(jsonb_agg(DISTINCT r.company ORDER BY r.company) FILTER (WHERE r.company IS NOT NULL), '[]'::jsonb) AS companies,
           COALESCE(jsonb_agg(DISTINCT r.province_code ORDER BY r.province_code) FILTER (WHERE r.province_code IS NOT NULL), '[]'::jsonb) AS "provinceCodes"
         FROM asset_rows r GROUP BY r.import_id
@@ -890,6 +903,7 @@ export class AtlasService {
         COALESCE((i.details->>'segmentCount')::int, 0) AS "segmentCount",
         COALESCE(s.companies, '[]'::jsonb) AS companies,
         COALESCE(s."provinceCodes", '[]'::jsonb) AS "provinceCodes",
+        s.bounds,
         COALESCE((i.details->>'ftthFolderCount')::int, f."ftthFolderCount", 0) AS "ftthFolderCount",
         COALESCE(i.details->'folderPaths', f."folderPaths", '[]'::jsonb) AS "folderPaths",
         i."createdAt", i."actorName", i."actorEmail"
@@ -1003,8 +1017,9 @@ export class AtlasService {
     const provinceCondition = provinceMatch(1);
     const { rows } = await this.db.query(
       `SELECT ST_XMin(extent) AS west,ST_YMin(extent) AS south,ST_XMax(extent) AS east,ST_YMax(extent) AS north
-      FROM (SELECT ST_Extent(geometry) AS extent FROM network_assets a WHERE ($1::text IS NULL OR ${provinceCondition})
-        AND ($2::text IS NULL OR ${assetImportId}=ANY(string_to_array($2, ',')))) bounds`,
+      FROM (SELECT ST_Extent(geometry) AS extent FROM network_assets a ${mapImportJoin}
+        WHERE ($1::text IS NULL OR ${provinceCondition})
+        AND ($2::text IS NULL OR ${mapImportId}=ANY(string_to_array($2, ',')))) bounds`,
       [provinceCode ?? null, importId ?? null]
     );
     const { west, south, east, north } = rows[0];
@@ -1313,7 +1328,8 @@ export class AtlasService {
     geometryOnly = false,
     province?: string,
     installation?: string,
-    segmentsOnly = false
+    segmentsOnly = false,
+    includePoints = true
   ) {
     // Display geometry only; original geometry stays available for editing and exports.
     const tolerance = zoom >= 16 ? 0 : 360 / (512 * 2 ** zoom);
@@ -1346,7 +1362,7 @@ export class AtlasService {
     const grouping = geometryOnly ? "" : "GROUP BY a.id";
     const { rows } = await this.db.query<AssetRecord>(
       `SELECT ${assetColumns}
-      FROM network_assets a ${coreJoin}
+      FROM network_assets a ${coreJoin} ${mapImportJoin}
       LEFT JOIN indonesia_provinces p ON $9::text IS NOT NULL AND p.code=a.attributes->>'__atlasProvinceCode'
       LEFT JOIN LATERAL (
         SELECT l.details->>'fileName' AS file_name
@@ -1359,15 +1375,16 @@ export class AtlasService {
       WHERE a.geometry && ST_MakeEnvelope($1,$2,$3,$4,4326)
         AND ST_Intersects(a.geometry,ST_MakeEnvelope($1,$2,$3,$4,4326))
         AND ($6::text IS NULL OR ${provinceMatch(6)})
-        AND ($7::text IS NULL OR ${assetImportId}=ANY(string_to_array($7, ',')))
+        AND ($7::text IS NULL OR ${mapImportId}=ANY(string_to_array($7, ',')))
         AND ($8::text IS NULL OR CASE WHEN $8='__unassigned__'
           THEN ${assetCompany} IS NULL
           ELSE lower(${assetCompany})=lower($8) END)
         AND ($9::text IS NULL OR ${dashboardProvince}=$9)
         AND ($10::text IS NULL OR (${dashboardInstallation})=$10)
         AND (NOT $11::boolean OR a.asset_type='segment')
+        AND ($12::boolean OR GeometryType(a.geometry) NOT IN ('POINT','MULTIPOINT'))
       ${grouping} ORDER BY a.name`,
-      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null, segmentsOnly]
+      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null, segmentsOnly, includePoints]
     );
     if (geometryOnly) {
       return rows;

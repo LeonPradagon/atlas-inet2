@@ -98,11 +98,28 @@ export function assetIconCategory(asset: Pick<MapAssetAppearance, "name" | "attr
   );
 }
 
+const normalizeLegendAlias = (value: unknown) =>
+  String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/gu, "");
+
+type LegendRule = (typeof kmzLegend)[number];
+const lineLegendAliases = new Map<string, LegendRule>();
+const pointLegendAliases = new Map<string, LegendRule>();
+const legendRulesByCategory = new Map<string, LegendRule[]>();
+for (const rule of kmzLegend) {
+  const aliases = rule.iconUrl ? pointLegendAliases : lineLegendAliases;
+  for (const alias of rule.aliases) {
+    const key = normalizeLegendAlias(alias);
+    // Keep the first match, as with the ordered legend search.
+    if (!aliases.has(key)) aliases.set(key, rule);
+  }
+  const categoryRules = legendRulesByCategory.get(rule.category);
+  if (categoryRules) categoryRules.push(rule);
+  else legendRulesByCategory.set(rule.category, [rule]);
+}
+
 export function legendStyle(asset: Pick<MapAssetAppearance, "name" | "attributes" | "assetType" | "totalCores">) {
-  const normalize = (value: unknown) =>
-    String(value ?? "")
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/gu, "");
+  const isLine = asset.assetType === "segment";
+  const aliases = isLine ? lineLegendAliases : pointLegendAliases;
   const folders = String(asset.attributes?.folderPath ?? "")
     .split("/")
     .map((folder) => folder.trim())
@@ -113,18 +130,14 @@ export function legendStyle(asset: Pick<MapAssetAppearance, "name" | "attributes
     asset.attributes?.["Tipe Perangkat"],
     asset.attributes?.assetKind,
   ];
-  let rule: (typeof kmzLegend)[number] | undefined;
+  let rule: LegendRule | undefined;
   for (const value of [
     ...folders,
     ...metadata,
     asset.attributes?.name,
     asset.name,
   ]) {
-    rule = kmzLegend.find(
-      (entry) =>
-        Boolean(entry.iconUrl) === (asset.assetType !== "segment") &&
-        entry.aliases.some((alias) => normalize(alias) === normalize(value))
-    );
+    rule = aliases.get(normalizeLegendAlias(value));
     if (rule) {
       break;
     }
@@ -167,7 +180,7 @@ export function legendStyle(asset: Pick<MapAssetAppearance, "name" | "attributes
           /(?:^|[^0-9])(576|288|144|96|48|32|24|16|12|8|6|4|2|1)\s*(?:C(?:ORE)?S?|PORT)(?:$|[^A-Z])/iu
         )?.[1] ?? 0
       );
-    const candidates = kmzLegend.filter((entry) => entry.category === category);
+    const candidates = legendRulesByCategory.get(category) ?? [];
     rule =
       candidates.find(
         (entry) =>
@@ -176,7 +189,6 @@ export function legendStyle(asset: Pick<MapAssetAppearance, "name" | "attributes
             entry.name.match(/\d+/u)?.[0] === String(capacity))
       ) ?? (candidates.length === 1 ? candidates[0] : undefined);
   }
-  const isLine = asset.assetType === "segment";
   return {
     category: rule?.category ?? category,
     color: rule?.color,

@@ -3,7 +3,6 @@ import { CableInventoryPanel } from "./CableInventoryPanel";
 import { GlobalTubeTemplate } from "./GlobalTubeTemplate";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import ExcelJS from "exceljs";
 import type {
   Feature,
   FeatureCollection,
@@ -13,7 +12,6 @@ import type {
   Polygon,
   Position,
 } from "geojson";
-import JSZip from "jszip";
 import {
   type FilterSpecification,
   type GeoJSONSource,
@@ -134,6 +132,7 @@ type MapImportPackage = {
   folderPaths: string[];
   companies: string[];
   provinceCodes: string[];
+  bounds?: [number, number, number, number] | null;
   createdAt: string;
   actorName: string | null;
   actorEmail: string | null;
@@ -161,7 +160,8 @@ const networkXlsxHeaders = [
   "ODP",
   "Geometry GeoJSON",
 ];
-function buildNetworkWorkbook(assets: NetworkAsset[] = []) {
+async function buildNetworkWorkbook(assets: NetworkAsset[] = []) {
+  const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   const data = workbook.addWorksheet("Data Jaringan");
   data.addRow(networkXlsxHeaders);
@@ -377,7 +377,7 @@ function iconPreview(category: string) {
 }
 const lineCollection = (
   features: Feature<Geometry, Record<string, unknown>>[]
-): FeatureCollection<Geometry> => ({ type: "FeatureCollection", features });
+): FeatureCollection<Geometry, Record<string, unknown>> => ({ type: "FeatureCollection", features });
 const routeCollection = (
   features: RouteLine[]
 ): FeatureCollection<LineString> => ({ type: "FeatureCollection", features });
@@ -822,7 +822,10 @@ export function MapPage() {
     pitch: number;
   } | null>({ center: [118, -2.5], zoom: 5.3, bearing: 0, pitch: 0 });
   const packageMenuRef = useRef<HTMLDetailsElement>(null);
+  const [packageMenuOpen, setPackageMenuOpen] = useState(false);
+  const [expandedPackageFolders, setExpandedPackageFolders] = useState<ReadonlySet<string>>(new Set());
   const packageBoundsRequest = useRef(0);
+  const [fittingPackages, setFittingPackages] = useState(false);
   useEffect(() => {
     const closePackageMenuOnOutsidePointer = (event: PointerEvent) => {
       const menu = packageMenuRef.current;
@@ -968,8 +971,41 @@ export function MapPage() {
   const [mapBounds, setMapBounds] = useState<
     [number, number, number, number] | null
   >(null);
+  const mapQueryBounds = useRef<typeof mapBounds>(null);
+  const refreshMapBounds = useRef<(() => void) | null>(null);
+  const mapZoomRef = useRef(4);
+  const setMapQueryBounds = (next: typeof mapBounds) => {
+    const previous = mapQueryBounds.current;
+    if (
+      (!previous && !next) ||
+      (previous && next && previous.every((value, index) => value === next[index]))
+    ) {
+      return;
+    }
+    mapQueryBounds.current = next;
+    setMapBounds(next);
+  };
   const [mapZoom, setMapZoom] = useState(4);
-  const segmentsOnly = mapZoom <= 10 && assetListTab === "cables";
+  const [selectedIconCategories, setSelectedIconCategories] = useState<
+    string[] | null
+  >(() => {
+    try {
+      const saved = localStorage.getItem("atlas-map-icon-categories-v2");
+      if (saved === null) {
+        return null;
+      }
+      const parsed: unknown = JSON.parse(saved);
+      return Array.isArray(parsed) &&
+        parsed.every((category) => typeof category === "string")
+        ? parsed
+        : null;
+    } catch {
+      return null;
+    }
+  });
+  const [iconFilterOpen, setIconFilterOpen] = useState(false);
+  const includePoints = iconFilterOpen || Boolean(selectedIconCategories?.length) || assetListTab === "network";
+  const segmentsOnly = mapZoom <= 10 && !includePoints;
   const mapAssetsQuery = useQuery({
     queryKey: [
       "map-assets",
@@ -978,14 +1014,15 @@ export function MapPage() {
       packageProvinceCode,
       selectedImportIds,
       segmentsOnly,
+      includePoints,
     ],
     queryFn: ({ signal }) =>
       api<NetworkAsset[]>(
-        `/assets/map?view=geometry&bbox=${mapBounds!.join(",")}&zoom=${mapZoom}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${packageProvinceCode ? `&provinceCode=${packageProvinceCode}` : ""}&segmentsOnly=${segmentsOnly}`,
+        `/assets/map?view=geometry&bbox=${mapBounds!.join(",")}&zoom=${mapZoom}${selectedImportIds.length ? `&importIds=${selectedImportIds.join(",")}` : ""}${packageProvinceCode ? `&provinceCode=${packageProvinceCode}` : ""}&segmentsOnly=${segmentsOnly}&includePoints=${includePoints}`,
         { signal, timeout: 30_000 }
       ),
     retry: 0,
-    enabled: Boolean(mapBounds && selectedImportIds.length),
+    enabled: Boolean(mapBounds && selectedImportIds.length && !fittingPackages),
     staleTime: 20_000,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[3] === packageProvinceCode &&
@@ -1034,23 +1071,6 @@ export function MapPage() {
   const [mode, setMode] = useState<SelectMode>("idle");
   const [mapError, setMapError] = useState(false);
   const [mapReady, setMapReady] = useState(false);
-  const [selectedIconCategories, setSelectedIconCategories] = useState<
-    string[] | null
-  >(() => {
-    try {
-      const saved = localStorage.getItem("atlas-map-icon-categories-v2");
-      if (saved === null) {
-        return null;
-      }
-      const parsed: unknown = JSON.parse(saved);
-      return Array.isArray(parsed) &&
-        parsed.every((category) => typeof category === "string")
-        ? parsed
-        : null;
-    } catch {
-      return null;
-    }
-  });
   const [iconCategorySearch, setIconCategorySearch] = useState("");
   const [fileError, setFileError] = useState("");
   const [importing, setImporting] = useState(false);
@@ -1175,7 +1195,7 @@ export function MapPage() {
     () =>
       assetFeatures(
         selectedImportIds.length
-          ? (mapAssetsQuery.data ?? [])
+          ? (mapAssetsQuery.data ?? []).filter((asset) => asset.geometry?.type !== "Point")
           : []
       ),
     [mapAssetsQuery.data, selectedImportIds.length]
@@ -1183,7 +1203,7 @@ export function MapPage() {
   const iconCategoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const asset of mapAssetsQuery.data ?? []) {
-      if (asset.geometryType?.toUpperCase() === "POINT") {
+      if (asset.geometry?.type === "Point") {
           const category = legendStyle(asset).category;
         counts.set(category, (counts.get(category) ?? 0) + 1);
       }
@@ -1213,26 +1233,14 @@ export function MapPage() {
       ),
     [allNetworkFeatures]
   );
-  const cableLabelFeatures = useMemo(
-    () => lineCollection(allNetworkFeatures.flatMap((feature) => {
-      if (feature.properties.assetType !== "segment") return [];
-      const lines = feature.geometry.type === "LineString"
-        ? [feature.geometry.coordinates]
-        : feature.geometry.type === "MultiLineString" ? feature.geometry.coordinates : [];
-      const line = lines.reduce<Position[]>((longest, current) => current.length > longest.length ? current : longest, []);
-      if (line.length < 2) return [];
-      const index = Math.floor((line.length - 1) / 2);
-      const a = line[index];
-      const b = line[index + 1];
-      const coordinates = line.length % 2 ? a : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      return [{ ...feature, geometry: { type: "Point" as const, coordinates } }];
-    })),
-    [allNetworkFeatures]
-  );
   const pointFeatures = useMemo(
     () =>
       lineCollection(
-        allNetworkFeatures.filter(
+        assetFeatures((mapAssetsQuery.data ?? []).filter(
+          (asset) => activeIconCategories.length > 0 &&
+            (asset.geometry?.type === "Point" || asset.geometry?.type === "GeometryCollection") &&
+            activeIconCategories.includes(legendStyle(asset).category)
+        )).filter(
           (feature) =>
             feature.geometry.type === "Point" &&
             activeIconCategories.includes(
@@ -1240,7 +1248,7 @@ export function MapPage() {
             )
         )
       ),
-    [allNetworkFeatures, activeIconCategories]
+    [mapAssetsQuery.data, activeIconCategories]
   );
   const routeFeatures = useMemo(
     () =>
@@ -1706,7 +1714,7 @@ export function MapPage() {
       addAtlasMapIcons(instance);
       const updateBounds = () => {
         const bounds = instance.getBounds();
-        const nextBounds = [
+        const visibleBounds = [
           bounds.getWest(),
           bounds.getSouth(),
           bounds.getEast(),
@@ -1717,28 +1725,49 @@ export function MapPage() {
           number,
           number,
         ];
-        const nextZoom = Math.floor(instance.getZoom());
-        setMapBounds((previous) =>
-          previous?.every((value, index) => value === nextBounds[index])
-            ? previous
-            : nextBounds
+        const nextZoom = Math.max(0, Math.min(16, Math.floor((instance.getZoom() - 1) / 2) * 2 + 1));
+        const loadedBounds = mapQueryBounds.current;
+        const isInsideLoadedBounds = Boolean(
+          loadedBounds &&
+            visibleBounds[0] >= loadedBounds[0] &&
+            visibleBounds[1] >= loadedBounds[1] &&
+            visibleBounds[2] <= loadedBounds[2] &&
+            visibleBounds[3] <= loadedBounds[3]
         );
+        if (!isInsideLoadedBounds || mapZoomRef.current !== nextZoom) {
+          const longitudeBuffer = (visibleBounds[2] - visibleBounds[0]) * 0.25;
+          const latitudeBuffer = (visibleBounds[3] - visibleBounds[1]) * 0.25;
+          setMapQueryBounds([
+            Math.max(-180, visibleBounds[0] - longitudeBuffer),
+            Math.max(-90, visibleBounds[1] - latitudeBuffer),
+            Math.min(180, visibleBounds[2] + longitudeBuffer),
+            Math.min(90, visibleBounds[3] + latitudeBuffer),
+          ].map((value) => Number(value.toFixed(4))) as [
+            number,
+            number,
+            number,
+            number,
+          ]);
+        }
+        mapZoomRef.current = nextZoom;
         setMapZoom((previous) => (previous === nextZoom ? previous : nextZoom));
       };
       instance.on("moveend", () => {
         clearTimeout(boundsTimer);
         boundsTimer = setTimeout(updateBounds, 450);
       });
+      refreshMapBounds.current = updateBounds;
       updateBounds();
       instance.addSource("network-shapes", {
         type: "geojson",
         data: shapeFeatures,
       });
-      instance.addSource("network-cable-labels", { type: "geojson", data: cableLabelFeatures });
       instance.addSource("network-points-data", {
         type: "geojson",
         data: pointFeatures,
-        cluster: false,
+        cluster: true,
+        clusterMaxZoom: 10,
+        clusterRadius: 48,
       });
       instance.addSource("selected-ftth-boundary", {
         type: "geojson",
@@ -1821,8 +1850,12 @@ export function MapPage() {
       instance.addLayer({
         id: "network-cable-labels",
         type: "symbol",
-        source: "network-cable-labels",
+        source: "network-shapes",
+        minzoom: 12,
+        filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "assetType"], "segment"]],
         layout: {
+          "symbol-placement": "line-center",
+          "text-rotation-alignment": "viewport",
           "text-field": ["to-string", ["coalesce", ["get", "sourceLabel"], ["get", "name"], ""]],
           "text-font": ["Open Sans Semibold"],
           "text-size": 12,
@@ -1868,6 +1901,31 @@ export function MapPage() {
         source: "network-shapes",
         filter: visibleLineFilter,
         paint: { "line-color": "#3454d1", "line-width": 18, "line-opacity": 0 },
+      });
+      instance.addLayer({
+        id: "network-clusters",
+        type: "circle",
+        source: "network-points-data",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": ["step", ["get", "point_count"], "#3b82f6", 100, "#2563eb", 750, "#1d4ed8"],
+          "circle-radius": ["step", ["get", "point_count"], 16, 25, 20, 100, 26],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+          "circle-opacity": 0.9,
+        },
+      });
+      instance.addLayer({
+        id: "network-cluster-count",
+        type: "symbol",
+        source: "network-points-data",
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-font": ["Open Sans Semibold"],
+          "text-size": 11,
+        },
+        paint: { "text-color": "#ffffff" },
       });
       instance.addLayer({
         id: "network-icons",
@@ -2049,6 +2107,22 @@ export function MapPage() {
         if (modeRef.current !== "idle") {
           return;
         }
+        const cluster = instance.queryRenderedFeatures(event.point, {
+          layers: ["network-clusters"],
+        })[0];
+        const clusterId = Number(cluster?.properties?.cluster_id);
+        const clusterSource = instance.getSource(
+          "network-points-data"
+        ) as GeoJSONSource;
+        if (cluster && Number.isFinite(clusterId)) {
+          const center = (cluster.geometry as Point).coordinates as Coordinate;
+          void clusterSource.getClusterExpansionZoom(clusterId).then((zoom) => {
+            if (map.current === instance) {
+              instance.easeTo({ center, zoom, duration: 450 });
+            }
+          });
+          return;
+        }
         const pointAssets = pointCandidatesAtCursor(instance, event.point)
           .map((feature) =>
             knownAssetsRef.current.find(
@@ -2149,7 +2223,13 @@ export function MapPage() {
         maxWidth: "260px",
         className: "network-hover-popup",
       });
+      let hoveredAssetId: string | undefined;
+      instance.on("movestart", () => {
+        hoverPopup.current?.remove();
+        instance.getCanvas().style.cursor = "";
+      });
       instance.on("mousemove", (event) => {
+        if (instance.isMoving() || modeRef.current !== "idle") return;
         const pointFeature = pointFeatureAtCursor(instance, event.point);
         const lineFeature = pointFeature
           ? undefined
@@ -2169,10 +2249,18 @@ export function MapPage() {
           return;
         }
         instance.getCanvas().style.cursor = "pointer";
+        const assetId = String(feature.properties?.id ?? "");
+        const coordinates: Coordinate = pointFeature
+          ? ((pointFeature.geometry as Point).coordinates as Coordinate)
+          : [event.lngLat.lng, event.lngLat.lat];
+        if (assetId && assetId === hoveredAssetId && hoverPopup.current?.isOpen()) {
+          if (!pointFeature) hoverPopup.current.setLngLat(coordinates);
+          return;
+        }
+        hoveredAssetId = assetId;
         const content = document.createElement("div");
         const title = document.createElement("strong");
         const detail = document.createElement("small");
-        const isCluster = false;
         title.textContent = String((feature.properties?.assetType === "segment" ? feature.properties.sourceLabel : feature.properties?.name) ?? "Aset jaringan");
         const sourceLabel =
           feature.properties?.source === "kml"
@@ -2180,9 +2268,7 @@ export function MapPage() {
             : feature.properties?.source === "xlsx"
               ? "Excel"
               : String(feature.properties?.area ?? "Jaringan");
-        detail.textContent = isCluster
-          ? "Klik untuk melihat lebih dekat"
-          : `${sourceLabel}, ${String(feature.properties?.geometryType ?? "Segmen")}, Klik untuk detail`;
+        detail.textContent = `${sourceLabel}, ${String(feature.properties?.geometryType ?? "Segmen")}, Klik untuk detail`;
         const properties = feature.properties;
         if (properties?.assetType === "segment") {
           content.className = "segment-hover";
@@ -2217,10 +2303,6 @@ export function MapPage() {
         } else {
           content.append(title, document.createElement("br"), detail);
         }
-        const coordinates: Coordinate =
-          isCluster || pointFeature
-            ? ((feature.geometry as Point).coordinates as Coordinate)
-            : [event.lngLat.lng, event.lngLat.lat];
         hoverPopup.current
           ?.setLngLat(coordinates)
           .setDOMContent(content)
@@ -2247,6 +2329,7 @@ export function MapPage() {
     });
     return () => {
       clearTimeout(boundsTimer);
+      refreshMapBounds.current = null;
       resizeObserver.disconnect();
       hoverPopup.current?.remove();
       hoverPopup.current = null;
@@ -2445,13 +2528,12 @@ export function MapPage() {
     (
       map.current?.getSource("network-shapes") as GeoJSONSource | undefined
     )?.setData(shapeFeatures);
+  }, [shapeFeatures]);
+  useEffect(() => {
     (
       map.current?.getSource("network-points-data") as GeoJSONSource | undefined
     )?.setData(pointFeatures);
-    (
-      map.current?.getSource("network-cable-labels") as GeoJSONSource | undefined
-    )?.setData(cableLabelFeatures);
-  }, [shapeFeatures, pointFeatures, cableLabelFeatures]);
+  }, [pointFeatures]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: mapReady is the trigger: push a boundary set before the map finished loading
   useEffect(() => {
     (
@@ -2531,8 +2613,8 @@ export function MapPage() {
     if (!(instance && mapReady)) {
       return;
     }
-    return loadNetworkMapIcons(instance, allNetworkFeatures);
-  }, [allNetworkFeatures, mapReady]);
+    return loadNetworkMapIcons(instance, pointFeatures.features);
+  }, [pointFeatures, mapReady]);
   async function importFiles(selection?: FileList | File[]) {
     const files = Array.from(selection ?? []);
     if (!files.length) {
@@ -2634,7 +2716,7 @@ export function MapPage() {
           `/assets/bounds?importIds=${selectedPackageIds.join(",")}`
         );
         if (bounds && map.current) {
-          setMapBounds(bounds);
+          setMapQueryBounds(bounds);
           map.current.fitBounds(bounds, {
             padding: 64,
             maxZoom: 12,
@@ -2701,7 +2783,8 @@ export function MapPage() {
     setActiveImportId(nextActiveId);
     if (!next.length) {
       packageBoundsRequest.current += 1;
-      setMapBounds(null);
+      setFittingPackages(false);
+      setMapQueryBounds(null);
       return;
     }
     setProvinceCode("");
@@ -2709,21 +2792,35 @@ export function MapPage() {
   }
   async function fitMapToPackages(ids: string[]) {
     const request = ++packageBoundsRequest.current;
+    setFittingPackages(true);
     try {
-      const { bounds } = await api<{
-        bounds: [number, number, number, number] | null;
-      }>(`/assets/bounds?importIds=${ids.join(",")}`);
+      const selectedIds = new Set(ids);
+      const packages = importPackages.filter((item) => selectedIds.has(item.id));
+      let bounds: MapImportPackage["bounds"] = null;
+      if (packages.length === selectedIds.size && packages.every((item) => item.bounds !== undefined)) {
+        const extent = new LngLatBounds();
+        for (const item of packages) {
+          if (item.bounds) extent.extend(item.bounds);
+        }
+        if (!extent.isEmpty()) bounds = extent.toArray().flat() as NonNullable<MapImportPackage["bounds"]>;
+      } else {
+        ({ bounds } = await api<{
+          bounds: [number, number, number, number] | null;
+        }>(`/assets/bounds?importIds=${ids.join(",")}`));
+      }
       if (request !== packageBoundsRequest.current || !map.current) return;
       if (!bounds) {
         setFileError("Paket terpilih belum memiliki aset yang bisa ditampilkan.");
         return;
       }
-      setMapBounds(bounds);
-      map.current.fitBounds(bounds, { padding: 64, maxZoom: 12, duration: 500 });
+      map.current.fitBounds(bounds, { padding: 64, maxZoom: 12, duration: 0 });
+      refreshMapBounds.current?.();
     } catch {
       if (request === packageBoundsRequest.current) {
         setFileError("Batas paket peta gagal dimuat.");
       }
+    } finally {
+      if (request === packageBoundsRequest.current) setFittingPackages(false);
     }
   }
   function selectCompanyPackages(company: string) {
@@ -2748,7 +2845,8 @@ export function MapPage() {
     setFileError("");
     if (!packageIds.length) {
       packageBoundsRequest.current += 1;
-      setMapBounds(selectedProvince?.bounds ?? null);
+      setFittingPackages(false);
+      setMapQueryBounds(selectedProvince?.bounds ?? null);
       return;
     }
     setProvinceCode("");
@@ -2791,7 +2889,8 @@ export function MapPage() {
           : ""
       }`;
       if (format === "xlsx") {
-        const buffer = await buildNetworkWorkbook(assets).xlsx.writeBuffer();
+        const workbook = await buildNetworkWorkbook(assets);
+        const buffer = await workbook.xlsx.writeBuffer();
         downloadBlob(
           new Blob([buffer], {
             type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -2808,6 +2907,7 @@ export function MapPage() {
             `${baseName}.kml`
           );
         } else {
+          const { default: JSZip } = await import("jszip");
           const archive = new JSZip();
           archive.file("doc.kml", kml);
           downloadBlob(
@@ -2984,6 +3084,7 @@ export function MapPage() {
         <section
           aria-busy={
             !(mapReady || mapError) ||
+            fittingPackages ||
             (Boolean(provinceCode || selectedImportIds.length) &&
               mapAssetsQuery.isLoading)
           }
@@ -3075,6 +3176,8 @@ export function MapPage() {
                     event.currentTarget.open = false;
                     return;
                   }
+                  setPackageMenuOpen(event.currentTarget.open);
+                  if (!event.currentTarget.open) setExpandedPackageFolders(new Set());
                   if (!event.currentTarget.open && pendingImportIds !== null) {
                     applyPendingMapPackages();
                   }
@@ -3096,7 +3199,7 @@ export function MapPage() {
                         : "Pilih perusahaan terlebih dahulu")}
                   </span>
                 </summary>
-                <div className="map-package-menu">
+                {packageMenuOpen && <div className="map-package-menu">
                     {mapImportsQuery.isPending && <small>Memuat paket…</small>}
                     {mapImportsQuery.isError && (
                       <small className="text-danger">
@@ -3168,14 +3271,23 @@ export function MapPage() {
                             {active && <b>AKTIF</b>}
                           </button>
                           {item.folderPaths.length > 0 && (
-                            <details className="map-package-folder-list">
+                            <details className="map-package-folder-list" onToggle={(event) => {
+                              const open = event.currentTarget.open;
+                              setExpandedPackageFolders((current) => {
+                                if (current.has(item.id) === open) return current;
+                                const next = new Set(current);
+                                if (open) next.add(item.id);
+                                else next.delete(item.id);
+                                return next;
+                              });
+                            }}>
                               <summary
                                 aria-label={`Lihat ${item.folderPaths.length} folder KMZ`}
                                 title="Lihat folder KMZ"
                               >
                                 <i className="bi bi-folder2-open" />
                               </summary>
-                              <div>
+                              {expandedPackageFolders.has(item.id) && <div>
                                 <b>
                                   Folder dalam KMZ, {item.folderPaths.length}
                                 </b>
@@ -3184,13 +3296,13 @@ export function MapPage() {
                                     {name}
                                   </small>
                                 ))}
-                              </div>
+                              </div>}
                             </details>
                           )}
                         </div>
                       );
                     })}
-                </div>
+                </div>}
               </details>
               {selectedImportPackages.length > 0 && (
                 <small className="map-package-summary">
@@ -3320,6 +3432,7 @@ export function MapPage() {
             </div>
           )}
           {((!mapReady && !mapError) ||
+            fittingPackages ||
             (Boolean(provinceCode || selectedImportIds.length) &&
               mapAssetsQuery.isLoading)) && (
             <div
@@ -3440,7 +3553,7 @@ export function MapPage() {
                 </button>
               </div>
             )}
-            <details className="map-icon-filter" ref={iconFilter}>
+            <details className="map-icon-filter" ref={iconFilter} onToggle={(event) => setIconFilterOpen(event.currentTarget.open)}>
                 <summary>
                   <i className="bi bi-funnel" />
                   <span>Filter ikon</span>

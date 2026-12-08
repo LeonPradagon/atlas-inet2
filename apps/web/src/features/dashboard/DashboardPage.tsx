@@ -430,7 +430,7 @@ export function DashboardPage() {
                       <BookingStatusBadge status={booking.status} />
                     </div>
                   ))}
-                  {!value?.recentBookings.length && <div className="bulk-empty"><b>Belum ada permintaan</b><span>Booking baru akan muncul di sini.</span></div>}
+                  {!value?.recentBookings.length && <div className="bulk-empty dashboard-activity-empty"><b>Belum ada permintaan</b><span>Booking baru akan muncul di sini.</span></div>}
                 </div>
               </section>
             </div>

@@ -431,6 +431,7 @@ export class AtlasController {
   @ApiQuery({ name: "company", type: String, required: false })
   @ApiQuery({ name: "view", enum: ["geometry"], required: false })
   @ApiQuery({ name: "segmentsOnly", type: Boolean, required: false })
+  @ApiQuery({ name: "includePoints", type: Boolean, required: false })
   @ApiQuery({ name: "province", type: String, required: false })
   @ApiQuery({ name: "installation", type: String, required: false })
   async mapAssets(
@@ -444,7 +445,8 @@ export class AtlasController {
     @Query("view") view?: string,
     @Query("province") province?: string,
     @Query("installation") installation?: string,
-    @Query("segmentsOnly") segmentsOnly?: string
+    @Query("segmentsOnly") segmentsOnly?: string,
+    @Query("includePoints") includePoints?: string
   ) {
     await this.auth.requireUser(req);
     const values = bbox?.split(",").map(Number) ?? [];
@@ -479,7 +481,8 @@ export class AtlasController {
       view === "geometry",
       province,
       installation,
-      segmentsOnly === "true"
+      segmentsOnly === "true",
+      includePoints !== "false"
     );
   }
 
