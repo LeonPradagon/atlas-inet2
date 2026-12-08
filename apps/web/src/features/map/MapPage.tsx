@@ -1019,6 +1019,8 @@ export function MapPage() {
   const returnBookingId = linkedParams.get("bookingId");
   const linkedCore = Number(linkedParams.get("core"));
   const [selectedId, setSelectedId] = useState(linkedCableId ?? "");
+  const [listSelection, setListSelection] = useState<NetworkAsset>();
+  const geometryFocusRequest = useRef(0);
   const [cableTab, setCableTab] = useState<{ id: string; tab: "tube" | "details" }>();
   const coreDetailsRef = useRef<HTMLDivElement>(null);
   const openedLinkedCable = useRef(false);
@@ -1248,7 +1250,8 @@ export function MapPage() {
     () => pointCollection(routePoints),
     [routePoints]
   );
-  const knownSelection = knownAssets.find((item) => item.id === selectedId);
+  const pinnedSelection = listSelection?.id === selectedId ? listSelection : undefined;
+  const knownSelection = knownAssets.find((item) => item.id === selectedId) ?? pinnedSelection;
   const loadCableDetail = Boolean(selectedId && (knownSelection?.assetType === "segment" || selectedId === linkedCableId));
   const cableDetailQuery = useQuery({
     queryKey: ["segments", "cable-detail", selectedId],
@@ -1256,7 +1259,7 @@ export function MapPage() {
     enabled: loadCableDetail,
   });
   const cableDetail = cableDetailQuery.data?.find((item) => item.id === selectedId && item.assetType === "segment");
-  const selectedAsset = cableDetail ? { ...knownSelection, ...cableDetail, geometry: knownSelection?.geometry ?? null } : knownSelection;
+  const selectedAsset = cableDetail ? { ...knownSelection, ...cableDetail, geometry: knownSelection?.geometry ?? cableDetail.geometry } : knownSelection;
   const selectedDraftId = selectedAsset
     ? ftthDesignGroupId(selectedAsset)
     : undefined;
@@ -1366,7 +1369,7 @@ export function MapPage() {
       ? selectedAsset
       : undefined;
   const imported = networkSegments.filter((item) => item.source !== "managed");
-  const selectedName = selectedAsset?.name ?? "Pilih aset jaringan";
+  const selectedName = selectedAsset ? assetDetailTitle(selectedAsset) : "Pilih aset jaringan";
   const coresQuery = useQuery({
     queryKey: ["cores", selectedSegment?.id],
     queryFn: () =>
@@ -1610,10 +1613,10 @@ export function MapPage() {
       ? [...filteredSegments, ...filteredImported]
       : filteredImported;
   useEffect(() => {
-    if (!catalogQuery.isPending && visibleAssets.length === 0 && selectedId && selectedId !== linkedCableId) {
+    if (!catalogQuery.isPending && visibleAssets.length === 0 && selectedId && selectedId !== linkedCableId && !pinnedSelection) {
       setSelectedId("");
     }
-  }, [catalogQuery.isPending, linkedCableId, visibleAssets.length, selectedId]);
+  }, [catalogQuery.isPending, linkedCableId, visibleAssets.length, selectedId, pinnedSelection]);
   const catalogPageCount = Math.max(
     1,
     Math.ceil(
@@ -2166,7 +2169,7 @@ export function MapPage() {
         const title = document.createElement("strong");
         const detail = document.createElement("small");
         const isCluster = false;
-        title.textContent = String(feature.properties?.name ?? "Aset jaringan");
+        title.textContent = String((feature.properties?.assetType === "segment" ? feature.properties.sourceLabel : feature.properties?.name) ?? "Aset jaringan");
         const sourceLabel =
           feature.properties?.source === "kml"
             ? "KML/KMZ"
@@ -2908,8 +2911,10 @@ export function MapPage() {
     setPoints([]);
     setRouteDistance(null);
   }
-  const focusGeometry = async (id: string, existing?: Geometry | null) => {
-    if (!map.current) {
+  const focusGeometry = async (id: string, existing?: Geometry | null, fitEntireCable = false) => {
+    const instance = map.current;
+    const request = ++geometryFocusRequest.current;
+    if (!instance) {
       return;
     }
     try {
@@ -2920,7 +2925,7 @@ export function MapPage() {
             geometry: Geometry | null;
           }>(`/assets/${id}/geometry`)
         ).geometry;
-      if (!geometry) {
+      if (!geometry || map.current !== instance || geometryFocusRequest.current !== request) {
         return;
       }
       if (geometry.type === "Point") {
@@ -2934,6 +2939,11 @@ export function MapPage() {
       const bounds = new LngLatBounds();
       geometryBounds(geometry, bounds);
       if (!bounds.isEmpty()) {
+        if (fitEntireCable) {
+          instance.fitBounds(bounds, { padding: 48, maxZoom: 17, duration: 500 });
+          instance.getContainer().scrollIntoView({ block: "nearest", inline: "nearest" });
+          return;
+        }
         const camera = map.current.cameraForBounds(bounds, { padding: 64 });
         const currentZoom = map.current.getZoom();
         if (camera) {
@@ -2952,12 +2962,13 @@ export function MapPage() {
     }
   };
   const focusAsset = async (asset: NetworkAsset) => {
+    setListSelection(asset);
     setSelectedId(asset.id);
     setSearch("");
     setIsSegmentPickerOpen(false);
     setAssetPopup(null);
     setAssetChoices(null);
-    await focusGeometry(asset.id, asset.geometry);
+    await focusGeometry(asset.id, asset.geometry, asset.assetType === "segment");
   };
   return (
     <>
@@ -3544,7 +3555,7 @@ export function MapPage() {
                     <div className="map-asset-choice-list">
                       {visibleAssetChoices?.map((asset) => (
                         <button
-                          aria-label={`Pilih ${assetIconCategory(asset)}, ${asset.name}`}
+                          aria-label={`Pilih ${assetIconCategory(asset)}, ${assetDetailTitle(asset)}`}
                           className="map-asset-choice-option"
                           key={asset.id}
                           onClick={() => {
@@ -4088,7 +4099,7 @@ export function MapPage() {
                 }
                 role="combobox"
                 value={
-                  isSegmentPickerOpen ? search : selectedAsset?.name || search
+                  isSegmentPickerOpen || !selectedAsset ? search : assetDetailTitle(selectedAsset)
                 }
               />
             </div>
@@ -4125,8 +4136,8 @@ export function MapPage() {
                   >
                     <span className="segment-meta">
                       <b>
-                        <span className="segment-name" title={segment.name}>
-                          {segment.name}
+                        <span className="segment-name" title={assetDetailTitle(segment)}>
+                          {assetDetailTitle(segment)}
                         </span>
                         <VerificationStatus asset={segment} />
                       </b>
@@ -4173,9 +4184,9 @@ export function MapPage() {
                             <b>
                               <span
                                 className="segment-name"
-                                title={segment.name}
+                                title={assetDetailTitle(segment)}
                               >
-                                {segment.name}
+                                {assetDetailTitle(segment)}
                               </span>
                               <VerificationStatus asset={segment} />
                             </b>
@@ -4202,8 +4213,8 @@ export function MapPage() {
                   <span className="segment-meta imported-segment-meta">
                     <span className="imported-segment-identity">
                       <span className="imported-segment-title">
-                        <span className="segment-name" title={line.name}>
-                          {line.name}
+                        <span className="segment-name" title={assetDetailTitle(line)}>
+                          {assetDetailTitle(line)}
                         </span>
                         <VerificationStatus asset={line} />
                       </span>
@@ -4342,7 +4353,7 @@ export function MapPage() {
                       tabIndex={activeCableTab === tab ? 0 : -1}
                       type="button"
                     >
-                      {tab === "tube" ? "Tube & Core" : "Detail & verifikasi"}
+                      {tab === "tube" ? "Tube & Core" : "Detail kabel"}
                     </button>
                   ))}
                 </div>
@@ -4351,8 +4362,7 @@ export function MapPage() {
                   href={`/booking-core?${new URLSearchParams({ bookingId: returnBookingId })}`}>Kembali ke booking</a>}
                 <CableInventoryPanel key={selectedSegment.id} assetId={selectedSegment.id}
                   tab={activeCableTab} admin={user?.role === "ADMIN"}
-                  initialCore={returnBookingId && selectedSegment.id === linkedCableId && Number.isSafeInteger(linkedCore) && linkedCore > 0 ? linkedCore : undefined}
-                  onChangeTab={tab => setCableTab({ id: selectedSegment.id, tab })} />
+                  initialCore={returnBookingId && selectedSegment.id === linkedCableId && Number.isSafeInteger(linkedCore) && linkedCore > 0 ? linkedCore : undefined} />
                 </div>
                 <div hidden={activeCableTab !== "details"}>
                 <details className="core-list-details my-3">

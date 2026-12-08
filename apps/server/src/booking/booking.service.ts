@@ -107,7 +107,7 @@ const usageVerified = sql<boolean>`(${or(
 const coreAvailableForWholeCable = and(
   eq(networkCores.status, "Available"),
   sql`NOT EXISTS (
-    SELECT 1 FROM booking_core_sections section
+    SELECT 1 FROM network_core_section_usage section
     WHERE section.core_id = ${networkCores.id}
       AND section.status IN ('Booked', 'Used')
   )`
@@ -158,7 +158,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       SELECT asset.id,
         (SELECT count(*)::int FROM network_cores core
          WHERE core.asset_id=asset.id AND core.status='Available'
-           AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+           AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
              WHERE section.core_id=core.id AND section.status IN ('Booked','Used'))) AS available,
         COALESCE((SELECT jsonb_agg(DISTINCT jsonb_build_object('id', node.id, 'name', node.name))
           FROM network_segment_endpoints endpoint
@@ -487,8 +487,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         assetType: networkAssets.assetType,
         id: networkAssets.id,
         idleCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${coreAvailableForWholeCable})::int`,
-        bookedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Booked' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM booking_core_sections section WHERE section.core_id=${networkCores.id} AND section.status='Booked') AND NOT EXISTS (SELECT 1 FROM booking_core_sections section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
-        usedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Used' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM booking_core_sections section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
+        bookedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Booked' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM network_core_section_usage section WHERE section.core_id=${networkCores.id} AND section.status='Booked') AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
+        usedCores: sql<number>`count(${networkCores.id}) FILTER (WHERE ${networkCores.status}='Used' OR (${networkCores.status}='Available' AND EXISTS (SELECT 1 FROM network_core_section_usage section WHERE section.core_id=${networkCores.id} AND section.status='Used')))::int`,
         name: networkAssets.name,
         totalCores: networkAssets.totalCores,
       })
@@ -860,7 +860,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
                    AND requested.cores > (
                      SELECT count(*) FROM network_cores core
                      WHERE core.asset_id=$1 AND core.status='Available'
-                       AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+                       AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
                          WHERE section.core_id=core.id AND section.status IN ('Booked','Used'))
                    ))
                OR (waiting.segment_id=$1
@@ -868,7 +868,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
                  AND waiting.cores > (
                    SELECT count(*) FROM network_cores core
                    WHERE core.asset_id=$1 AND core.status='Available'
-                     AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+                     AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
                        WHERE section.core_id=core.id AND section.status IN ('Booked','Used'))
                  ))
              )
@@ -1369,7 +1369,7 @@ async function allocateCapacitySpans(
     JOIN network_cores core ON core.asset_id=span.cable_id AND core.status='Available'
     JOIN network_assets asset ON asset.id=core.asset_id
     WHERE span.end_m > span.start_m AND NOT EXISTS (
-      SELECT 1 FROM booking_core_sections section WHERE section.core_id=core.id
+      SELECT 1 FROM network_core_section_usage section WHERE section.core_id=core.id
         AND section.status IN ('Booked','Used')
         AND section.start_m < span.end_m AND section.end_m > span.start_m
     )
@@ -1444,25 +1444,41 @@ function candidateCableIds(routeKey?: string): string[] {
   }
 }
 
-async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endId: string | null, includeCapacity = true) {
+async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endId: string | null, includeCapacity = true, editor = false) {
   const { rows } = await db.query<{
     id: string; name: string; a: string | null; b: string | null; length: number; available: number;
     access: { node: string; fraction: number }[];
   }>(`
-    SELECT cable.id, cable.name, COALESCE(a.node_asset_id, near_a.id) AS a,
-      COALESCE(b.node_asset_id, near_b.id) AS b,
+    SELECT cable.id, cable.name,
+      CASE WHEN $3::boolean THEN a.node_asset_id
+        ELSE COALESCE(a.node_asset_id, near_a.id) END AS a,
+      CASE WHEN $3::boolean THEN b.node_asset_id
+        ELSE COALESCE(b.node_asset_id, near_b.id) END AS b,
       ST_Length(cable.geometry::geography)::float8 AS length,
       ${includeCapacity ? `(SELECT count(*)::int FROM network_cores core WHERE core.asset_id=cable.id
         AND core.status='Available' AND NOT EXISTS (
-          SELECT 1 FROM booking_core_sections section WHERE section.core_id=core.id
+          SELECT 1 FROM network_core_section_usage section WHERE section.core_id=core.id
             AND section.status IN ('Booked','Used')
         ))` : "0"} AS available,
       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-        'node', node.id, 'fraction', ST_LineLocatePoint(cable.geometry,node.geometry)
+        'node', node.id, 'fraction', CASE WHEN NOT $3::boolean OR
+          (position.fraction * ST_Length(cable.geometry::geography)>25 AND
+            (1-position.fraction)*ST_Length(cable.geometry::geography)>25) THEN position.fraction
+          WHEN a.node_asset_id IS NULL AND ST_DistanceSphere(node.geometry,ST_StartPoint(cable.geometry))<=25 THEN 0
+          WHEN b.node_asset_id IS NULL AND ST_DistanceSphere(node.geometry,ST_EndPoint(cable.geometry))<=25 THEN 1
+          ELSE NULL END
       )), '[]'::jsonb)
        FROM network_assets node
-       WHERE ($2::text IS NULL OR node.id IN ($1,$2)) AND node.asset_type='asset' AND GeometryType(node.geometry)='POINT'
-         AND ${bookingDeviceType} IN ('OLT','POP','OTB','ODC','ODP','CLOSURE','SLACK','SLACK / COIL','TIANG','POLE')
+       CROSS JOIN LATERAL (SELECT ST_LineLocatePoint(cable.geometry,node.geometry) AS fraction) position
+       WHERE ($3::boolean OR $2::text IS NULL OR node.id IN ($1,$2)) AND node.asset_type='asset' AND GeometryType(node.geometry)='POINT'
+         AND (${bookingDeviceType} IN ('OLT','POP','OTB','ODC','ODP','FAT','CLOSURE','SLACK','SLACK / COIL','TIANG','POLE')
+           OR ($3::boolean AND EXISTS (
+             SELECT 1 FROM unnest(ARRAY[node.attributes->>'Perangkat',node.attributes->>'assetKind',
+               node.attributes->>'Tipe_Perangkat',node.attributes->>'Tipe Perangkat']) AS t(value)
+             WHERE upper(regexp_replace(btrim(value),'[[:space:]]+',' ','g')) IN
+               ('OLT','POP','OTB','ODC','ODP','FAT','CLOSURE','SLACK','SLACK / COIL','TIANG','POLE',
+                'TERMINASI','NON TERMINASI','TERMINASI (NEED CONFIRM)')
+           )))
          AND node.geometry && ST_Expand(cable.geometry,0.001)
          AND ST_DistanceSphere(node.geometry,cable.geometry)<=25) AS access
     FROM network_assets cable
@@ -1483,26 +1499,41 @@ async function loadCandidateCables(db: RouteQueryExecutor, startId: string, endI
     WHERE cable.asset_type='segment' AND GeometryType(cable.geometry)='LINESTRING'
       AND cable.total_cores>0 AND ST_Length(cable.geometry::geography)>0
     ORDER BY cable.id
-  `, [startId, endId]);
+  `, [startId, endId, editor]);
   return rows;
 }
 
-async function getCandidateRoutes(
+export async function getCandidateRoutes(
   db: RouteQueryExecutor, startId: string, endId: string, requested: number,
   preferredIds: string[],
+  endpoints?: { firstCable: string; lastCable: string; startMeters?: number; endMeters?: number },
 ) {
-  const rows = await loadCandidateCables(db, startId, endId);
+  const rows = await loadCandidateCables(db, startId, endId, !endpoints, Boolean(endpoints));
   type Edge = { id: string; name: string; a: string; b: string; length: number; startMeters: number; endMeters: number };
   const edges: Edge[] = [];
   for (const { id, name, a, b, length, access } of rows) {
     const points = [...(a ? [{ node: a, fraction: 0 }] : []), ...(b ? [{ node: b, fraction: 1 }] : [])];
     for (const point of access ?? []) {
+      if (point.fraction == null) continue;
       if (points.some(({ node }) => node === point.node)) continue;
       const measure = point.fraction * length;
-      if (measure > 25 && measure < length - 25) points.push(point);
+      if (endpoints || (measure > 25 && measure < length - 25)) points.push(point);
     }
+    for (const anchor of endpoints ? [
+      { cable: endpoints.firstCable, node: startId, meters: endpoints.startMeters },
+      { cable: endpoints.lastCable, node: endId, meters: endpoints.endMeters },
+    ] : []) {
+      if (id !== anchor.cable || anchor.meters === undefined || anchor.meters < 0 || anchor.meters > length) continue;
+      const index = points.findIndex(point => point.node === anchor.node);
+      if (index >= 0) points.splice(index, 1);
+      points.push({ node: anchor.node, fraction: anchor.meters / length });
+    }
+    if (endpoints) points.sort((a, b) => a.fraction - b.fraction);
     for (const [index, from] of points.entries()) {
-      for (const to of points.slice(index + 1)) {
+      const nextIndex = endpoints ? points.findIndex((point, i) => i > index && point.fraction > from.fraction) : index + 1;
+      if (nextIndex < 0) continue;
+      for (const to of points.slice(nextIndex)) {
+        if (endpoints && to.fraction !== points[nextIndex].fraction) break;
         const distance = Math.abs(to.fraction - from.fraction) * length;
         if (from.node !== to.node && distance > 0) edges.push({ id, name, a: from.node, b: to.node, length: distance,
           startMeters: Math.min(from.fraction, to.fraction) * length,
@@ -1519,17 +1550,20 @@ async function getCandidateRoutes(
     }
   }
   const capacity = new Map(rows.map((cable) => [cable.id, cable.available]));
-  const findRoute = (eligibleEdges: Set<Edge> | null, orderedIds: string[] = []) => {
+  const findRoute = (eligibleEdges: Set<Edge> | null, orderedIds: string[] = [], excludedJunction?: string) => {
     const queue = [{ node: startId, cables: [] as Edge[], junctionIds: [] as string[], length: 0, cableCount: 0 }];
     const visited = new Set<string>();
     while (queue.length) {
-      queue.sort((a, b) => a.length - b.length);
+      queue.sort((a, b) => (endpoints ? a.cableCount - b.cableCount : 0) || a.length - b.length);
       const current = queue.shift()!;
-      const state = orderedIds.length ? JSON.stringify([current.node, current.cableCount]) : current.node;
+      const state = orderedIds.length || endpoints
+        ? JSON.stringify([current.node, orderedIds.length ? current.cableCount : 0, current.cables.at(-1)?.id])
+        : current.node;
       if (visited.has(state)) continue;
       visited.add(state);
       if (current.node === endId) {
-        if (orderedIds.length && current.cableCount !== orderedIds.length) continue;
+        if ((orderedIds.length && current.cableCount !== orderedIds.length) ||
+          (endpoints && current.cables.at(-1)?.id !== endpoints.lastCable)) continue;
         const cables = current.cables.filter((cable, index, all) => index === 0 || cable.id !== all[index - 1].id);
         const cableIds = cables.map((cable) => cable.id);
         const spans = current.cables.reduce<{ cableId: string; startMeters: number; endMeters: number }[]>((parts, edge) => {
@@ -1550,9 +1584,11 @@ async function getCandidateRoutes(
         };
       }
       for (const cable of adjacent.get(current.node) ?? []) {
+        if (endpoints && !current.cableCount && cable.id !== endpoints.firstCable) continue;
         if (eligibleEdges && !eligibleEdges.has(cable)) continue;
         const node = cable.a === current.node ? cable.b : cable.a;
         const sameCable = cable.id === current.cables.at(-1)?.id;
+        if (!sameCable && current.cableCount > 0 && current.node === excludedJunction) continue;
         const cableCount = current.cableCount + (sameCable ? 0 : 1);
         if (orderedIds.length && orderedIds[cableCount - 1] !== cable.id) continue;
         const junctionIds = !sameCable && current.cableCount > 0
@@ -1565,6 +1601,10 @@ async function getCandidateRoutes(
   };
   const primary = findRoute(null);
   if (!primary) return [];
+  if (endpoints) {
+    const alternatives = primary.junctionIds.slice(0, 3).map(junction => findRoute(null, [], junction));
+    return [primary, ...alternatives].filter(route => route !== null);
+  }
   let alternative: ReturnType<typeof findRoute> = null;
   if (primary.cableIds.some((id) => (capacity.get(id) ?? 0) < requested)) {
     const edgeCapacity = await allocateCapacitySpans(db, edges.map((edge) => ({
@@ -1600,7 +1640,7 @@ async function getConfirmedRouteOptions(queryable: RouteQueryExecutor, startId: 
   `);
   const { rows: allocations } = await queryable.query<{ coreId: number; startMeters: number; endMeters: number }>(`
     SELECT core_id::int AS "coreId",start_m::float8 AS "startMeters",end_m::float8 AS "endMeters"
-    FROM booking_core_sections WHERE status IN ('Booked','Used')
+    FROM network_core_section_usage WHERE status IN ('Booked','Used')
   `);
   const topology = buildRecordedTopology(topologyCores, connections, allocations);
   const paths = findCorePaths(
@@ -1672,7 +1712,7 @@ export async function allocateWaiting(client: PoolClient, segmentId: string, _ac
           UNION ALL SELECT b.segment_id,b.cores WHERE NOT EXISTS (SELECT 1 FROM booking_segments s WHERE s.booking_id=b.id)
         ) requested WHERE (SELECT count(*) FROM network_cores c
           WHERE c.asset_id=requested.segment_id AND c.status='Available'
-            AND NOT EXISTS (SELECT 1 FROM booking_core_sections section
+            AND NOT EXISTS (SELECT 1 FROM network_core_section_usage section
               WHERE section.core_id=c.id AND section.status IN ('Booked', 'Used'))) < requested.cores
       )`, [segmentId]);
   for (const booking of rows) {

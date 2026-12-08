@@ -47,14 +47,13 @@ export async function inventory(client: PoolClient, assetId: string) {
   const config = (asset.attributes?.__tubeConfig as TubeConfig | undefined) ?? globalConfig;
   const { rows: cores } = await client.query(
     `SELECT c.id,c.core_number AS "coreNumber",s.status,c.status AS "inventoryStatus",
-      i.checked_at AS "checkedAt",i.checked_by AS "checkedBy",
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id',e.id,'side',e.side,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
         'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),
         'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,
         'connectionType',e.connection_type,'portReference',e.port_reference,
         'connectionGroupId',e.connection_group_id,'verificationStatus',e.verification_status,
-        'peerSegmentId',p.asset_id,'peerSegmentName',pa.name,'peerCoreNumber',p.core_number,
+        'peerSegmentId',p.asset_id,'peerSegmentName',COALESCE(NULLIF(NULLIF(btrim(pa.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(pa.attributes->>'ID Aset'),''),'-'),pa.name),'peerCoreNumber',p.core_number,
         'peerSide',e.peer_side,'peerRouteMeasureM',e.peer_route_measure_m,
         'peerRoutePhysicalSide',e.peer_route_physical_side,
         'peerConfig',pa.attributes->'__tubeConfig',
@@ -69,18 +68,17 @@ export async function inventory(client: PoolClient, assetId: string) {
         LEFT JOIN network_cores p ON p.id=e.peer_core_id LEFT JOIN network_assets pa ON pa.id=p.asset_id
         WHERE e.core_id=c.id),'[]') AS connections,
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
-        'bookingId',b.id,'customer',b.customer,'status',bs.status,
+        'bookingId',b.id,'customer',COALESCE(b.customer,'Rute core'),'status',bs.status,
         'startMeters',bs.start_m,'endMeters',bs.end_m,
         'geometry',ST_AsGeoJSON(ST_LineSubstring(cable.geometry,
           LEAST(1,GREATEST(0,bs.start_m/NULLIF(ST_Length(cable.geometry::geography),0))),
           LEAST(1,GREATEST(0,bs.end_m/NULLIF(ST_Length(cable.geometry::geography),0)))))::json) ORDER BY bs.start_m)
-        FROM booking_core_sections bs JOIN bookings b ON b.id=bs.booking_id
+        FROM network_core_section_usage bs LEFT JOIN bookings b ON b.id=bs.booking_id
         JOIN network_assets cable ON cable.id=c.asset_id
         WHERE bs.core_id=c.id AND bs.status IN ('Booked','Used')),'[]') AS allocations,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('bookingId',b.id,'customer',b.customer,'status',b.status))
         FROM booking_cores bc JOIN bookings b ON b.id=bc.booking_id WHERE bc.core_id=c.id AND b.status IN ('Booked','Used')),'[]') AS "legacyBookings"
      FROM network_cores c LEFT JOIN network_core_booking_status s ON s.id=c.id
-     LEFT JOIN network_core_inspections i ON i.core_id=c.id
      WHERE c.asset_id=$1 ORDER BY c.core_number`, [assetId]);
   const { rows: endpoints } = await client.query(
     `SELECT e.side,e.node_asset_id AS "nodeAssetId",n.name,ST_X(n.geometry) AS longitude,

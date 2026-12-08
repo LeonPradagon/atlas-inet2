@@ -1,9 +1,10 @@
-import { ApiUnauthorizedResponse, ApiForbiddenResponse } from "@nestjs/swagger";
+import { ApiUnauthorizedResponse, ApiForbiddenResponse, ApiOkResponse, ApiCreatedResponse } from "@nestjs/swagger";
 import type { IncomingMessage } from "node:http";
 import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Delete,
   Get,
   Inject,
@@ -612,6 +613,35 @@ export class AtlasController {
   async coreEndpoints(@Req() req: IncomingMessage, @Param("id") id: string) {
     await this.auth.requireUser(req);
     return this.atlas.listCoreEndpoints(id);
+  }
+
+  @Get("assets/:id/cores/corridor")
+  @ApiOkResponse({ schema: { type: "object", description: "Cable revision, ordered point candidates, core inventory, occupied ranges and existing physical connections." } })
+  async coreCorridor(@Req() req: IncomingMessage, @Param("id") id: string,
+    @Query("from") from?: string, @Query("destinationId") destinationId?: string, @Query("to") to?: string) {
+    await this.auth.requireUser(req);
+    if (from && destinationId && to) return this.atlas.planCoreCorridor(id, from, destinationId, to);
+    return this.atlas.getCoreCorridor(id);
+  }
+
+  @Post("assets/:id/cores/corridor")
+  @ApiBody({ schema: {
+    type: "object", required: ["from", "to", "cores", "replaceGroups"],
+    properties: {
+      from: { type: "string" }, to: { type: "string" }, revision: { type: "integer" },
+      destinationId: { type: "string" }, routeId: { type: "string" },
+      revisions: { type: "object", additionalProperties: { type: "integer" } },
+      cores: { type: "array", items: { type: "array", items: { type: "integer" } } },
+      replaceGroups: { type: "array", items: { type: "string", format: "uuid" } },
+    },
+  } })
+  @ApiCreatedResponse({ schema: { type: "object", properties: {
+    saved: { type: "boolean" }, allocations: { type: "integer" }, splices: { type: "integer" },
+  } } })
+  async saveCoreCorridor(@Req() req: IncomingMessage, @Param("id") id: string, @Body() body: unknown) {
+    const user = await this.auth.requireUser(req);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Hanya admin yang dapat menyimpan sambungan beberapa ruas.");
+    return this.atlas.saveCoreCorridor(id, user.id, body);
   }
 
   @Get("assets/:id/cores/route-nodes")

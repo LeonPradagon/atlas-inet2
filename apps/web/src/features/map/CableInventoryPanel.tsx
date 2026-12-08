@@ -1,67 +1,62 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, networkQueryKeys } from "../../lib/api";
-import { confirmAction } from "../../lib/dialogs";
-import { coreReference, readableAssetName, readableCoreReference, tubeSwatch } from "../../lib/core-reference";
-import { CoreConnectionEditor } from "./CoreConnectionEditor";
+import { coreReference, readableAssetName, tubeSwatch } from "../../lib/core-reference";
 import { CableEndpointSettings } from "./CableEndpointSettings";
 import { CoreSegmentMap } from "./CoreSegmentMap";
-import type { CableInventory, CoreConnection, InventoryCore } from "./cableInventoryTypes";
+import type { CableInventory, CoreConnection } from "./cableInventoryTypes";
 
 const statuses = { Available: "Tersedia", Booked: "Dibooking", Used: "Terpakai" };
 const badgeClass = { Available: "text-bg-success", Booked: "text-bg-warning", Used: "text-bg-primary" };
 
-function ConnectionSummary({ connection }: { connection: CoreConnection }) {
-  const isMidspan = connection.side === "R";
-  const routeMeasure = Number(connection.routeMeasureM);
-  const peerCore = connection.peerReference
-    ? readableCoreReference(connection.peerReference)
-    : connection.peerCoreNumber != null ? `Core ${connection.peerCoreNumber}` : null;
+function ConnectionSummary({ connections, lengthMeters }: {
+  connections: CoreConnection[];
+  lengthMeters: number;
+}) {
+  if (!connections.length) return <span className="text-body-secondary">Belum tercatat</span>;
 
-  return (
-    <div className="cable-connection-summary">
-      <div className="cable-connection-node">
-        <div>
-          <span className="cable-connection-location-label">{isMidspan ? "Titik sambung" : `Ujung ${connection.side}`}</span>
-          <strong className="cable-connection-asset">{readableAssetName(connection.nodeAssetName)}</strong>
-          {isMidspan && <span className="cable-connection-position">{Number.isFinite(routeMeasure) ? `${routeMeasure.toFixed(1)} m dari ujung A` : "Posisi belum tercatat"}</span>}
-        </div>
-      </div>
-      {connection.peerSegmentName ? (
-        <div className="cable-connection-node cable-connection-node-peer">
-          <div>
-            <span className="cable-connection-location-label">Kabel tujuan</span>
-            <strong className="cable-connection-asset">{readableAssetName(connection.peerSegmentName)}</strong>
-            {peerCore && <span className="cable-connection-core-badge">{peerCore}</span>}
-          </div>
-        </div>
-      ) : connection.connectionType === "device_port" ? (
-        <div className="cable-connection-node cable-connection-node-ending">
-          <div><span className="cable-connection-location-label">Perangkat tujuan</span><strong className="cable-connection-ending">Port {connection.portReference || "belum tercatat"}</strong></div>
-        </div>
-      ) : (
-        <div className="cable-connection-node cable-connection-node-ending">
-          <div><span className="cable-connection-location-label">Kondisi sambungan</span><strong className="cable-connection-ending">Berakhir di aset ini</strong></div>
-        </div>
-      )}
-    </div>
-  );
+  const locations = new Map<string, { name?: string; meters: number }>();
+  const peersByDirection = new Map<string, Set<string>>();
+  for (const connection of connections) {
+    const meters = connection.side === "A" ? 0
+      : connection.side === "B" ? lengthMeters : connection.routeMeasureM;
+    locations.set(connection.nodeAssetId, {
+      name: connection.nodeAssetName,
+      meters: meters ?? Number.NaN,
+    });
+    if (connection.connectionType !== "splice" || !connection.peerSegmentId || !connection.peerCoreNumber) continue;
+    const direction = JSON.stringify([connection.nodeAssetId, connection.side, connection.routePhysicalSide]);
+    const peers = peersByDirection.get(direction) ?? new Set<string>();
+    peers.add(JSON.stringify([connection.peerSegmentId, connection.peerCoreNumber, connection.peerSide,
+      connection.peerRouteMeasureM, connection.peerRoutePhysicalSide]));
+    peersByDirection.set(direction, peers);
+  }
+
+  const branches = [...peersByDirection.values()].reduce((count, peers) => count + (peers.size > 1 ? peers.size : 0), 0);
+  const ordered = [...locations.values()].sort((a, b) => a.meters - b.meters);
+  const first = ordered[0];
+  const last = ordered.at(-1);
+  const hasRange = !branches && first?.name && last?.name &&
+    ordered.every(point => Number.isFinite(point.meters)) && first.meters < last.meters;
+
+  return <div className="cable-core-connection-summary">
+    <strong>{locations.size} titik sambung{branches > 0 && ` · ${branches} cabang`}</strong>
+    {hasRange && <small className="d-block text-body-secondary">
+      {readableAssetName(first.name)} → {readableAssetName(last.name)}
+    </small>}
+  </div>;
 }
 
-export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialCore }: {
-  assetId: string; tab: "tube" | "details"; onChangeTab: (tab: "tube" | "details") => void; admin: boolean;
+export function CableInventoryPanel({ assetId, tab, admin, initialCore }: {
+  assetId: string; tab: "tube" | "details"; admin: boolean;
   initialCore?: number;
 }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ["cable-inventory", assetId], queryFn: () => api<CableInventory>(`/assets/${assetId}/cores/inventory`) });
-  const [edit, setEdit] = useState<{ data: CableInventory; core: InventoryCore }>();
-  const [mapCore, setMapCore] = useState<number>();
+  const [mapCore, setMapCore] = useState<{ number: number; edit: boolean }>();
   const [status, setStatus] = useState("all");
   const [tube, setTube] = useState(1);
-  const [source, setSource] = useState("Survei lapangan");
-  const [note, setNote] = useState("");
   const endpointHeading = useRef<HTMLDivElement>(null);
-  const editorHeading = useRef<HTMLDivElement>(null);
   const openedInitialCore = useRef(false);
   useEffect(() => {
     const data = query.data;
@@ -70,11 +65,8 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
     if (!core) return;
     openedInitialCore.current = true;
     setTube(core.tube);
-    setEdit({ data, core });
+    setMapCore({ number: core.coreNumber, edit: true });
   }, [admin, initialCore, query.data, tab]);
-  useEffect(() => {
-    if (edit) editorHeading.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [edit]);
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["cable-inventory"] }),
@@ -82,27 +74,12 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
       client.invalidateQueries({ queryKey: ["core-endpoints"] }),
     ]);
   };
-  const mark = useMutation({
-    meta: { successNotice: "Pemeriksaan core tersimpan.", errorNotice: "Pemeriksaan gagal disimpan." },
-    mutationFn: (numbers: number[]) => api(`/assets/${assetId}/cores/inspections`, {
-      method: "POST", data: { coreNumbers: numbers, expectedRevision: query.data?.revision },
-    }), onSuccess: refresh,
-  });
-  const verify = useMutation({
-    meta: { successNotice: "Kabel berhasil diverifikasi.", errorNotice: "Verifikasi gagal." },
-    mutationFn: () => api(`/assets/${assetId}/cores/verify`, {
-      method: "POST", data: { source, note, expectedRevision: query.data?.revision },
-    }), onSuccess: refresh,
-  });
   if (query.isPending) return <p className="small" role="status">Memuat tube dan core…</p>;
   if (query.isError) return <div role="alert"><p>Data tube dan core gagal dimuat.</p><button className="btn btn-outline-primary" type="button" onClick={() => void query.refetch()}>Muat ulang</button></div>;
   const data = query.data;
   const groups = [...new Set(data.cores.map(core => core.tube))];
   const activeTube = groups.includes(tube) ? tube : groups[0];
   const visible = data.cores.filter(core => core.tube === activeTube && (status === "all" || core.status === status));
-  const checked = data.cores.filter(core => core.checkedAt).length;
-  const verification = data.attributes.__coreUsageVerification as { verified?: boolean; reviewRequired?: boolean; verifiedAt?: string; source?: string } | undefined;
-  const goEndpoints = () => { setEdit(undefined); onChangeTab("details"); requestAnimationFrame(() => endpointHeading.current?.scrollIntoView({ block: "start", behavior: "smooth" })); };
   return (
     <>
       <div hidden={tab !== "tube"} role="tabpanel" id="map-cable-panel-tube" aria-labelledby="map-cable-tab-tube">
@@ -121,11 +98,6 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
               <option value="all">Semua status</option>{Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <button className="btn btn-sm btn-outline-primary" type="button" disabled={mark.isPending || !visible.length || Boolean(edit)}
-            onClick={async () => { if (await confirmAction(`Konfirmasi ${visible.length} core yang ditampilkan sudah diperiksa sesuai catatan lapangan?`)) mark.mutate(visible.map(core => core.coreNumber)); }}>
-            Tandai core yang ditampilkan sudah diperiksa
-          </button>
-          <span className="cable-inventory-inspection small text-body-secondary">{checked} dari {data.cores.length} core sudah diperiksa</span>
         </div>
         <div className="table-responsive">
           <table className="table table-hover align-middle cable-core-table">
@@ -133,29 +105,26 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
               <col className="cable-core-col-name" />
               <col className="cable-core-col-status" />
               <col className="cable-core-col-connection" />
-              <col className="cable-core-col-inspection" />
               <col className="cable-core-col-actions" />
             </colgroup>
-            <thead><tr><th>Core</th><th>Pemakaian</th><th>Hubungan core</th><th>Pemeriksaan</th><th>Aksi</th></tr></thead>
+            <thead><tr><th>Core</th><th>Pemakaian</th><th>Hubungan core</th><th>Aksi</th></tr></thead>
             <tbody>{visible.map(core => <tr key={core.id}>
               <th scope="row"><span className="tube-color-swatch" style={{ backgroundColor: tubeSwatch(core.tubeColor) }} />{coreReference(core.coreNumber, data.config).label}</th>
               <td><span className={`badge ${badgeClass[core.status]}`}>{statuses[core.status]}</span></td>
-              <td>{core.connections.length
-                ? <div className="cable-connection-list">{core.connections.map(entry => <ConnectionSummary key={entry.id} connection={entry} />)}</div>
-                : <span className="text-body-secondary">Belum tercatat</span>}</td>
-              <td className="small">{core.checkedAt ? "Sudah diperiksa" : "Belum diperiksa"}</td>
+              <td><ConnectionSummary connections={core.connections} lengthMeters={data.lengthMeters} /></td>
               <td><div className="cable-core-actions">
-                <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => setEdit({ data, core })}>Edit sambungan</button>
-                <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => setMapCore(core.coreNumber)}>Lihat di peta</button>
-                {!core.checkedAt && <button className="btn btn-sm btn-outline-secondary" type="button" disabled={mark.isPending || Boolean(edit)}
-                  onClick={() => mark.mutate([core.coreNumber])}>Sudah diperiksa</button>}
+                <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => setMapCore({
+                  number: core.coreNumber, edit: admin || core.status === "Available",
+                })}>{admin || core.status === "Available" ? "Atur sambungan di peta" : "Lihat di peta"}</button>
+                {(admin || core.status === "Available") && (
+                  <button className="btn btn-sm btn-outline-secondary" type="button"
+                    onClick={() => setMapCore({ number: core.coreNumber, edit: false })}>Lihat di peta</button>
+                )}
               </div></td>
             </tr>)}</tbody>
           </table>
         </div>
         {!visible.length && <p className="small" role="status">Tidak ada core sesuai pilihan.</p>}
-        {edit && <div ref={editorHeading}><CoreConnectionEditor key={`${edit.core.id}-${edit.data.revision}`} inventory={edit.data} core={edit.core} admin={admin}
-          onCancel={() => setEdit(undefined)} onSetEndpoints={goEndpoints} onSaved={async () => { await refresh(); setEdit(undefined); }} /></div>}
       </div>
       <div hidden={tab !== "details"} role="tabpanel" id="map-cable-panel-details" aria-labelledby="map-cable-tab-details">
         <p className="small text-body-secondary">Susunan mengikuti template global{data.config.confirmed ? "" : " (template awal)"}. Kabel ini dapat memiliki pengaturan khusus.</p>
@@ -165,26 +134,7 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
               {(["A", "B"] as const).map(side => <p className="small" key={side}>Ujung {side}: {readableAssetName(data.endpoints.find(entry => entry.side === side)?.name)}</p>)}
               <small>Hubungi admin untuk mengatur aset ujung kabel.</small></section>}
         </div>
-        <section className="cable-inventory-section">
-          <h4 className="h6">Pemeriksaan kabel</h4>
-          <p className="small">{verification?.reviewRequired ? "Perlu diperiksa ulang" : verification?.verified ? "Terverifikasi" : "Belum diverifikasi"}. Diperiksa {checked} dari {data.cores.length} core.</p>
-          {verification?.verifiedAt && <p className="small text-body-secondary">Pemeriksaan sebelumnya pada {new Date(verification.verifiedAt).toLocaleString("id-ID")} (Sumber: {verification.source})</p>}
-          <div className="cable-inventory-columns">
-            <label className="form-label">Sumber pemeriksaan
-              <select className="form-select form-select-sm" value={source} onChange={event => setSource(event.target.value)}>
-                <option>Survei lapangan</option><option>Data operasional</option><option>Dokumen inventaris</option>
-              </select>
-            </label>
-            <label className="form-label">Catatan pemeriksaan
-              <input className="form-control form-control-sm" maxLength={500} value={note} onChange={event => setNote(event.target.value)} />
-            </label>
-          </div>
-          <button className="btn btn-outline-primary mt-2" type="button" disabled={!data.cores.length || checked !== data.totalCores || verify.isPending || Boolean(edit)}
-            onClick={() => verify.mutate()}>Verifikasi kabel</button>
-          {checked !== data.totalCores && <small className="d-block mt-1">Periksa dan tandai setiap core di tab Tube & Core sebelum memverifikasi kabel.</small>}
-        </section>
       </div>
-      {(mark.isError || verify.isError) && <p className="small text-danger" role="alert">{mark.error?.message ?? verify.error?.message}</p>}
       <div className="d-flex justify-content-end my-3">
         <button
           aria-label="Muat ulang data core"
@@ -201,7 +151,8 @@ export function CableInventoryPanel({ assetId, tab, onChangeTab, admin, initialC
           )}
         </button>
       </div>
-      {mapCore !== undefined && <CoreSegmentMap assetId={assetId} initialCore={mapCore} admin={admin} onClose={() => setMapCore(undefined)} />}
+      {mapCore && <CoreSegmentMap assetId={assetId} initialCore={mapCore.number} startInEditMode={mapCore.edit}
+        admin={admin} onClose={() => setMapCore(undefined)} />}
     </>
   );
 }
