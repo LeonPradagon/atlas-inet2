@@ -406,7 +406,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       };
       const allocations = route.allocations;
       const status = route.meetsRequest ? "Pending Approval" : "Waiting List";
-      const id = `BKG-${randomUUID().toUpperCase()}`;
+      const id = randomUUID();
       const firstCableId = route.cableIds[0];
       const totalLength = route.lengthMeters;
       await client.query(`
@@ -783,7 +783,7 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       // Preserve the established legacy flow: every valid request is reviewed
       // by an admin first; capacity is decided atomically at approval time.
       const status = "Pending Approval";
-      const id = `BKG-${randomUUID().toUpperCase()}`;
+      const id = randomUUID();
       await tx.insert(bookings).values({
         cores,
         customer,

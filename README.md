@@ -32,6 +32,8 @@ Buka <http://localhost:5176>. Backend menjalankan migrasi saat startup. Isi kred
 
 Skema Drizzle ada di `apps/server/src/database/schema.ts`. Untuk mengubah tabel, edit file itu lalu jalankan `make db-generate`; drizzle-kit menulis file SQL bertimestamp ke `apps/server/src/database/migrations`, dan backend menerapkannya saat startup (atau lewat `make db-migrate`). Jangan memakai `drizzle-kit push` atau `drizzle-kit migrate` karena keduanya melewati tabel `schema_migrations`. Query baru dapat memakai `Database.orm` (Drizzle); query SQL lama tetap berjalan lewat `Database.query`.
 
+Untuk entitas bisnis baru, gunakan UUID sebagai nilai ID dan `gen_random_uuid()` sebagai default database bila kolom mendukung tipe PostgreSQL `uuid`. Di skema Drizzle, gunakan `uuid().defaultRandom().primaryKey()`. Better Auth memakai ID teks opaque sesuai adapter dan tidak mengikuti aturan UUID entitas bisnis. Kode wilayah mempertahankan `code`; nomor core dan log internal memakai ID angka sesuai fungsinya. ID booking baru berupa UUID; ID booking lama tetap berlaku.
+
 ## Menjalankan stack Docker
 
 Compose hanya menyalakan PostGIS secara default. Untuk menjalankan stack Compose lengkap (frontend, backend, PostGIS):

@@ -854,6 +854,10 @@ export function MapPage() {
               item.companies?.includes(selectedCompanyValue)
           )
   );
+  const canSelectCompanyPackages =
+    Boolean(selectedCompanyValue) &&
+    selectedCompanyValue !== "__multiple__" &&
+    companyPackages.length > 0;
   const visiblePackageIds = companyPackages.map((item) => item.id);
   const allVisiblePackagesSelected =
     visiblePackageIds.length > 0 &&
@@ -3002,21 +3006,9 @@ export function MapPage() {
                 >
                   Pilih perusahaan
                 </label>
-                <button
-                  aria-label="Riwayat proses impor"
-                  className="map-package-history"
-                  onClick={() => {
-                    setShowImportHistory(true);
-                    void mapImportsQuery.refetch();
-                  }}
-                  title="Riwayat proses impor"
-                  type="button"
-                >
-                  <i aria-hidden="true" className="bi bi-clock-history" />
-                </button>
               </header>
               <select
-                className="form-select form-select-sm mb-2"
+                className="form-select form-select-sm map-package-control"
                 disabled={
                   (mapImportsQuery.isPending && !mapImportsQuery.data) ||
                   (mapImportsQuery.isError && !mapImportsQuery.data) ||
@@ -3058,41 +3050,50 @@ export function MapPage() {
                   </option>
                 )}
               </select>
-              {mapImportsQuery.isError && !mapImportsQuery.data && (
-                <small className="d-flex align-items-center gap-2 mb-2 text-danger">
-                  Daftar perusahaan gagal dimuat.
-                  <button
-                    className="btn btn-sm btn-outline-primary"
-                    onClick={() => void mapImportsQuery.refetch()}
-                    type="button"
-                  >
-                    Coba lagi
-                  </button>
-                </small>
-              )}
-              {!mapImportsQuery.isPending &&
-                !mapImportsQuery.isError &&
-                !importPackages.length && (
-                  <small className="d-block mb-2 text-muted">
-                    Belum ada paket KMZ. Impor file untuk memulai.
-                  </small>
-                )}
             </div>
             <div className="map-package-field">
-              <div className="form-label fw-semibold text-uppercase mb-1">
-                Pilih paket KMZ
-              </div>
+              <header>
+                <span className="form-label fw-semibold text-uppercase mb-0">
+                  Paket jaringan
+                </span>
+                <button
+                  aria-label="Riwayat proses impor"
+                  className="map-package-history"
+                  onClick={() => {
+                    setShowImportHistory(true);
+                    void mapImportsQuery.refetch();
+                  }}
+                  title="Riwayat proses impor"
+                  type="button"
+                >
+                  <i aria-hidden="true" className="bi bi-clock-history" />
+                </button>
+              </header>
               <details
                 onToggle={(event) => {
+                  if (event.currentTarget.open && !canSelectCompanyPackages) {
+                    event.currentTarget.open = false;
+                    return;
+                  }
                   if (!event.currentTarget.open && pendingImportIds !== null) {
                     applyPendingMapPackages();
                   }
                 }}
                 ref={packageMenuRef}
               >
-                <summary className="form-select form-select-sm">
+                <summary
+                  aria-disabled={!canSelectCompanyPackages}
+                  className={`form-select form-select-sm map-package-control map-package-trigger ${canSelectCompanyPackages ? "" : "is-disabled"}`}
+                  onClick={(event) => {
+                    if (!canSelectCompanyPackages) event.preventDefault();
+                  }}
+                  tabIndex={canSelectCompanyPackages ? 0 : -1}
+                >
                   <span title={activeImportPackage?.name}>
-                    {activeImportPackage?.name ?? "Pilih paket KMZ"}
+                    {activeImportPackage?.name ??
+                      (selectedCompanyValue
+                        ? "Tidak ada paket tersedia"
+                        : "Pilih perusahaan terlebih dahulu")}
                   </span>
                 </summary>
                 <div className="map-package-menu">
@@ -3191,7 +3192,6 @@ export function MapPage() {
                     })}
                 </div>
               </details>
-              <small className="d-block mt-1 text-muted">Perubahan diterapkan saat daftar ditutup.</small>
               {selectedImportPackages.length > 0 && (
                 <small className="map-package-summary">
                   {selectedImportPackages.length} paket ditampilkan, paket aktif
@@ -3199,6 +3199,30 @@ export function MapPage() {
                 </small>
               )}
             </div>
+            <small className="map-package-guidance">
+              {mapImportsQuery.isError && !mapImportsQuery.data ? (
+                <>
+                  Daftar perusahaan dan paket gagal dimuat.{" "}
+                  <button
+                    className="btn btn-sm btn-outline-primary"
+                    onClick={() => void mapImportsQuery.refetch()}
+                    type="button"
+                  >
+                    Coba lagi
+                  </button>
+                </>
+              ) : mapImportsQuery.isPending && !mapImportsQuery.data ? (
+                "Memuat daftar perusahaan dan paket jaringan…"
+              ) : !importPackages.length ? (
+                "Belum ada paket jaringan. Impor data KML atau KMZ untuk memulai."
+              ) : !selectedCompanyValue || selectedCompanyValue === "__multiple__" ? (
+                "Pilih perusahaan untuk melihat paket jaringan yang tersedia."
+              ) : !companyPackages.length ? (
+                "Belum ada paket jaringan untuk perusahaan ini."
+              ) : (
+                "Daftar paket mengikuti perusahaan yang dipilih. Perubahan diterapkan saat panel paket ditutup."
+              )}
+            </small>
           </section>
           {showImportHistory && (
             <div className="map-import-history-backdrop">
@@ -3324,18 +3348,6 @@ export function MapPage() {
             </div>
           )}
           <div className="map-top-actions">
-            <button
-              className="btn btn-light atlas-choice"
-              disabled={!mapReady || !checklistImportIds.length}
-              onClick={() => {
-                setFileError("");
-                void fitMapToPackages(checklistImportIds);
-              }}
-              type="button"
-            >
-              <i aria-hidden="true" className="bi bi-arrows-fullscreen me-1" />
-              Lihat semua paket terpilih
-            </button>
             <button
               aria-pressed={satelliteEnabled}
               className="btn btn-light atlas-choice"
