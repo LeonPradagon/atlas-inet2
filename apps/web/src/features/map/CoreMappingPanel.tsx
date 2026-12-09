@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { Alert, Button, Card, Col, Collapse, Input, InputNumber, Modal, Row, Select, Space, Spin, Typography } from "antd";
 import { api, type NetworkAssetPage, networkQueryKeys } from "../../lib/api";
 import { readableAssetName } from "../../lib/core-reference";
 
@@ -28,31 +29,35 @@ export function CoreMappingPanel({ segmentId, isAdmin }: { segmentId: string; is
     meta: { successNotice: "Sambungan core berhasil dihapus.", errorNotice: "Tindakan gagal diproses." },
     mutationFn: (id: string) => api(`/assets/${segmentId}/core-mappings/${id}`, { method: "DELETE" }), onSuccess: refresh });
   const valid = Boolean(node && source && /^\d+$/.test(core) && Number(core) > 0 && (kind === "splitter" ? splitter.trim() : peer && /^\d+$/.test(peerCore) && Number(peerCore) > 0));
-  return <section className="border rounded p-3 mt-3" aria-label="Sambungan core">
-    <strong>Sambungan core</strong>
-    <p className="small text-secondary mt-1">Catat sambungan dari survei atau dokumen. Sambungan fisik tidak otomatis berarti core terpakai; verifikasi status core secara terpisah.</p>
-    {mappings.isPending && <small>Memuat sambungan…</small>}
-    {mappings.isError && <small className="text-danger" role="alert">Sambungan tidak dapat dimuat.</small>}
-    {mappings.data?.length === 0 && <small className="d-block">Belum ada sambungan core tercatat.</small>}
-    {mappings.data && <small className="d-block mb-2">{new Set(mappings.data.map((item) => item.cableAId === segmentId ? item.coreA : item.coreB)).size} core kabel ini memiliki catatan sambungan. Jumlah ini bukan jumlah core terpakai.</small>}
-    {mappings.data?.map((item) => <div key={item.id} className="border rounded p-2 mb-2 small">
-      <div>Di titik {readableAssetName(item.nodeName)}, core {item.coreA} pada {readableAssetName(item.cableAName)} terhubung ke {item.splitterInput ? `masukan ${item.splitterInput}` : `core ${item.coreB} pada ${readableAssetName(item.cableBName)}`}.</div>
-      <div>Sumber pemeriksaan: {item.source}{item.note ? `. Catatan: ${item.note}` : ""}</div>
-      {isAdmin && <button className="btn btn-sm btn-outline-danger mt-1" type="button" disabled={remove.isPending} onClick={() => { if (window.confirm("Hapus catatan sambungan ini? Status core tidak berubah.")) remove.mutate(item.id); }}>Hapus catatan</button>}
-    </div>)}
-    {isAdmin && <details className="mt-2"><summary>Tambah sambungan core</summary>
-      <div className="row g-2 mt-1">
-        <div className="col-md-6"><label className="form-label" htmlFor="mapping-kind">Jenis sambungan</label><select id="mapping-kind" className="form-select form-select-sm" value={kind} onChange={(e) => { setKind(e.target.value as "splitter" | "splice"); setNode(""); }}><option value="splitter">Core kabel → masukan splitter ODP</option><option value="splice">Core kabel → core kabel lain</option></select></div>
-        <div className="col-md-6"><label className="form-label" htmlFor="mapping-core">Nomor core kabel ini</label><input id="mapping-core" className="form-control form-control-sm" type="number" min="1" step="1" value={core} onChange={(e) => setCore(e.target.value)} /></div>
-        <div className="col-md-6"><label className="form-label" htmlFor="mapping-node-search">Cari titik terminasi</label><input id="mapping-node-search" className="form-control form-control-sm" value={nodeSearch} onChange={(e) => { setNodeSearch(e.target.value); setNode(""); }} placeholder="Ketik minimal 2 karakter" /><select aria-label="Pilih titik terminasi" className="form-select form-select-sm mt-1" value={node} onChange={(e) => setNode(e.target.value)}><option value="">Pilih titik</option>{nodes.data?.items.map((item) => <option key={item.id} value={item.id}>{readableAssetName(item.name)}{item.area ? `, wilayah ${item.area}` : ""}</option>)}</select>{nodes.isError && <small className="text-danger">Pencarian titik gagal.</small>}</div>
-        {kind === "splitter" ? <div className="col-md-6"><label className="form-label" htmlFor="mapping-splitter">Identitas masukan splitter</label><input id="mapping-splitter" className="form-control form-control-sm" maxLength={80} value={splitter} onChange={(e) => setSplitter(e.target.value)} placeholder="Contoh: SPL-1:8 input 1" /></div> : <><div className="col-md-6"><label className="form-label" htmlFor="mapping-peer-search">Cari kabel lain</label><input id="mapping-peer-search" className="form-control form-control-sm" value={peerSearch} onChange={(e) => { setPeerSearch(e.target.value); setPeer(""); }} placeholder="Ketik minimal 2 karakter" /><select aria-label="Pilih kabel lain" className="form-select form-select-sm mt-1" value={peer} onChange={(e) => setPeer(e.target.value)}><option value="">Pilih kabel</option>{peers.data?.items.filter((item) => item.id !== segmentId).map((item) => <option key={item.id} value={item.id}>{readableAssetName(item.name)} ({item.totalCores} core)</option>)}</select>{peers.isError && <small className="text-danger">Pencarian kabel gagal.</small>}</div><div className="col-md-6"><label className="form-label" htmlFor="mapping-peer-core">Nomor core kabel lain</label><input id="mapping-peer-core" className="form-control form-control-sm" type="number" min="1" step="1" value={peerCore} onChange={(e) => setPeerCore(e.target.value)} /></div></>}
-        <div className="col-md-6"><label className="form-label" htmlFor="mapping-source">Sumber data</label><select id="mapping-source" className="form-select form-select-sm" value={source} onChange={(e) => setSource(e.target.value)}><option value="">Pilih sumber</option><option>Survei lapangan</option><option>Data operasional</option><option>Dokumen inventaris</option></select></div>
-        <div className="col-md-6"><label className="form-label" htmlFor="mapping-note">Catatan (opsional)</label><input id="mapping-note" className="form-control form-control-sm" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-      </div>
-      <button type="button" className="btn btn-outline-primary atlas-secondary-action btn-sm mt-2" disabled={!valid || create.isPending} onClick={() => create.mutate()}>Simpan sambungan</button>
-      {create.isSuccess && <small className="text-success d-block" role="status">Sambungan tersimpan. Status penggunaan core tidak berubah.</small>}
-      {create.error && <small className="text-danger d-block" role="alert">{create.error.message}</small>}
-    </details>}
-    {remove.error && <small className="text-danger d-block" role="alert">{remove.error.message}</small>}
-  </section>;
+  return <Card size="small" className="core-mapping-panel" title="Sambungan core">
+    <Typography.Paragraph type="secondary">Catat sambungan dari survei atau dokumen. Sambungan fisik tidak otomatis berarti core terpakai; verifikasi status core secara terpisah.</Typography.Paragraph>
+    {mappings.isPending && <Spin size="small" tip="Memuat sambungan…" />}
+    {mappings.isError && <Alert type="error" showIcon message="Sambungan tidak dapat dimuat." />}
+    {mappings.data?.length === 0 && <Typography.Text type="secondary">Belum ada sambungan core tercatat.</Typography.Text>}
+    {mappings.data && <Typography.Text className="d-block mb-2" type="secondary">{new Set(mappings.data.map(item => item.cableAId === segmentId ? item.coreA : item.coreB)).size} core kabel ini memiliki catatan sambungan. Jumlah ini bukan jumlah core terpakai.</Typography.Text>}
+    <Space direction="vertical" className="w-100" size="small">
+      {mappings.data?.map(item => <Card key={item.id} size="small" className="core-mapping-row">
+        <Typography.Paragraph className="mb-1">Di titik {readableAssetName(item.nodeName)}, core {item.coreA} pada {readableAssetName(item.cableAName)} terhubung ke {item.splitterInput ? `masukan ${item.splitterInput}` : `core ${item.coreB} pada ${readableAssetName(item.cableBName)}`}.</Typography.Paragraph>
+        <Typography.Text type="secondary">Sumber pemeriksaan: {item.source}{item.note ? `. Catatan: ${item.note}` : ""}</Typography.Text>
+        {isAdmin && <div><Button className="mt-2" size="small" danger disabled={remove.isPending} onClick={() => Modal.confirm({ title: "Hapus catatan sambungan?", content: "Status core tidak berubah.", okText: "Hapus catatan", okButtonProps: { danger: true }, cancelText: "Batal", onOk: () => remove.mutateAsync(item.id) })}>Hapus catatan</Button></div>}
+      </Card>)}
+    </Space>
+    {isAdmin && <Collapse className="mt-3" items={[{ key: "add", label: "Tambah sambungan core", children: <>
+      <Row gutter={[12, 4]}>
+        <Col xs={24} md={12}><label className="form-label">Jenis sambungan</label><Select className="w-100" value={kind} onChange={value => { setKind(value); setNode(""); }} options={[{ value: "splitter", label: "Core kabel → masukan splitter ODP" }, { value: "splice", label: "Core kabel → core kabel lain" }]} /></Col>
+        <Col xs={24} md={12}><label className="form-label">Nomor core kabel ini</label><InputNumber className="w-100" min={1} precision={0} value={core ? Number(core) : undefined} onChange={value => setCore(value == null ? "" : String(value))} /></Col>
+        <Col xs={24} md={12}><label className="form-label">Cari titik terminasi</label><Input placeholder="Ketik minimal 2 karakter" value={nodeSearch} onChange={event => { setNodeSearch(event.target.value); setNode(""); }} /><Select className="w-100 mt-2" aria-label="Pilih titik terminasi" showSearch optionFilterProp="label" loading={nodes.isFetching} value={node || undefined} placeholder="Pilih titik" onChange={setNode} options={nodes.data?.items.map(item => ({ value: item.id, label: `${readableAssetName(item.name)}${item.area ? `, wilayah ${item.area}` : ""}` }))} />{nodes.isError && <Alert className="mt-2" type="error" message="Pencarian titik gagal." />}</Col>
+        {kind === "splitter" ? <Col xs={24} md={12}><label className="form-label">Identitas masukan splitter</label><Input maxLength={80} value={splitter} onChange={event => setSplitter(event.target.value)} placeholder="Contoh: SPL-1:8 input 1" /></Col> : <>
+          <Col xs={24} md={12}><label className="form-label">Cari kabel lain</label><Input placeholder="Ketik minimal 2 karakter" value={peerSearch} onChange={event => { setPeerSearch(event.target.value); setPeer(""); }} /><Select className="w-100 mt-2" aria-label="Pilih kabel lain" showSearch optionFilterProp="label" loading={peers.isFetching} value={peer || undefined} placeholder="Pilih kabel" onChange={setPeer} options={peers.data?.items.filter(item => item.id !== segmentId).map(item => ({ value: item.id, label: `${readableAssetName(item.name)} (${item.totalCores} core)` }))} />{peers.isError && <Alert className="mt-2" type="error" message="Pencarian kabel gagal." />}</Col>
+          <Col xs={24} md={12}><label className="form-label">Nomor core kabel lain</label><InputNumber className="w-100" min={1} precision={0} value={peerCore ? Number(peerCore) : undefined} onChange={value => setPeerCore(value == null ? "" : String(value))} /></Col>
+        </>}
+        <Col xs={24} md={12}><label className="form-label">Sumber data</label><Select className="w-100" value={source || undefined} placeholder="Pilih sumber" onChange={setSource} options={["Survei lapangan", "Data operasional", "Dokumen inventaris"].map(value => ({ value, label: value }))} /></Col>
+        <Col xs={24} md={12}><label className="form-label">Catatan (opsional)</label><Input maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></Col>
+      </Row>
+      <Button className="mt-3" type="primary" disabled={!valid || create.isPending} loading={create.isPending} onClick={() => create.mutate()}>Simpan sambungan</Button>
+      {create.isSuccess && <Alert className="mt-2" type="success" message="Sambungan tersimpan. Status penggunaan core tidak berubah." />}
+      {create.error && <Alert className="mt-2" type="error" showIcon message={create.error.message} />}
+    </> }]} />}
+    {remove.error && <Alert className="mt-2" type="error" showIcon message={remove.error.message} />}
+  </Card>;
 }

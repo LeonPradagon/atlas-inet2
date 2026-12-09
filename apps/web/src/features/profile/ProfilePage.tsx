@@ -1,149 +1,63 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type FormEvent, useRef, useState } from "react";
+import { Alert, Button, Card, Col, Descriptions, Form, Input, Row, Space, Typography } from "antd";
 import { PageHeader } from "../../components/PageHeader";
 import { api } from "../../lib/api";
 
+type PasswordForm = { currentPassword: string; newPassword: string; confirmPassword: string };
+
 export function ProfilePage() {
+  const [form] = Form.useForm<PasswordForm>();
   const { data: user } = useQuery({
     queryKey: ["me"],
     queryFn: () => api<{ name: string; email: string; role: string }>("/me"),
   });
-  const form = useRef<HTMLFormElement>(null);
-  const [validation, setValidation] = useState("");
   const change = useMutation({
     meta: { successNotice: "Kata sandi berhasil diubah.", errorNotice: "Tindakan gagal diproses." },
-
-    mutationFn: (data: { currentPassword: string; newPassword: string }) =>
-      api("/auth/change-password", {
-        method: "POST",
-        data: { ...data, revokeOtherSessions: true },
-      }),
-    onSuccess: () => form.current?.reset(),
+    mutationFn: (data: PasswordForm) => api("/auth/change-password", {
+      method: "POST", data: { currentPassword: data.currentPassword, newPassword: data.newPassword, revokeOtherSessions: true },
+    }),
+    onSuccess: () => form.resetFields(),
   });
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setValidation("");
-    change.reset();
-    const data = new FormData(event.currentTarget);
-    const currentPassword = String(data.get("currentPassword")),
-      newPassword = String(data.get("newPassword"));
-    if (newPassword !== String(data.get("confirmPassword"))) {
-      setValidation("Konfirmasi password harus sama dengan password baru.");
-      return;
-    }
-    if (currentPassword === newPassword) {
-      setValidation("Password baru harus berbeda dari password lama.");
-      return;
-    }
-    change.mutate({ currentPassword, newPassword });
-  }
-  return (
-    <>
-      <PageHeader
-        subtitle="Lihat informasi akun dan kelola password Anda."
-        title="Profil saya"
-      />
-      <div className="row g-4">
-        <div className="col-lg-4">
-          <section className="card panel-card">
-            <div className="card-header">
-              <h3>Informasi akun</h3>
-            </div>
-            <div className="card-body profile-information">
-              <div>
-                <small>Nama</small>
-                <b>{user?.name ?? "Memuat..."}</b>
-              </div>
-              <div>
-                <small>Email</small>
-                <b>{user?.email ?? "—"}</b>
-              </div>
-              <div>
-                <small>Peran</small>
-                <b>{user?.role ?? "—"}</b>
-              </div>
-            </div>
-          </section>
-        </div>
-        <div className="col-lg-8">
-          <section className="card panel-card">
-            <div className="card-header">
-              <div>
-                <h3>Ubah password</h3>
-                <p>Gunakan password baru minimal 12 karakter.</p>
-              </div>
-            </div>
-            <div className="card-body">
-              <form onSubmit={submit} ref={form}>
-                <label className="form-label" htmlFor="current-password">
-                  Password lama
-                </label>
-                <input
-                  autoComplete="current-password"
-                  className="form-control mb-3"
-                  disabled={change.isPending}
-                  id="current-password"
-                  name="currentPassword"
-                  required
-                  type="password"
-                />
-                <label className="form-label" htmlFor="new-password">
-                  Password baru
-                </label>
-                <input
-                  autoComplete="new-password"
-                  className="form-control mb-3"
-                  disabled={change.isPending}
-                  id="new-password"
-                  minLength={12}
-                  name="newPassword"
-                  required
-                  type="password"
-                />
-                <label className="form-label" htmlFor="confirm-password">
-                  Konfirmasi password baru
-                </label>
-                <input
-                  autoComplete="new-password"
-                  className="form-control mb-3"
-                  disabled={change.isPending}
-                  id="confirm-password"
-                  minLength={12}
-                  name="confirmPassword"
-                  required
-                  type="password"
-                />
-                <p className="form-text">
-                  Setelah password diubah, sesi pada perangkat lain akan
-                  ditutup.
-                </p>
-                {(validation || change.isError) && (
-                  <div className="alert alert-danger" role="alert">
-                    {validation ||
-                      (change.error instanceof Error
-                        ? change.error.message
-                        : "Password tidak dapat diubah.")}
-                  </div>
-                )}
-                {change.isSuccess && (
-                  <div className="alert alert-success" role="status">
-                    Password berhasil diubah.
-                  </div>
-                )}
-                <div className="d-flex justify-content-end">
-                  <button
-                    className="btn btn-outline-primary atlas-secondary-action"
-                    disabled={change.isPending}
-                    type="submit"
-                  >
-                    {change.isPending ? "Menyimpan..." : "Simpan password"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </section>
-        </div>
-      </div>
-    </>
-  );
+  return <>
+    <PageHeader subtitle="Lihat informasi akun dan kelola password Anda." title="Profil saya" />
+    <Row gutter={[16, 16]}>
+      <Col xs={24} lg={9}>
+        <Card title="Informasi akun" className="panel-card h-100">
+          <Descriptions column={1} size="small">
+            <Descriptions.Item label="Nama">{user?.name ?? "Memuat…"}</Descriptions.Item>
+            <Descriptions.Item label="Email">{user?.email ?? "—"}</Descriptions.Item>
+            <Descriptions.Item label="Peran">{user?.role ?? "—"}</Descriptions.Item>
+          </Descriptions>
+        </Card>
+      </Col>
+      <Col xs={24} lg={15}>
+        <Card title="Ubah password" className="panel-card" extra={<Typography.Text type="secondary">Minimal 12 karakter</Typography.Text>}>
+          <Form form={form} layout="vertical" onFinish={(values) => change.mutate(values)} disabled={change.isPending}>
+            <Form.Item name="currentPassword" label="Password lama" rules={[{ required: true }]}>
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+            <Form.Item name="newPassword" label="Password baru" rules={[
+              { required: true, message: "Masukkan password baru." },
+              { min: 12, message: "Password minimal 12 karakter." },
+              { validator: (_, value) => value && value === form.getFieldValue("currentPassword")
+                ? Promise.reject(new Error("Password baru harus berbeda dari password lama.")) : Promise.resolve() },
+            ]}>
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item name="confirmPassword" label="Konfirmasi password baru" dependencies={["newPassword"]} rules={[
+              { required: true, message: "Konfirmasi password baru." },
+              ({ getFieldValue }) => ({ validator(_, value) { return !value || getFieldValue("newPassword") === value
+                ? Promise.resolve() : Promise.reject(new Error("Konfirmasi password harus sama dengan password baru.")); } }),
+            ]}>
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Typography.Paragraph type="secondary">Setelah password diubah, sesi pada perangkat lain akan ditutup.</Typography.Paragraph>
+            {change.isError && <Alert className="mb-3" type="error" showIcon message={change.error instanceof Error ? change.error.message : "Password tidak dapat diubah."} />}
+            {change.isSuccess && <Alert className="mb-3" type="success" showIcon message="Password berhasil diubah." />}
+            <Space><Button type="primary" htmlType="submit" loading={change.isPending}>Simpan password</Button></Space>
+          </Form>
+        </Card>
+      </Col>
+    </Row>
+  </>;
 }

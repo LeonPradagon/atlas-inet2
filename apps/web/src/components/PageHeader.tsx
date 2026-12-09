@@ -1,3 +1,5 @@
+import { Flex } from "antd";
+
 export function PageHeader({
   title,
   subtitle,
@@ -8,12 +10,12 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="content-heading d-flex align-items-center justify-content-between mb-4 flex-wrap gap-3">
+    <Flex align="center" className="content-heading mb-4" gap={16} justify="space-between" wrap>
       <div>
         <h1>{title}</h1>
         <p className="text-secondary mb-0">{subtitle}</p>
       </div>
       {action}
-    </div>
+    </Flex>
   );
 }

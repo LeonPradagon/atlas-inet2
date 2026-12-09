@@ -36,18 +36,22 @@
 .app-main :is(h1, h2, h3, h4, section[id], .analysis-selected-detail) {
   scroll-margin-top: 88px;
 }
-.analysis-point-editor summary {
+.analysis-point-editor .ant-collapse-header {
   cursor: pointer;
+  padding: 0 !important;
+  align-items: stretch !important;
 }
 .analysis-point-editor .analysis-location-summary {
-  list-style: none;
+  width: 100%;
   padding: 12px 14px;
   border: 1px solid var(--bs-border-color);
   border-radius: 7px;
 }
-
-.analysis-location-summary::-webkit-details-marker {
+.analysis-point-editor .ant-collapse-expand-icon {
   display: none;
+}
+.analysis-point-editor .ant-collapse-content-box {
+  padding: 12px 0 0 !important;
 }
 
 .analysis-location-summary:hover {
@@ -61,11 +65,11 @@
   font-weight: 600;
 }
 
-.analysis-point-editor[open] .analysis-location-chevron {
+.analysis-point-editor .ant-collapse-item-active .analysis-location-chevron {
   transform: rotate(180deg);
 }
 
-.analysis-point-editor summary small {
+.analysis-point-editor .analysis-location-summary small {
   font-size: 12px;
 }
 .location-input-embedded {
@@ -622,4 +626,299 @@ details:not([open]) > :not(summary) { display: none !important; }
   font-size: .875rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+:root a.ant-btn:any-link {
+  text-decoration: none;
+}
+
+.atlas-migrated-table .ant-table-thead > tr > th {
+  font-weight: 600;
+}
+
+.atlas-migrated-table .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+
+.atlas-table-pagination {
+  padding: 12px 0;
+}
+
+@media (max-width: 575px) {
+  .atlas-table-pagination > .flex-grow-1 {
+    order: 3;
+    flex-basis: 100%;
+    text-align: start !important;
+  }
+}
+
+.booking-status-tag.ant-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-inline-end: 0;
+  padding: 2px 8px;
+  white-space: normal;
+}
+
+.activity-row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+}
+
+.booking-activity-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.map-asset-picker-popup {
+  background: var(--bs-body-bg);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 16%);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+}
+
+.map-asset-picker-popup > #map-segment-options {
+  max-height: min(360px, 45vh);
+  overflow: auto;
+}
+
+.map-asset-picker-popup > .asset-pagination {
+  padding-inline: 12px;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+#map-segment-options .segment-item.ant-btn {
+  height: auto;
+  min-height: 52px;
+  padding: 9px 12px;
+  white-space: normal;
+  box-shadow: none;
+}
+
+#map-segment-options .segment-item.ant-btn.selected {
+  box-shadow: inset 3px 0 var(--bs-primary);
+}
+
+#map-segment-options .imported-segment-title {
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+
+#map-segment-options .imported-segment-title > .segment-verification-status,
+#map-segment-options .segment-core-summary-inline {
+  white-space: normal;
+  flex-wrap: wrap;
+}
+
+.atlas-desktop-nav {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .atlas-layout {
+    --atlas-sidebar-width: 224px;
+  }
+
+  .atlas-layout.atlas-sidebar-collapsed {
+    --atlas-sidebar-width: 72px;
+  }
+
+  .atlas-layout.app-wrapper .atlas-sidebar-rail {
+    z-index: 1040;
+    width: var(--atlas-sidebar-width);
+    min-width: 0;
+    max-width: none;
+    padding-inline: 8px;
+    clip-path: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .atlas-layout.app-wrapper .atlas-sidebar-rail,
+    .atlas-layout.app-wrapper .atlas-sidebar-rail .sidebar-corporate-logo {
+      transition: width 240ms cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+    .atlas-layout.app-wrapper:has(.atlas-sidebar-rail) .app-header {
+      transition: left 240ms cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+    .atlas-layout.app-wrapper:has(.atlas-sidebar-rail) .app-main {
+      transition: margin-left 240ms cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+  }
+
+  .atlas-layout.app-wrapper .atlas-sidebar-rail .atlas-sidebar-brand {
+    width: 100%;
+    flex-direction: row;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  .atlas-layout.app-wrapper .atlas-sidebar-rail .sidebar-corporate-logo {
+    width: 160px;
+    height: 44px;
+    flex: 0 0 auto;
+    overflow: hidden;
+    transform: none;
+  }
+
+  .atlas-layout.app-wrapper .atlas-sidebar-rail .sidebar-corporate-logo > .corporate-logo {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 160px;
+    max-width: none;
+    transform: translateY(-50%);
+  }
+
+  .atlas-layout.atlas-sidebar-collapsed .atlas-sidebar-rail .sidebar-corporate-logo {
+    width: 44px;
+    background: transparent;
+  }
+
+  .atlas-sidebar-rail .ant-menu a:any-link {
+    text-decoration: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .atlas-desktop-nav .ant-menu.ant-menu-inline .ant-menu-sub.ant-motion-collapse {
+      transition: height 240ms cubic-bezier(0.25, 0.8, 0.25, 1), opacity 240ms ease !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .atlas-desktop-nav .ant-menu.ant-menu-inline .ant-menu-sub.ant-motion-collapse {
+      transition: none !important;
+    }
+  }
+
+  .atlas-desktop-nav .ant-menu.ant-menu-inline .ant-menu-sub.ant-menu-inline {
+    background: transparent;
+  }
+
+  .atlas-desktop-nav .ant-menu-inline:not(.ant-menu-inline-collapsed) .ant-menu-sub .ant-menu-item {
+    padding-inline-end: 8px;
+  }
+
+  .atlas-desktop-nav .ant-menu-inline:not(.ant-menu-inline-collapsed) .ant-menu-sub .ant-menu-title-content {
+    white-space: normal;
+  }
+
+  .atlas-layout.app-wrapper:has(.atlas-sidebar-rail) .app-header {
+    left: var(--atlas-sidebar-width);
+  }
+
+  .atlas-layout.app-wrapper:has(.atlas-sidebar-rail) .app-main {
+    margin-left: var(--atlas-sidebar-width);
+  }
+
+  .atlas-desktop-nav {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .atlas-desktop-nav .ant-menu {
+    width: 100%;
+    background: transparent;
+  }
+
+  .atlas-desktop-nav .ant-menu-inline-collapsed > :is(.ant-menu-item, .ant-menu-submenu) {
+    width: 100%;
+    margin-inline: 0;
+  }
+
+  .atlas-desktop-nav .ant-menu-inline-collapsed > .ant-menu-item,
+  .atlas-desktop-nav .ant-menu-inline-collapsed > .ant-menu-submenu > .ant-menu-submenu-title {
+    position: relative;
+    width: 100%;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  .atlas-desktop-nav .ant-menu-inline-collapsed > .ant-menu-item > .ant-menu-item-icon,
+  .atlas-desktop-nav .ant-menu-inline-collapsed > .ant-menu-submenu > .ant-menu-submenu-title > .ant-menu-item-icon {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    font-size: 20px;
+    line-height: 1;
+    pointer-events: none;
+  }
+}
+
+
+/* Keep section headings below the page title in the visual hierarchy. */
+:root .panel-card :is(.ant-card-head-title, .card-header) :is(h2, h3, h4) {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+:root .panel-card :is(.ant-card-head-title, .card-header) :is(p, div.ant-typography) {
+  margin: 4px 0 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.atlas-sidebar-white-wordmark {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .atlas-layout:not(.atlas-sidebar-collapsed) .atlas-sidebar-white-wordmark {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    display: block;
+    width: 160px;
+    height: auto;
+    transform: translateY(-50%);
+    filter: brightness(0) invert(1);
+    clip-path: inset(0 0 18% 29%);
+    pointer-events: none;
+  }
+}
+
+.booking-readable-options .ant-select-item-option-content,
+.booking-readable-select .ant-select-selection-item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.booking-readable-select.ant-select-single {
+  height: auto;
+  min-height: 32px;
+}
+
+.booking-readable-select .ant-select-selection-item {
+  padding-block: 4px;
+  line-height: 1.4;
+}
+
+.booking-route-form .form-text {
+  display: block;
+  line-height: 1.45;
+}
+
+@media (max-width: 575px) {
+  .booking-route-form .booking-form-section {
+    padding: 12px;
+  }
+
+  .booking-route-form > .modal-actions {
+    justify-content: flex-start;
+  }
 }

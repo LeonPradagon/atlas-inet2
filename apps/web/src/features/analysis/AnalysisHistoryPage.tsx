@@ -14,9 +14,10 @@ import {
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { DataTableShell } from "../../components/DataTable";
+import { Alert, Button, Card, Select, Spin, Tooltip } from "antd";
+import { DataTable } from "../../components/DataTable";
 import { DetailTable } from "../../components/DetailTable";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import { PageHeader } from "../../components/PageHeader";
 import { TablePagination } from "../../components/TablePagination";
 import { api } from "../../lib/api";
@@ -411,75 +412,23 @@ const dateTime = (value: string) =>
 
 function HoverActionButton({
   label,
-  className,
   disabled,
   onClick,
   children,
+  danger = false,
 }: {
   label: string;
-  className: string;
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
+  danger?: boolean;
 }) {
-  const [position, setPosition] = useState<{
-    left: number;
-    top: number;
-  } | null>(null);
-  const show = (element: HTMLButtonElement) => {
-    const rect = element.getBoundingClientRect();
-    setPosition({
-      left: Math.max(
-        8,
-        Math.min(window.innerWidth - 8, rect.left + rect.width / 2)
-      ),
-      top: rect.top > 48 ? rect.top - 8 : rect.bottom + 8,
-    });
-  };
-  const hide = () => setPosition(null);
   return (
-    <>
-      <button
-        aria-describedby={position ? "history-action-tooltip" : undefined}
-        aria-label={label}
-        className={className}
-        disabled={disabled}
-        onBlur={hide}
-        onClick={onClick}
-        onFocus={(event) => show(event.currentTarget)}
-        onMouseEnter={(event) => show(event.currentTarget)}
-        onMouseLeave={hide}
-        type="button"
-      >
+    <Tooltip title={label}>
+      <Button aria-label={label} danger={danger} disabled={disabled} onClick={onClick} size="small">
         {children}
-      </button>
-      {position &&
-        createPortal(
-          <div
-            id="history-action-tooltip"
-            role="tooltip"
-            style={{
-              position: "fixed",
-              zIndex: 3000,
-              left: position.left,
-              top: position.top,
-              transform: `translate(-50%, ${position.top < 60 ? "0" : "-100%"})`,
-              pointerEvents: "none",
-              padding: "5px 9px",
-              borderRadius: 5,
-              background: "#172033",
-              color: "#fff",
-              fontSize: 12,
-              lineHeight: 1.3,
-              whiteSpace: "nowrap",
-              boxShadow: "0 2px 8px #0003",
-            }}
-          >
-            {label}
-          </div>,
-          document.body
-        )}
-    </>
+      </Button>
+    </Tooltip>
   );
 }
 
@@ -511,10 +460,7 @@ function BulkHistoryDetail({
   }, [page, pageCount]);
   return (
     <>
-      <div className="alert alert-light border">
-        File: <b>{String(detail.input.fileName ?? detail.title)}</b>,{" "}
-        {rowCount.toLocaleString("id-ID")} baris tersimpan.
-      </div>
+      <Alert type="info" showIcon message={<>File: <b>{String(detail.input.fileName ?? detail.title)}</b>, {rowCount.toLocaleString("id-ID")} baris tersimpan.</>} />
       {drafts.length > 0 && (
         <section className="mb-3">
           <h4 className="h6 mb-2">Draft FTTH dari analisis ini</h4>
@@ -553,13 +499,9 @@ function BulkHistoryDetail({
                       jalur kabel, {dateTime(draft.createdAt)}
                     </small>
                   </div>
-                  <button
-                    className="btn btn-sm btn-outline-primary"
-                    onClick={() => onOpenDraft(draft.id)}
-                    type="button"
-                  >
+                  <Button size="small" onClick={() => onOpenDraft(draft.id)}>
                     Buka detail draft
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -586,51 +528,27 @@ function BulkHistoryDetail({
           )}
         </section>
       )}
-      <div className="table-responsive">
-        <table className="table table-hover atlas-data-table atlas-data-table-compact table-sm align-middle">
-          <thead>
-            <tr>
-              <th>BARIS</th>
-              <th>ALAMAT</th>
-              <th>KOORDINAT</th>
-              <th>JARINGAN</th>
-              <th>JARAK</th>
-              <th>STATUS</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleRows.map((row) => (
-              <tr key={row.row}>
-                <td>{row.row}</td>
-                <td>{row.address}</td>
-                <td className="font-monospace small">
-                  {row.latitude != null && row.longitude != null
-                    ? `${row.latitude}, ${row.longitude}`
-                    : "—"}
-                </td>
-                <td>{row.network?.name ?? "—"}</td>
-                <td>
-                  {formatDistance(row.distanceMeters)}
-                </td>
-                <td>
-                  {row.status}
-                  <small className="d-block"><AnalysisSurveyStatus source={{ historyId: detail.id, rowNumber: row.row }} /></small>
-                  {row.status === "OK" && row.result && (
-                    <BulkHistorySurveyActions historyId={detail.id} row={row} result={row.result} />
-                  )}
-                  <small className="d-block text-secondary">
-                    {row.message}
-                  </small>
-                  <details>
-                    <summary>Terminasi</summary>
-                    <TerminationDetail data={row.result?.terminations} />
-                  </details>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        label="Hasil analisis massal tersimpan"
+        rows={visibleRows}
+        pagination={false}
+        density="compact"
+        rowKey={(row: BulkRow) => String(row.row)}
+        columns={[
+          { key: "row", header: "Baris", width: 70, render: (row: BulkRow) => row.row },
+          { key: "address", header: "Alamat", rowHeader: true, render: (row: BulkRow) => row.address },
+          { key: "coordinates", header: "Koordinat", width: 160, className: "font-monospace small", render: (row: BulkRow) => row.latitude != null && row.longitude != null ? `${row.latitude}, ${row.longitude}` : "—" },
+          { key: "network", header: "Jaringan", render: (row: BulkRow) => row.network?.name ?? "—" },
+          { key: "distance", header: "Jarak", width: 100, render: (row: BulkRow) => formatDistance(row.distanceMeters) },
+          { key: "status", header: "Status dan aksi", width: 300, render: (row: BulkRow) => <>
+            {row.status}
+            <small className="d-block"><AnalysisSurveyStatus source={{ historyId: detail.id, rowNumber: row.row }} /></small>
+            {row.status === "OK" && row.result && <BulkHistorySurveyActions historyId={detail.id} row={row} result={row.result} />}
+            <small className="d-block text-secondary">{row.message}</small>
+            <AntDisclosure title="Terminasi"><TerminationDetail data={row.result?.terminations} /></AntDisclosure>
+          </> },
+        ] as const}
+      />
       <TablePagination
         label="baris"
         onPageChange={setPage}
@@ -639,8 +557,7 @@ function BulkHistoryDetail({
         pageSize={pageSize}
         total={rows.length}
       />
-      <details>
-        <summary>Lihat seluruh data file dan hasil</summary>
+      <AntDisclosure title="Lihat seluruh data file dan hasil">
         <pre className="bg-body-tertiary mt-2 rounded p-3 text-wrap">
           {JSON.stringify(
             { input: detail.input, result: detail.result },
@@ -648,7 +565,7 @@ function BulkHistoryDetail({
             2
           )}
         </pre>
-      </details>
+      </AntDisclosure>
     </>
   );
 }
@@ -675,7 +592,7 @@ export function AnalysisHistoryPage() {
   const [selectedAddressRouteId, setSelectedAddressRouteId] =
     useState<"A" | "B">("A");
   const [busyId, setBusyId] = useState("");
-  const detailPanelRef = useRef<HTMLElement>(null);
+  const detailPanelRef = useRef<HTMLDivElement>(null);
 
   const history = useQuery({
     queryKey: ["analysis-history", type, page, pageSize],
@@ -993,51 +910,46 @@ export function AnalysisHistoryPage() {
         subtitle="Hasil analisis alamat, massal, dan draft FTTH tersimpan di database dan dapat dibuka kembali."
         title="Riwayat Analisis"
       />
-      <section className="card panel-card">
-        <div className="card-header d-flex align-items-center flex-wrap gap-3">
-          <div>
+      <Card
+        className="panel-card"
+        title={<div>
             <h3>Semua analisis</h3>
             <p>Riwayat milik akun Anda, terbaru ditampilkan lebih dulu.</p>
-          </div>
-          <div className="d-flex align-items-center ms-auto flex-nowrap gap-2">
-            <select
+          </div>}
+        extra={<div className="history-filter-actions">
+            <Select
               aria-label="Filter jenis analisis"
-              className="form-select form-select-sm"
-              onChange={(event) => {
-                setType(event.target.value);
+              className="history-type-filter"
+              onChange={(value) => {
+                setType(value);
                 setPage(1);
                 setSelectedId("");
               }}
-              style={{ width: 165 }}
               value={type}
-            >
-              <option value="">Semua jenis</option>
-              <option value="ADDRESS">Analisis alamat</option>
-              <option value="BULK">Analisis massal</option>
-              <option value="FTTH_DESIGN">Draft FTTH</option>
-            </select>
-            <button
-              className="btn btn-sm btn-outline-primary atlas-secondary-action text-nowrap"
+              options={[
+                { value: "", label: "Semua jenis" },
+                { value: "ADDRESS", label: "Analisis alamat" },
+                { value: "BULK", label: "Analisis massal" },
+                { value: "FTTH_DESIGN", label: "Draft FTTH" },
+              ]}
+            />
+            <Button
               disabled={history.isFetching}
               onClick={() => void reloadWithNotice(history.refetch, "Riwayat analisis berhasil dimuat ulang.")}
-              type="button"
             >
               <span aria-hidden="true" className="atlas-secondary-action-icon">
                 <i className={`bi bi-arrow-clockwise${history.isFetching ? " spin" : ""}`} />
               </span>
               {history.isFetching ? "Memuat..." : "Muat ulang"}
-            </button>
-          </div>
-        </div>
+            </Button>
+          </div>}
+      >
         {history.isPending ? (
           <div className="py-5 text-center">
-            <span className="spinner-border spinner-border-sm me-2" />
-            Memuat riwayat...
+            <Spin /> <span className="ms-2">Memuat riwayat...</span>
           </div>
         ) : history.isError ? (
-          <div className="alert alert-danger m-3">
-            Riwayat analisis tidak dapat dimuat.
-          </div>
+          <Alert showIcon type="error" message="Riwayat analisis tidak dapat dimuat." />
         ) : !history.data?.items.length && history.data.total === 0 ? (
           <div className="empty-result py-5">
             <div className="empty-illustration">
@@ -1050,130 +962,27 @@ export function AnalysisHistoryPage() {
             </p>
           </div>
         ) : history.data?.items.length ? (
-          <DataTableShell label="Riwayat analisis">
-            <table className="table table-hover atlas-data-table mb-0">
-              <caption className="visually-hidden">Riwayat analisis</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Waktu</th>
-                  <th scope="col">Jenis</th>
-                  <th scope="col">Alamat / file</th>
-                  <th scope="col">Jumlah / progres</th>
-                  <th scope="col">Status survei</th>
-                  <th scope="col">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.data.items.map((item) => (
-                  <tr
-                    className={selectedId === item.id ? "table-primary" : ""}
-                    key={item.id}
-                  >
-                    <td className="text-nowrap">{dateTime(item.createdAt)}</td>
-                    <td>
-                      <span className="atlas-tag">
-                        {item.analysisType === "ADDRESS"
-                          ? `Analisis ${item.itemCount === 2 ? "2 titik" : "1 titik"}`
-                          : item.analysisType === "BULK"
-                            ? "Analisis massal"
-                            : "Draft FTTH"}
-                      </span>
-                    </td>
-                    <th className="text-break" scope="row">
-                      {item.title}
-                      {item.locationSummary && <small className="d-block text-secondary mt-1">{item.locationSummary}</small>}
-                      {item.networkName && <small className="d-block mt-1">{item.networkName}</small>}
-                    </th>
-                    <td>
-                      {item.bulkJobId ? (
-                        <>
-                          {item.processedRows ?? 0}/{item.itemCount},{" "}
-                          {bulkJobStatusLabel(item.jobStatus)}
-                        </>
-                      ) : (
-                        <>
-                          {item.itemCount}{" "}
-                          {item.analysisType === "ADDRESS"
-                            ? "lokasi"
-                            : item.analysisType === "BULK"
-                              ? "baris"
-                              : "aset"}
-                        </>
-                      )}
-                    </td>
-                    <td>{item.analysisType === "ADDRESS" ? (
-                      <AnalysisSurveyStatus source={{ historyId: item.id, rowNumber: 0 }} />
-                    ) : item.analysisType === "BULK" ? (
-                      surveys.isSuccess ? `${surveys.data.filter((entry) => entry.history_id === item.id && entry.status === "VERIFIED").length} terverifikasi` : "Status belum tersedia"
-                    ) : "—"}</td>
-                    <td className="text-end text-nowrap">
-                      {item.bulkJobId && (
-                        <HoverActionButton
-                          className="btn btn-sm btn-outline-success me-1"
-                          label="Buka hasil dan progres pekerjaan analisis massal"
-                          onClick={() => {
-                            window.location.href = `/analisis-massal?jobId=${item.bulkJobId}`;
-                          }}
-                        >
-                          <i
-                            aria-hidden="true"
-                            className="bi bi-box-arrow-up-right"
-                          />
-                        </HoverActionButton>
-                      )}
-                      {item.analysisType === "ADDRESS" && (
-                        <HoverActionButton
-                          className="btn btn-sm btn-outline-success me-1"
-                          label="Buka hasil analisis alamat"
-                          onClick={() => setSelectedId(item.id)}
-                        >
-                          <i
-                            aria-hidden="true"
-                            className="bi bi-box-arrow-up-right"
-                          />
-                        </HoverActionButton>
-                      )}
-                      <HoverActionButton
-                        className="btn btn-sm btn-outline-success me-1"
-                        disabled={busyId === item.id}
-                        label="Unduh hasil sebagai file Excel"
-                        onClick={() => void exportHistory(item)}
-                      >
-                        <i
-                          aria-hidden="true"
-                          className="bi bi-file-earmark-excel"
-                        />
-                      </HoverActionButton>
-                      <HoverActionButton
-                        className="btn btn-sm btn-outline-danger me-1"
-                        disabled={busyId === item.id}
-                        label="Hapus catatan riwayat ini"
-                        onClick={() => void deleteHistory(item)}
-                      >
-                        <i aria-hidden="true" className="bi bi-trash" />
-                      </HoverActionButton>
-                      <HoverActionButton
-                        className="btn btn-sm btn-outline-primary"
-                        label={
-                          selectedId === item.id
-                            ? "Tutup panel detail"
-                            : "Lihat detail analisis"
-                        }
-                        onClick={() =>
-                          setSelectedId(selectedId === item.id ? "" : item.id)
-                        }
-                      >
-                        <i
-                          aria-hidden="true"
-                          className={`bi ${selectedId === item.id ? "bi-eye-slash" : "bi-eye"}`}
-                        />
-                      </HoverActionButton>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </DataTableShell>
+          <DataTable
+            label="Riwayat analisis"
+            pagination={false}
+            rowKey={(item: HistoryItem) => item.id}
+            rowClassName={(item: HistoryItem) => selectedId === item.id ? "ant-table-row-selected" : undefined}
+            rows={history.data.items}
+            columns={[
+              { key: "created", header: "Waktu", width: 150, className: "text-nowrap", render: (item: HistoryItem) => dateTime(item.createdAt) },
+              { key: "type", header: "Jenis", width: 145, render: (item: HistoryItem) => <span className="atlas-tag">{item.analysisType === "ADDRESS" ? `Analisis ${item.itemCount === 2 ? "2 titik" : "1 titik"}` : item.analysisType === "BULK" ? "Analisis massal" : "Draft FTTH"}</span> },
+              { key: "title", header: "Alamat / file", rowHeader: true, render: (item: HistoryItem) => <div className="text-break">{item.title}{item.locationSummary && <small className="d-block text-secondary mt-1">{item.locationSummary}</small>}{item.networkName && <small className="d-block mt-1">{item.networkName}</small>}</div> },
+              { key: "count", header: "Jumlah / progres", width: 150, render: (item: HistoryItem) => item.bulkJobId ? <>{item.processedRows ?? 0}/{item.itemCount}, {bulkJobStatusLabel(item.jobStatus)}</> : <>{item.itemCount} {item.analysisType === "ADDRESS" ? "lokasi" : item.analysisType === "BULK" ? "baris" : "aset"}</> },
+              { key: "survey", header: "Status survei", width: 160, render: (item: HistoryItem) => item.analysisType === "ADDRESS" ? <AnalysisSurveyStatus source={{ historyId: item.id, rowNumber: 0 }} /> : item.analysisType === "BULK" ? (surveys.isSuccess ? `${surveys.data.filter((entry) => entry.history_id === item.id && entry.status === "VERIFIED").length} terverifikasi` : "Status belum tersedia") : "—" },
+              { key: "actions", header: "Aksi", width: 205, className: "text-nowrap", render: (item: HistoryItem) => <div className="history-actions">
+                {item.bulkJobId && <HoverActionButton label="Buka hasil dan progres pekerjaan analisis massal" onClick={() => { window.location.href = `/analisis-massal?jobId=${item.bulkJobId}`; }}><i aria-hidden="true" className="bi bi-box-arrow-up-right" /></HoverActionButton>}
+                {item.analysisType === "ADDRESS" && <HoverActionButton label="Buka hasil analisis alamat" onClick={() => setSelectedId(item.id)}><i aria-hidden="true" className="bi bi-box-arrow-up-right" /></HoverActionButton>}
+                <HoverActionButton disabled={busyId === item.id} label="Unduh hasil sebagai file Excel" onClick={() => void exportHistory(item)}><i aria-hidden="true" className="bi bi-file-earmark-excel" /></HoverActionButton>
+                <HoverActionButton danger disabled={busyId === item.id} label="Hapus catatan riwayat ini" onClick={() => void deleteHistory(item)}><i aria-hidden="true" className="bi bi-trash" /></HoverActionButton>
+                <HoverActionButton label={selectedId === item.id ? "Tutup panel detail" : "Lihat detail analisis"} onClick={() => setSelectedId(selectedId === item.id ? "" : item.id)}><i aria-hidden="true" className={`bi ${selectedId === item.id ? "bi-eye-slash" : "bi-eye"}`} /></HoverActionButton>
+              </div> },
+            ] as const}
+          />
         ) : (
           <div className="text-secondary py-5 text-center">
             Menyesuaikan halaman riwayat...
@@ -1190,40 +999,23 @@ export function AnalysisHistoryPage() {
             total={history.data.total}
           />
         )}
-      </section>
+      </Card>
       {selectedId && (
-        <section className="card panel-card mt-4" ref={detailPanelRef}>
+        <Card
+          className="panel-card mt-4"
+          ref={detailPanelRef}
+          title={detail.data ? <div className="history-detail-title">
+            <span className="detail-label">{detail.data.analysisType === "ADDRESS" ? "ANALISIS ALAMAT" : detail.data.analysisType === "BULK" ? "ANALISIS MASSAL" : "DRAFT FTTH"}</span>
+            <strong>{detail.data.title}</strong>
+            <small>{dateTime(detail.data.createdAt)}</small>
+          </div> : "Detail analisis"}
+          extra={<Button size="small" onClick={() => setSelectedId("")}>Tutup</Button>}
+        >
           {detail.isPending ? (
-            <div className="card-body py-5 text-center">
-              <span className="spinner-border spinner-border-sm me-2" />
-              Memuat detail...
-            </div>
+            <div className="py-5 text-center"><Spin /> <span className="ms-2">Memuat detail...</span></div>
           ) : detail.isError || !detail.data ? (
-            <div className="alert alert-danger m-3">
-              Detail riwayat tidak dapat dibuka.
-            </div>
+            <Alert showIcon type="error" message="Detail riwayat tidak dapat dibuka." />
           ) : (
-            <>
-              <div className="card-header d-flex align-items-start gap-3">
-                <div className="flex-grow-1" style={{ minWidth: 0 }}>
-                  <span className="detail-label">
-                    {detail.data.analysisType === "ADDRESS"
-                      ? "ANALISIS ALAMAT"
-                      : detail.data.analysisType === "BULK"
-                        ? "ANALISIS MASSAL"
-                        : "DRAFT FTTH"}
-                  </span>
-                  <h3 className="mt-1">{detail.data.title}</h3>
-                  <p>{dateTime(detail.data.createdAt)}</p>
-                </div>
-                <button
-                  className="btn btn-sm btn-outline-secondary ms-auto flex-shrink-0"
-                  onClick={() => setSelectedId("")}
-                  type="button"
-                >
-                  Tutup
-                </button>
-              </div>
               <div className="card-body">
                 {detail.data.analysisType === "ADDRESS" && result.mode === "connection" ? (
                   <ConnectionAnalysisResult key={detail.data.id} result={{ ...result, historyId: detail.data.id } as unknown as ConnectionResult} />
@@ -1274,13 +1066,9 @@ export function AnalysisHistoryPage() {
                                 kabel, {dateTime(draft.createdAt)}
                               </small>
                             </div>
-                            <button
-                              className="btn btn-sm btn-outline-primary"
-                              onClick={() => setSelectedId(draft.id)}
-                              type="button"
-                            >
+                            <Button size="small" onClick={() => setSelectedId(draft.id)}>
                               Buka draft
-                            </button>
+                            </Button>
                           </div>
                         ))}
                       </section>
@@ -1340,8 +1128,7 @@ export function AnalysisHistoryPage() {
                         )}
                       </section>
                     )}
-                    <details>
-                      <summary>Lihat semua data tersimpan</summary>
+                    <AntDisclosure title="Lihat semua data tersimpan">
                       <pre className="bg-body-tertiary mt-2 rounded p-3 text-wrap">
                         {JSON.stringify(
                           { input: detail.data.input, result },
@@ -1349,12 +1136,12 @@ export function AnalysisHistoryPage() {
                           2
                         )}
                       </pre>
-                    </details>
+                    </AntDisclosure>
                   </>
                 ) : detail.data.analysisType === "BULK" ? (
                   <>
                     {detail.data.bulkJobId && (
-                      <div className="alert alert-primary d-flex align-items-center justify-content-between flex-wrap gap-2">
+                      <Alert type="info" showIcon message={<div className="d-flex align-items-center justify-content-between flex-wrap gap-2">
                         <span>
                           Status:{" "}
                           <b>{bulkJobStatusLabel(detail.data.jobStatus)}</b>,{" "}
@@ -1363,17 +1150,15 @@ export function AnalysisHistoryPage() {
                           {detail.data.succeededRows ?? 0} berhasil,{" "}
                           {detail.data.failedRows ?? 0} perlu diperiksa.
                         </span>
-                        <button
-                          className="btn btn-sm btn-outline-primary atlas-secondary-action"
+                        <Button
                           onClick={() => {
                             window.location.href = `/analisis-massal?jobId=${detail.data.bulkJobId}`;
                           }}
-                          type="button"
                         >
                           <i aria-hidden="true" className="bi bi-folder2-open atlas-secondary-action-icon" />
                           Buka pekerjaan dan hasil
-                        </button>
-                      </div>
+                        </Button>
+                      </div>} />
                     )}
                     <BulkHistoryDetail
                       detail={detail.data}
@@ -1386,8 +1171,7 @@ export function AnalysisHistoryPage() {
                   </>
                 ) : (
                   <>
-                    <div className="alert alert-light border">
-                      Draft FTTH tersimpan:{" "}
+                    <Alert type="info" showIcon message={<>Draft FTTH tersimpan:{" "}
                       <b>
                         {Number(result.assetCount ?? mapPoints.length)} aset
                       </b>,{" "}
@@ -1395,8 +1179,7 @@ export function AnalysisHistoryPage() {
                         {Number(result.routeCount ?? mapRoutes.length)} jalur
                         kabel
                       </b>
-                      .
-                    </div>
+                      .</>} />
                     {(mapPoints.length > 0 || mapRoutes.length > 0) && (
                       <section className="mb-3">
                         <h4 className="h6 mb-2">Peta draft FTTH tersimpan</h4>
@@ -1411,8 +1194,7 @@ export function AnalysisHistoryPage() {
                         </small>
                       </section>
                     )}
-                    <details>
-                      <summary>Lihat semua data draft tersimpan</summary>
+                    <AntDisclosure title="Lihat semua data draft tersimpan">
                       <pre className="bg-body-tertiary mt-2 rounded p-3 text-wrap">
                         {JSON.stringify(
                           { input: detail.data.input, result },
@@ -1420,13 +1202,12 @@ export function AnalysisHistoryPage() {
                           2
                         )}
                       </pre>
-                    </details>
+                    </AntDisclosure>
                   </>
                 )}
               </div>
-            </>
           )}
-        </section>
+        </Card>
       )}
     </>
   );

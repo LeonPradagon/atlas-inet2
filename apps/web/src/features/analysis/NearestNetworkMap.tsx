@@ -1,7 +1,9 @@
+import { Alert, Button } from "antd";
 import { SurveyBookingAction } from "./SurveyBookingAction";
 import { formatDistance } from "../../lib/format";
 import { addMapDisplayControls } from "../map/mapDisplayControls";
 import { RouteSelector } from "../../components/RouteSelector";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import type { Feature, Geometry } from "geojson";
 import {
   LngLatBounds,
@@ -1645,17 +1647,12 @@ export function NearestNetworkMap({
           ? "Memuat aset pada area peta…"
           : `${assetCount.toLocaleString("id-ID")} aset pada area peta`}. Perbesar peta untuk menampilkan label. Aset duplikat identik ditampilkan satu kali.
       </small>
-      {assetError && <div className="alert alert-warning">{assetError}</div>}
+      {assetError && <Alert type="warning" showIcon message={assetError} />}
       {result.terminationPlan?.routeEvidenceIncomplete && (
-        <div className="alert alert-warning">
-          Data aset di sepanjang jalur belum lengkap; periksa di Peta Jaringan
-          dan saat survei.
-        </div>
+        <Alert type="warning" showIcon message="Data aset di sepanjang jalur belum lengkap; periksa di Peta Jaringan dan saat survei." />
       )}
       {result.terminationPlan?.connectionCandidatesIncomplete && (
-        <div className="alert alert-warning">
-          Data ujung kabel atau terminasi di sepanjang jalur belum lengkap.
-        </div>
+        <Alert type="warning" showIcon message="Data ujung kabel atau terminasi di sepanjang jalur belum lengkap." />
       )}
       <RouteOptionSelector
         onSelect={(routeId) => onSelectRoute?.(routeId)}
@@ -1685,18 +1682,17 @@ export function NearestNetworkMap({
         <section aria-label="Street View lokasi survei" className="card mt-3">
           <div className="card-header d-flex align-items-center justify-content-between gap-2">
             <strong>Street View</strong>
-            <button
+            <Button
               aria-label="Tutup Street View"
-              className="btn btn-sm btn-outline-secondary ms-auto"
+              size="small"
               onClick={() => {
                 streetViewMarker.current?.remove();
                 streetViewMarker.current = null;
                 setStreetViewLocation(null);
               }}
-              type="button"
             >
               Tutup
-            </button>
+            </Button>
           </div>
           <iframe
             allowFullScreen
@@ -1715,8 +1711,7 @@ export function NearestNetworkMap({
           />
         </section>
       )}
-      <details className="analysis-method-details mt-3">
-        <summary>Dasar perhitungan dan batasan analisis</summary>
+      <AntDisclosure className="analysis-method-details mt-3" title="Dasar perhitungan dan batasan analisis">
         <div className="text-secondary mt-2">
           {result.terminationPlan?.terminationPatterns && (
             <span className="d-block mb-1">
@@ -1754,7 +1749,7 @@ export function NearestNetworkMap({
           dan aset dekat jalur adalah kandidat; kedekatan tidak membuktikan
           sambungan. Klik aset atau ikon untuk melihat detail KMZ.
         </div>
-      </details>
+      </AntDisclosure>
     </>
   );
 }

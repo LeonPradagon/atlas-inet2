@@ -1,7 +1,9 @@
+import { Alert, Button } from "antd";
 import { SurveyBookingAction, useSurveyStatus } from "./SurveyBookingAction";
 import { proposedCableLengths, proposedCableMeters } from "../core-booking/analysisBookingDraft";
 import { addMapDisplayControls } from "../map/mapDisplayControls";
 import { RouteSelector } from "../../components/RouteSelector";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import { formatDistance } from "../../lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -430,9 +432,7 @@ function ConnectionRouteMap({
   return (
     <>
       {error && (
-        <p className="alert alert-warning" role="status">
-          Sebagian peta gagal dimuat. Detail ruas tetap tersedia di bawah.
-        </p>
+        <Alert type="warning" showIcon message="Sebagian peta gagal dimuat. Detail ruas tetap tersedia di bawah." />
       )}
       <section
         aria-label={`Peta rute ${route.id} antara Titik lokasi 1 dan Titik lokasi 2`}
@@ -462,28 +462,22 @@ function ConnectionSurvey({
   });
   return (
     <div className="mt-3">
-      <button
-        className="btn btn-outline-primary"
+      <Button
         disabled={isPending || isError || Boolean(survey) || submit.isPending || submit.isSuccess}
         onClick={() => submit.mutate()}
-        type="button"
       >
         {submit.isSuccess || survey
           ? "Survei sudah diajukan"
           : submit.isPending
             ? "Mengajukan survei…"
             : `Ajukan survei rute ${routeId}`}
-      </button>
+      </Button>
       {submit.isSuccess && (
         <p className="text-success mt-2" role="status">
           Rute {routeId} tersimpan untuk Survei & Verifikasi.
         </p>
       )}
-      {submit.error && (
-        <p className="text-danger mt-2" role="alert">
-          {submit.error.message}
-        </p>
-      )}
+      {submit.error && <Alert className="mt-2" type="error" showIcon message={submit.error.message} />}
     </div>
   );
 }
@@ -504,10 +498,7 @@ export function ConnectionAnalysisResult({
     return (
       <section aria-label="Hasil koneksi">
         <h3 className="h5">Jalur koneksi belum ditemukan</h3>
-        <p className="alert alert-warning" role="status">
-          {result.message ||
-            "Belum ada jalur jaringan yang dapat menghubungkan A dan B. Kedekatan titik tidak membuktikan koneksi."}
-        </p>
+        <Alert type="warning" showIcon message={result.message || "Belum ada jalur jaringan yang dapat menghubungkan A dan B. Kedekatan titik tidak membuktikan koneksi."} />
         <p>
           Periksa lokasi kedua titik atau perluas pencarian, lalu analisis
           kembali.
@@ -532,14 +523,11 @@ export function ConnectionAnalysisResult({
       {bookingDraft ? (
         <SurveyBookingAction draft={bookingDraft} />
       ) : <p className="text-body-secondary">Jalur booking belum tersedia.</p>}
-      <div
-        className={`alert ${uncertain ? "alert-warning" : "alert-info"}`}
-        role="status"
-      >
-        {uncertain
+      <Alert type={uncertain ? "warning" : "info"} showIcon message={
+        uncertain
           ? "Jalur ini memuat kandidat jaringan berdasarkan geometri. Sambungan fisik dan ketersediaan core belum dikonfirmasi; perlu survei."
-          : "Relasi jaringan mengikuti data tercatat. Rencana kabel baru, kondisi fisik, dan ketersediaan core tetap perlu diverifikasi saat survei."}
-      </div>
+          : "Relasi jaringan mengikuti data tercatat. Rencana kabel baru, kondisi fisik, dan ketersediaan core tetap perlu diverifikasi saat survei."
+      } />
       <DetailTable
         label="Lokasi koneksi"
         rows={[
@@ -598,8 +586,7 @@ export function ConnectionAnalysisResult({
       />
       <ConnectionRouteMap result={result} route={route} />
       {gaps.some((gap) => gap.gapMeters > 0) && (
-        <details className="mt-3">
-          <summary>Celah sambungan perlu survei</summary>
+        <AntDisclosure className="mt-3" title="Celah sambungan perlu survei">
           <DetailTable
             label="Celah sambungan"
             rows={gaps
@@ -609,7 +596,7 @@ export function ConnectionAnalysisResult({
                 value: `${meters(gap.gapMeters)}, Perlu survei`,
               }))}
           />
-        </details>
+        </AntDisclosure>
       )}
       <h4 className="h6 mt-4">Rincian ruas, Rute {route.id}</h4>
       <DataTableShell label={`Rincian ruas Rute ${route.id}`}>

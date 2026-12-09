@@ -1,3 +1,4 @@
+import { Alert, Button, Checkbox, Select, Spin } from "antd";
 import { cableAssetLabel } from "./assetDetailTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,6 +9,7 @@ import {
 } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ModalDialog } from "../../components/ModalDialog";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import { api } from "../../lib/api";
 import {
   coreReference,
@@ -479,25 +481,25 @@ function TraceMap({
         >
           <strong>{candidates.length} kabel di lokasi ini. Pilih kabel:</strong>
           {candidates.map((id) => (
-            <button
+            <Button
               aria-pressed={selectedAsset === id}
               className={`btn btn-sm ${selectedAsset === id ? "btn-primary" : "btn-outline-primary"}`}
               key={id}
               onClick={() => selectAssetRef.current(id)}
-              type="button"
+              htmlType="button"
             >
               {readableAssetName(
                 trace.nodes.find((node) => node.assetId === id)?.assetName
               )}
-            </button>
+            </Button>
           ))}
-          <button
+          <Button
             className="btn btn-sm btn-outline-secondary"
             onClick={() => setCandidates([])}
-            type="button"
+            htmlType="button"
           >
             Tutup pilihan
-          </button>
+          </Button>
         </fieldset>
       )}
       {error && (
@@ -677,12 +679,12 @@ export function CoreSegmentMap({
         className={`core-connection-item${active ? " is-selected" : ""}`}
         key={id}
       >
-        <button
+        <Button
           className="core-connection-from core-diagram-button"
           onClick={() =>
             selectCable(connection.fromAssetId, connection.fromCoreNumber, true)
           }
-          type="button"
+          htmlType="button"
         >
           <span>Core asal</span>
           <strong className="core-trace-core-label">
@@ -697,12 +699,12 @@ export function CoreSegmentMap({
               : `Core ${connection.fromCoreNumber}`}
           </strong>
           <span>{readableAssetName(source?.assetName)}</span>
-        </button>
+        </Button>
         <i
           aria-hidden="true"
           className="bi bi-arrow-right core-connection-arrow"
         />
-        <button
+        <Button
           aria-pressed={active}
           className="core-connection-location core-diagram-button"
           onClick={() => {
@@ -710,7 +712,7 @@ export function CoreSegmentMap({
             setSelectedAsset(connection.fromAssetId);
             detailRef.current?.scrollIntoView({ block: "nearest" });
           }}
-          type="button"
+          htmlType="button"
         >
           <strong>{readableAssetName(connection.nodeAssetName)}</strong>
           <span>
@@ -724,19 +726,19 @@ export function CoreSegmentMap({
               Catatan perlu diperiksa
             </span>
           )}
-        </button>
+        </Button>
         <i
           aria-hidden="true"
           className="bi bi-arrow-right core-connection-arrow"
         />
-        <button
+        <Button
           className="core-connection-destination core-diagram-button"
           onClick={() =>
             target
               ? selectCable(target.assetId, target.coreNumber, true)
               : setSelectedConnection(id)
           }
-          type="button"
+          htmlType="button"
         >
           <span>{target ? "Tersambung ke" : "Berakhir di sini"}</span>
           {target ? (
@@ -762,7 +764,7 @@ export function CoreSegmentMap({
                 : "Tidak diteruskan ke kabel lain"}
             </strong>
           )}
-        </button>
+        </Button>
       </div>
     );
   };
@@ -784,11 +786,11 @@ export function CoreSegmentMap({
               : "Peta menampilkan kabel yang terhubung berdasarkan catatan sambungan."}
           </p>
         </div>
-        <button
+        <Button
           aria-label="Tutup peta"
-          className="btn-close"
+          type="text"
           onClick={() => void requestClose()}
-          type="button"
+          htmlType="button"
         />
       </div>
       <div className="core-trace-body" ref={traceBody}>
@@ -811,41 +813,36 @@ export function CoreSegmentMap({
               setCorridorEditing(false);
             }} />
         ) : <>
-        {query.isPending && <p role="status">Memuat kabel…</p>}
+        {query.isPending && <Spin size="small" tip="Memuat kabel…" />}
         {query.isError && (
-          <div role="alert">
-            <p>Data kabel gagal dimuat.</p>
-            <button
-              className="btn btn-outline-primary"
+          <Alert type="error" showIcon message="Data kabel gagal dimuat."
+            action={<Button size="small"
               onClick={() => void query.refetch()}
-              type="button"
             >
               Muat ulang
-            </button>
-          </div>
+            </Button>} />
         )}
         {traceQuery.isError && (
-          <div className="alert alert-warning" role="alert">
-            Hubungan core gagal dimuat.{" "}
-            <button
-              className="btn btn-sm btn-outline-secondary"
+          <Alert type="warning" showIcon message={<>Hubungan core gagal dimuat.{" "}
+            <Button
+              size="small"
               onClick={() => void traceQuery.refetch()}
-              type="button"
             >
               Coba lagi
-            </button>
-          </div>
+            </Button>
+          </>} />
         )}
         {data && (
           <>
             <div className="core-segment-map-toolbar">
               <label className="form-label">
                 Tube
-                <select
-                  className="form-select form-select-sm"
-                  onChange={(event) => {
+                <Select
+                  aria-label="Tube"
+                  className="w-100"
+                  onChange={(value) => {
                     const first = data.cores.find(
-                      (entry) => entry.tube === Number(event.target.value)
+                      (entry) => entry.tube === Number(value)
                     );
                     if (first) {
                       void requestCoreChange({
@@ -854,40 +851,31 @@ export function CoreSegmentMap({
                       });
                     }
                   }}
-                  value={core?.tube ?? ""}
-                >
-                  {groups.map((group) => {
+                  value={core?.tube ?? undefined}
+                  options={groups.map((group) => {
                     const first = data.cores.find(
                       (entry) => entry.tube === group
                     )!;
-                    return (
-                      <option key={group} value={group}>
-                        {coreReference(first.coreNumber, data.config).tubeName}
-                      </option>
-                    );
+                    return { value: group, label: coreReference(first.coreNumber, data.config).tubeName };
                   })}
-                </select>
+                />
               </label>
               <label className="form-label">
                 Core
-                <select
-                  className="form-select form-select-sm"
-                  onChange={(event) =>
+                <Select
+                  aria-label="Core"
+                  className="w-100"
+                  onChange={(value) =>
                     void requestCoreChange({
                       assetId: data.id,
-                      coreNumber: Number(event.target.value),
+                      coreNumber: Number(value),
                     })
                   }
                   value={selected.coreNumber}
-                >
-                  {data.cores
+                  options={data.cores
                     .filter((entry) => entry.tube === core?.tube)
-                    .map((entry) => (
-                      <option key={entry.id} value={entry.coreNumber}>
-                        {entry.coreInTube}
-                      </option>
-                    ))}
-                </select>
+                    .map((entry) => ({ value: entry.coreNumber, label: entry.coreInTube }))}
+                />
               </label>
               {!data.config.confirmed && (
                 <small className="text-body-secondary">
@@ -909,11 +897,11 @@ export function CoreSegmentMap({
                     {traceCoreLabel(core?.coreNumber ?? selected.coreNumber, data.config)}
                   </span>
                   {core && <span className={`badge ${statusBadge(core.status)}`}>{statusLabel(core.status)}</span>}
-                  <button className="btn btn-sm btn-outline-primary" type="button"
+                  <Button className="btn btn-sm btn-outline-primary" htmlType="button"
                     onClick={() => void openEditor({
                       assetId: selectedNode?.assetId ?? selected.assetId,
                       coreNumber: selectedNode?.coreNumber ?? selected.coreNumber,
-                    })}>Atur di peta</button>
+                    })}>Atur di peta</Button>
                 </div>
                 <div className="core-trace-map-layout">
                   <div className="core-trace-map-panel">
@@ -990,17 +978,17 @@ export function CoreSegmentMap({
                         </div>
                         {pointConnections.length > 1 && (
                           <label className="form-label mb-0">Pasangan pada titik ini
-                            <select className="form-select form-select-sm mt-1" value={relationId(selectedEdge)}
-                              onChange={event => setSelectedConnection(event.target.value)}>
-                              {pointConnections.map(connection => {
+                            <Select aria-label="Pasangan pada titik ini" className="w-100 mt-1" value={relationId(selectedEdge)}
+                              onChange={value => setSelectedConnection(value)}
+                              options={pointConnections.map(connection => {
                                 const from = traceNodes.get(`${connection.fromAssetId}:${connection.fromCoreNumber}`);
                                 const to = traceNodes.get(`${connection.toAssetId}:${connection.toCoreNumber}`);
-                                return <option key={relationId(connection)} value={relationId(connection)}>
+                                return { value: relationId(connection), label: <>
                                   {readableAssetName(from?.assetName ?? connection.fromAssetId)} · Core {connection.fromCoreNumber}
                                   {connection.toCoreNumber ? ` → ${readableAssetName(to?.assetName ?? connection.peerAssetName ?? connection.toAssetId)} · Core ${connection.toCoreNumber}` : " · Terminasi"}
-                                </option>;
+                                </> };
                               })}
-                            </select>
+                            />
                           </label>
                         )}
                       </>
@@ -1032,30 +1020,22 @@ export function CoreSegmentMap({
                   </aside>
                 </div>
                 {trace.warnings.length > 0 && (
-                  <details className="alert alert-warning core-trace-warnings">
-                    <summary>
-                      {trace.warnings.length} catatan jalur perlu diperiksa
-                    </summary>
-                    <ul className="small mb-0 mt-2">
-                      {trace.warnings.map((warning) => (
-                        <li key={warning}>{warning}</li>
-                      ))}
-                    </ul>
-                  </details>
+                  <Alert className="core-trace-warnings" type="warning" showIcon message={`${trace.warnings.length} catatan jalur perlu diperiksa`}
+                    description={<ul className="small mb-0 mt-2">{trace.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>} />
                 )}
-                <details className="core-trace-section core-trace-disclosure">
-                  <summary>
+                <AntDisclosure className="core-trace-section core-trace-disclosure" title={
+                  <>
                     <span>Urutan sambungan</span>
                     <small className="text-body-secondary">{displayedConnections.length} hubungan</small>
-                  </summary>
+                  </>
+                }>
                   <label className="core-trace-toggle core-trace-list-toggle">
-                    <input
+                    <Checkbox
                       checked={showAll}
-                      className="form-check-input"
                       onChange={(event) => setShowAll(event.target.checked)}
-                      type="checkbox"
-                    />
+                    >
                     Tampilkan sambungan lanjutan
+                    </Checkbox>
                   </label>
                   {!displayedConnections.length && (
                     <p className="core-empty-state">
@@ -1065,15 +1045,16 @@ export function CoreSegmentMap({
                   <div className="core-trace-list">
                     {displayedConnections.map(renderConnectionRow)}
                   </div>
-                </details>
-                <details className="core-trace-booking core-trace-disclosure">
-                  <summary>
+                </AntDisclosure>
+                <AntDisclosure className="core-trace-booking core-trace-disclosure" title={
+                  <>
                     <span>Pemakaian core awal</span>
                     <small className="text-body-secondary">
                       {core?.allocations.length ?? 0} ruas
                       {core?.legacyBookings.length ? ` · ${core.legacyBookings.length} booking tanpa posisi` : ""}
                     </small>
-                  </summary>
+                  </>
+                }>
                   {core?.allocations.length ? (
                     <div className="table-responsive">
                       <table className="table table-sm align-middle small mb-0">
@@ -1097,7 +1078,7 @@ export function CoreSegmentMap({
                       {booking.customer} · {booking.bookingId} · Posisi ruas belum tercatat
                     </p>
                   ))}
-                </details>
+                </AntDisclosure>
               </>
             )}
           </>
@@ -1105,13 +1086,13 @@ export function CoreSegmentMap({
         </>}
       </div>
       <div className="modal-actions">
-        <button
+        <Button
           className="btn btn-outline-secondary"
           onClick={() => void requestClose()}
-          type="button"
+          htmlType="button"
         >
           Tutup
-        </button>
+        </Button>
       </div>
     </ModalDialog>
   );

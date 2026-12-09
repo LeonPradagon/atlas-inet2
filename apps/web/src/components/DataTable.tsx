@@ -1,13 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  cloneElement,
-  isValidElement,
-  type ReactNode,
-} from "react";
+import { AtlasTable } from "./AtlasTable";
+import { Empty } from "antd";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { TablePagination } from "./TablePagination";
 
 export type DataTableColumn<Row> = {
@@ -29,42 +22,19 @@ export function DataTableShell({
   children: ReactNode;
   readableColumns?: boolean;
 }) {
-  const element = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const table = element.current?.querySelector("table");
-    if (!table) return;
-    const labels = [...table.querySelectorAll("thead th")].map(
-      (cell) => cell.textContent?.trim() ?? ""
-    );
-    table.dataset.mobileCards = "true";
-    for (const row of table.querySelectorAll("tbody tr")) {
-      for (const [index, cell] of [...row.children].entries()) {
-        (cell as HTMLElement).dataset.columnLabel = labels[index] ?? "";
-      }
-    }
-  }, [children]);
-  const table =
-    isValidElement<{ className?: string }>(children) &&
-    children.type === "table"
-      ? cloneElement(children, {
-          className:
-            `${children.props.className ?? ""} atlas-data-table ${readableColumns ? "atlas-data-table-readable" : ""}`.trim(),
-        })
-      : children;
   return (
     <section
-      ref={element}
       aria-label={label}
-      className="table-responsive atlas-data-table-scroll"
+      className={`table-responsive atlas-data-table-scroll ${readableColumns ? "atlas-data-table-readable" : ""}`.trim()}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a horizontally scrollable region must be focusable so keyboard users can scroll it
       tabIndex={0}
     >
-      {table}
+      {children}
     </section>
   );
 }
 
-export function DataTable<Row>({
+export function DataTable<Row extends object>({
   label,
   columns,
   rows,
@@ -106,78 +76,38 @@ export function DataTable<Row>({
   }, [page, pageCount]);
   return (
     <>
-      <DataTableShell label={label}>
-        <table
-          aria-label={label}
-          className={`table ${hover ? "table-hover" : ""} atlas-data-table ${density === "compact" ? "atlas-data-table-compact" : ""} ${tableClassName}`.trim()}
-        >
-          <caption className="visually-hidden">{label}</caption>
-          {showHeader && (
-            <thead>
-              <tr>
-                {columns.map((column) => (
-                  <th
-                    className={column.headerClassName}
-                    key={column.key}
-                    scope="col"
-                    style={column.width ? { width: column.width } : undefined}
-                  >
-                    {column.header}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-          )}
-          <tbody>
-            {rows.length ? (
-              visibleRows.map((row) => (
-                <tr
-                  className={rowClassName?.(row)}
-                  id={rowId?.(row)}
-                  key={rowKey(row)}
-                  aria-label={onRowClick ? rowAriaLabel?.(row) : undefined}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  onKeyDown={
-                    onRowClick
-                      ? (event: KeyboardEvent<HTMLTableRowElement>) => {
-                          if (
-                            event.target !== event.currentTarget ||
-                            (event.key !== "Enter" && event.key !== " ")
-                          ) {
-                            return;
-                          }
-                          event.preventDefault();
-                          onRowClick(row);
-                        }
-                      : undefined
-                  }
-                  tabIndex={onRowClick ? 0 : undefined}
-                >
-                  {columns.map((column) => {
-                    const content = column.render(row);
-                    const className = column.className;
-                    return column.rowHeader ? (
-                      <th className={className} key={column.key} scope="row">
-                        {content}
-                      </th>
-                    ) : (
-                      <td className={className} key={column.key}>
-                        {content}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td className="atlas-data-table-empty" colSpan={columns.length}>
-                  {emptyState}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </DataTableShell>
+      <AtlasTable<Row>
+        aria-label={label}
+        className={`${density === "compact" ? "atlas-migrated-table-compact" : ""} ${hover ? "" : "atlas-migrated-table-no-hover"} ${tableClassName}`.trim()}
+        columns={columns.map((column) => ({
+          key: column.key,
+          title: column.header,
+          width: column.width,
+          className: column.className,
+          onHeaderCell: () => ({ className: column.headerClassName }),
+          onCell: column.rowHeader ? () => ({ role: "rowheader" as const }) : undefined,
+          render: (_value: unknown, row: Row) => column.render(row),
+        }))}
+        dataSource={visibleRows as Row[]}
+        locale={{ emptyText: <Empty description={emptyState} image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
+        onRow={(row) => ({
+          id: rowId?.(row),
+          className: rowClassName?.(row),
+          "aria-label": onRowClick ? rowAriaLabel?.(row) : undefined,
+          onClick: onRowClick ? () => onRowClick(row) : undefined,
+          onKeyDown: onRowClick ? (event) => {
+            if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+            event.preventDefault();
+            onRowClick(row);
+          } : undefined,
+          tabIndex: onRowClick ? 0 : undefined,
+        })}
+        pagination={false}
+        rowKey={rowKey}
+        scroll={{ x: "max-content" }}
+        showHeader={showHeader}
+        size={density === "compact" ? "small" : "middle"}
+      />
       {pagination && (
         <TablePagination
           label={label}

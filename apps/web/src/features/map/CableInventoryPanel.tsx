@@ -1,3 +1,4 @@
+import { Alert, Button, Select, Spin, Table, Tag } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, networkQueryKeys } from "../../lib/api";
@@ -7,7 +8,7 @@ import { CoreSegmentMap } from "./CoreSegmentMap";
 import type { CableInventory, CoreConnection } from "./cableInventoryTypes";
 
 const statuses = { Available: "Tersedia", Booked: "Dibooking", Used: "Terpakai" };
-const badgeClass = { Available: "text-bg-success", Booked: "text-bg-warning", Used: "text-bg-primary" };
+const statusColor = { Available: "success", Booked: "warning", Used: "processing" };
 
 function ConnectionSummary({ connections, lengthMeters }: {
   connections: CoreConnection[];
@@ -74,8 +75,8 @@ export function CableInventoryPanel({ assetId, tab, admin, initialCore }: {
       client.invalidateQueries({ queryKey: ["core-endpoints"] }),
     ]);
   };
-  if (query.isPending) return <p className="small" role="status">Memuat tube dan core…</p>;
-  if (query.isError) return <div role="alert"><p>Data tube dan core gagal dimuat.</p><button className="btn btn-outline-primary" type="button" onClick={() => void query.refetch()}>Muat ulang</button></div>;
+  if (query.isPending) return <Spin size="small" tip="Memuat tube dan core…" />;
+  if (query.isError) return <Alert type="error" showIcon message="Data tube dan core gagal dimuat." action={<Button size="small" onClick={() => void query.refetch()}>Muat ulang</Button>} />;
   const data = query.data;
   const groups = [...new Set(data.cores.map(core => core.tube))];
   const activeTube = groups.includes(tube) ? tube : groups[0];
@@ -85,46 +86,44 @@ export function CableInventoryPanel({ assetId, tab, admin, initialCore }: {
       <div hidden={tab !== "tube"} role="tabpanel" id="map-cable-panel-tube" aria-labelledby="map-cable-tab-tube">
         {!data.config.confirmed && <p className="small text-body-secondary">Susunan tube belum dikonfirmasi. Label mengikuti template sementara.</p>}
         <div className="cable-inventory-toolbar">
-          <label className="form-label">Tube
-            <select className="form-select form-select-sm" value={activeTube ?? ""} onChange={event => setTube(Number(event.target.value))}>
-              {groups.map(number => {
+          <div>
+            <label className="form-label" htmlFor="inventory-tube">Tube</label>
+            <Select aria-label="Tube" id="inventory-tube" className="w-100" value={activeTube} onChange={setTube}
+              options={groups.map(number => {
                 const core = data.cores.find(entry => entry.tube === number)!;
-                return <option key={number} value={number}>{coreReference(core.coreNumber, data.config).tubeName}</option>;
+                return { value: number, label: coreReference(core.coreNumber, data.config).tubeName };
               })}
-            </select>
-          </label>
-          <label className="form-label">Pemakaian
-            <select className="form-select form-select-sm" value={status} onChange={event => setStatus(event.target.value)}>
-              <option value="all">Semua status</option>{Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
+            />
+          </div>
+          <div>
+            <label className="form-label" htmlFor="inventory-status">Pemakaian</label>
+            <Select aria-label="Pemakaian" id="inventory-status" className="w-100" value={status} onChange={setStatus}
+              options={[{ value: "all", label: "Semua status" }, ...Object.entries(statuses).map(([value, label]) => ({ value, label }))]}
+            />
+          </div>
         </div>
-        <div className="table-responsive">
-          <table className="table table-hover align-middle cable-core-table">
-            <colgroup>
-              <col className="cable-core-col-name" />
-              <col className="cable-core-col-status" />
-              <col className="cable-core-col-connection" />
-              <col className="cable-core-col-actions" />
-            </colgroup>
-            <thead><tr><th>Core</th><th>Pemakaian</th><th>Hubungan core</th><th>Aksi</th></tr></thead>
-            <tbody>{visible.map(core => <tr key={core.id}>
-              <th scope="row"><span className="tube-color-swatch" style={{ backgroundColor: tubeSwatch(core.tubeColor) }} />{coreReference(core.coreNumber, data.config).label}</th>
-              <td><span className={`badge ${badgeClass[core.status]}`}>{statuses[core.status]}</span></td>
-              <td><ConnectionSummary connections={core.connections} lengthMeters={data.lengthMeters} /></td>
-              <td><div className="cable-core-actions">
-                <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => setMapCore({
-                  number: core.coreNumber, edit: admin || core.status === "Available",
-                })}>{admin || core.status === "Available" ? "Atur sambungan di peta" : "Lihat di peta"}</button>
-                {(admin || core.status === "Available") && (
-                  <button className="btn btn-sm btn-outline-secondary" type="button"
-                    onClick={() => setMapCore({ number: core.coreNumber, edit: false })}>Lihat di peta</button>
-                )}
-              </div></td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-        {!visible.length && <p className="small" role="status">Tidak ada core sesuai pilihan.</p>}
+        <p className="d-md-none small text-body-secondary mb-2">Geser tabel untuk melihat hubungan core dan aksi.</p>
+        <Table
+          className="atlas-migrated-table"
+          columns={[
+            { key: "core", title: "Core", width: 150, render: (_, core) => <strong><span className="tube-color-swatch" style={{ backgroundColor: tubeSwatch(core.tubeColor) }} />{coreReference(core.coreNumber, data.config).label}</strong> },
+            { key: "status", title: "Pemakaian", width: 105, render: (_, core) => <Tag color={statusColor[core.status]}>{statuses[core.status]}</Tag> },
+            { key: "connection", title: "Hubungan core", width: 170, render: (_, core) => <ConnectionSummary connections={core.connections} lengthMeters={data.lengthMeters} /> },
+            { key: "actions", title: "Aksi", width: 190, render: (_, core) => {
+              const editable = admin || core.status === "Available";
+              return <div className="cable-core-actions">
+                {editable && <Button size="small" onClick={() => setMapCore({ number: core.coreNumber, edit: true })}>Atur sambungan di peta</Button>}
+                <Button size="small" onClick={() => setMapCore({ number: core.coreNumber, edit: false })}>Lihat di peta</Button>
+              </div>;
+            } },
+          ]}
+          dataSource={visible}
+          locale={{ emptyText: "Tidak ada core sesuai pilihan." }}
+          pagination={false}
+          rowKey="id"
+          scroll={{ x: 615 }}
+          size="small"
+        />
       </div>
       <div hidden={tab !== "details"} role="tabpanel" id="map-cable-panel-details" aria-labelledby="map-cable-tab-details">
         <p className="small text-body-secondary">Susunan mengikuti template global{data.config.confirmed ? "" : " (template awal)"}. Kabel ini dapat memiliki pengaturan khusus.</p>
@@ -136,20 +135,20 @@ export function CableInventoryPanel({ assetId, tab, admin, initialCore }: {
         </div>
       </div>
       <div className="d-flex justify-content-end my-3">
-        <button
+        <Button
           aria-label="Muat ulang data core"
           title="Muat ulang data core"
-          type="button"
-          className="btn btn-sm btn-outline-secondary"
+          size="small"
+          type="default"
           disabled={query.isFetching}
           onClick={() => void query.refetch()}
         >
           {query.isFetching ? (
-            <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+            <Spin size="small" />
           ) : (
             <i className="bi bi-arrow-clockwise" aria-hidden="true" />
           )}
-        </button>
+        </Button>
       </div>
       {mapCore && <CoreSegmentMap assetId={assetId} initialCore={mapCore.number} startInEditMode={mapCore.edit}
         admin={admin} onClose={() => setMapCore(undefined)} />}

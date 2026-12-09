@@ -1,6 +1,8 @@
 import { formatDistance } from "../../lib/format";
+import { Alert } from "antd";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { DetailTable } from "../../components/DetailTable";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import type { ReactNode } from "react";
 import {
   cableName,
@@ -93,10 +95,8 @@ export function CablePlanDetails({
               rows={facts}
             />
             {spans.length > 0 && cable.cores != null && spans[0].requiredCores > cable.cores && (
-              <div className="alert alert-warning mt-2 mb-0" role="alert">
-                Kapasitas kabel kandidat tidak mencukupi: rencana membutuhkan {spans[0].requiredCores} core,
-                sedangkan kapasitas kabel {cable.cores} core. Pilih kabel berkapasitas lebih besar dan verifikasi saat survei.
-              </div>
+              <Alert className="mt-2 mb-0" type="warning" showIcon message={<>Kapacitas kabel kandidat tidak mencukupi: rencana membutuhkan {spans[0].requiredCores} core,
+                sedangkan kapasitas kabel {cable.cores} core. Pilih kabel berkapasitas lebih besar dan verifikasi saat survei.</>} />
             )}
           </section>
         );
@@ -104,8 +104,7 @@ export function CablePlanDetails({
 
       {action}
       {spans.length > 1 && (
-        <details className="cable-plan-spans">
-          <summary>Rincian {spans.length} ruas kabel</summary>
+        <AntDisclosure className="cable-plan-spans" title={`Rincian ${spans.length} ruas kabel`}>
           <DataTable
             columns={spanColumns}
             density="compact"
@@ -114,7 +113,7 @@ export function CablePlanDetails({
             rowKey={(span) => span.name}
             tableClassName="cable-plan-spans-table"
           />
-        </details>
+        </AntDisclosure>
       )}
 
       <small className="cable-plan-note">

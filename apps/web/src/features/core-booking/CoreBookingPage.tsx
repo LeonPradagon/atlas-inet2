@@ -1,3 +1,5 @@
+import { AtlasTable } from "../../components/AtlasTable";
+import { Alert, Button, Card, Checkbox, Input, InputNumber, Modal, Radio, Select, Spin } from "antd";
 import { pricePerKilometer, type BookingPrice } from "./PriceEstimate";
 import { useSurveyStatus, type SurveySource } from "../analysis/SurveyBookingAction";
 import { coreReference } from "../../lib/core-reference";
@@ -5,8 +7,6 @@ import { advanceAnalysisBookings, readAnalysisBookings } from "./analysisBooking
 import { BookingStatusBadge, bookingDisplayStatus, bookingStatusLabel, type BookingDisplayStatus } from "./BookingStatusBadge";
 import { notify } from "../../components/Snackbar";
 import { assetDetailTitle } from "../map/assetDetailTitle";
-import { DataTableShell } from "../../components/DataTable";
-import { ModalDialog } from "../../components/ModalDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -19,7 +19,6 @@ import {
   networkQueryKeys,
   postJson,
 } from "../../lib/api";
-import { confirmAction } from "../../lib/dialogs";
 
 type EndpointNames = {
   endpointNames: Partial<Record<"A" | "B", string>> | null;
@@ -98,6 +97,7 @@ export function CoreBookingPage() {
   const [spanOverrides, setSpanOverrides] = useState<Record<string, Record<number, number>>>({});
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<string[]>([]);
   const [segmentCores, setSegmentCores] = useState<Record<string, number>>({});
+  const [segmentDirections, setSegmentDirections] = useState<Record<string, { From: string; To: string }>>({});
   const { data: user } = useQuery({
     queryKey: ["me"],
     queryFn: () => api<{ id: string; name: string; role: string }>("/me"),
@@ -419,6 +419,17 @@ export function CoreBookingPage() {
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [bookingId, filter, bookings, isPending, page]);
+  const [confirmationModal, confirmationHolder] = Modal.useModal();
+  function confirmAction(content: string) {
+    return confirmationModal.confirm({
+      title: "Konfirmasi",
+      content,
+      okText: "Ya, lanjutkan",
+      cancelText: "Batal",
+      autoFocusButton: "cancel",
+      zIndex: 1200,
+    });
+  }
   const addBooking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (create.isPending) return;
@@ -429,12 +440,12 @@ export function CoreBookingPage() {
       picCustomer: String(form.get("picCustomer")),
       picCustomerEmail: String(form.get("picCustomerEmail")),
       picCustomerPhone: String(form.get("picCustomerPhone")),
-      segments: selectedSegments.map((segment) => ({ segmentId: segment.id, cores: segmentCores[segment.id] ?? 1, segmentFrom: String(form.get(`segmentFrom-${segment.id}`) ?? "").trim(), segmentTo: String(form.get(`segmentTo-${segment.id}`) ?? "").trim() })),
+      segments: selectedSegments.map((segment) => ({ segmentId: segment.id, cores: segmentCores[segment.id] ?? 1, segmentFrom: segmentDirections[segment.id]?.From ?? "", segmentTo: segmentDirections[segment.id]?.To ?? "" })),
     };
     const message = needsWaitingList
       ? "Masukkan permintaan booking ini ke daftar tunggu?"
       : "Ajukan permintaan booking ini untuk persetujuan admin?";
-    if (await confirmAction(message, formElement.closest("dialog") ?? undefined)) {
+    if (await confirmAction(message)) {
       create.mutate(request);
     }
   };
@@ -452,7 +463,7 @@ export function CoreBookingPage() {
     } : undefined;
     const customer = String(form.get("customer") ?? "").trim();
     if (!includeCore && cablePlan) {
-      if (await confirmAction("Simpan rencana tarik kabel untuk survei?", formElement.closest("dialog") ?? undefined)) {
+      if (await confirmAction("Simpan rencana tarik kabel untuk survei?")) {
         createCablePlan.mutate({ customer, cablePlan, analysisSource: analysisDraft?.source });
       }
       return;
@@ -476,14 +487,190 @@ export function CoreBookingPage() {
       ? "Ajukan jalur core ini untuk ditinjau admin? Core baru dialokasikan setelah persetujuan."
       : "Kapasitas jalur belum cukup. Masukkan permintaan ini ke waiting list?";
     const confirmation = cablePlan ? `${message} Rencana tarik kabel baru juga akan disimpan untuk survei.` : message;
-    if (await confirmAction(confirmation, formElement.closest("dialog") ?? undefined)) createRoute.mutate(body);
+    if (await confirmAction(confirmation)) createRoute.mutate(body);
   };
+  const bookingColumns: NonNullable<React.ComponentProps<typeof AtlasTable<Booking>>["columns"]> = [
+    { key: "customer", title: "Pelanggan / ID", width: 190, render: (_, booking) => (
+      <div>
+        <strong className="d-block text-break">{booking.customer}</strong>
+        <small className="booking-id d-block text-body-secondary mt-1">
+          {booking.id}
+        </small>
+      </div>
+    ) },
+    { key: "segment", title: "Segmen", width: 270, render: (_, booking) => (
+      <div>
+        {booking.pathRequest ? <BookingRouteDetail booking={booking}
+          isOpen={detailBookingId === booking.id}
+          onClose={() => setDetailBookingId(undefined)}
+          canInspect={user?.role === "ADMIN"} /> : <div className="d-grid gap-2">
+          {booking.segments.map((segment) => (
+            <div key={segment.segmentId}>
+              <span className="cable-name text-break">{segment.name}</span>
+              <small className="d-block text-body-secondary">
+                {segment.cores} core{segment.area && ` (${segment.area})`}
+              </small>
+              {segment.segmentFrom && segment.segmentTo && (
+                <small className="d-block text-body-secondary text-break mt-1">
+                  <span className="d-block">Dari {bookingEndpointLabel(segment.segmentFrom, segmentById.get(segment.segmentId))}</span>
+                  <span className="d-block">Ke {bookingEndpointLabel(segment.segmentTo, segmentById.get(segment.segmentId))}</span>
+                </small>
+              )}
+            </div>
+          ))}
+        </div>}
+        {booking.status === "Waiting List" && (
+          <small className="d-block text-warning">
+            {booking.pathRequest?.needsVerification ? "Menunggu verifikasi sambungan core"
+              : booking.pathRequest?.canResubmit ? "Core tersedia. Siap diajukan ulang."
+                : "Menunggu kapasitas tersedia"}
+          </small>
+        )}
+      </div>
+    ) },
+    { key: "allocation", title: "Total alokasi", width: 170, render: (_, booking) => (
+      <div className="fw-semibold">
+        {booking.pathRequest ? (
+          <>
+            <b className="d-block">
+              {bookingSpanCounts(booking.pathRequest).reduce((sum, count) => sum + count, 0)}{" "}
+              {booking.status === "Booked" || booking.status === "Used" ? "alokasi core" : "alokasi dibutuhkan"}
+            </b>
+            <small className="d-block text-body-secondary">
+              {describeSpanCounts(bookingSpanCounts(booking.pathRequest))}
+            </small>
+          </>
+        ) : booking.status === "Booked" || booking.status === "Used" ? <b>{booking.cores} core</b> : (
+          <>
+            <span>Belum dialokasikan</span>
+            <small className="d-block text-body-secondary">Diminta {booking.cores} core</small>
+          </>
+        )}
+      </div>
+    ) },
+    { key: "estimate", title: "Estimasi biaya", width: 155, render: (_, booking) => (
+      <div className="text-nowrap">
+        <strong>{formatBookingEstimate(bookingEstimateCents(booking))}</strong>
+      </div>
+    ) },
+    { key: "customer-contact", title: "PIC customer", width: 205, render: (_, booking) => (
+      <div className="text-break">
+        <span className="d-block fw-semibold">{booking.picCustomer}</span>
+        <small className="d-block text-body-secondary">{booking.picCustomerEmail}</small>
+        <small className="d-block text-body-secondary">{booking.picCustomerPhone}</small>
+      </div>
+    ) },
+    { key: "presales", title: "PIC presales", width: 135, render: (_, booking) => (
+      <div>
+        {booking.picPresales}
+      </div>
+    ) },
+    { key: "status", title: "Status", width: 200, render: (_, booking) => (
+      <div>
+        <BookingStatusBadge status={bookingDisplayStatus(booking)} />
+        {!booking.pathRequest && booking.connectionReviewRequired && <small className="d-block mt-1 text-warning">Inventaris core kabel perlu diperiksa ulang</small>}
+      </div>
+    ) },
+    { key: "requested-at", title: "Permintaan", width: 125, render: (_, booking) => (
+      <div className="text-body-secondary text-nowrap">
+        {new Date(booking.requestedAt).toLocaleDateString(
+          "id-ID"
+        )}
+      </div>
+    ) },
+    { key: "actions", title: "Aksi", width: 300, render: (_, booking) => (
+      <div>
+        <div className="booking-row-actions d-flex flex-wrap align-items-center gap-2">
+        {booking.pathRequest && (
+          <Button aria-haspopup="dialog" size="small"
+            onClick={() => setDetailBookingId(booking.id)} htmlType="button">Detail jalur</Button>
+        )}
+        {user?.role === "ADMIN" && bookingDisplayStatus(booking) === "Needs Verification" && booking.pathRequest && (
+            booking.pathRequest.cableIds.length === 1 && booking.pathRequest.cableIds[0] ? (
+              <Button size="small"
+                href={bookingConnectionEditorUrl(booking, booking.pathRequest.cableIds[0])}>Periksa sambungan</Button>
+            ) : (
+              <Button size="small" htmlType="button"
+                aria-haspopup="dialog" onClick={() => setDetailBookingId(booking.id)}>Periksa sambungan</Button>
+            )
+        )}
+        {user?.role === "ADMIN" &&
+          (booking.status === "Pending Approval" ||
+            (booking.status === "Waiting List" && booking.pathRequest)) && (
+            <>
+              {booking.status === "Pending Approval" && <Button
+                size="small" type="primary"
+                disabled={approve.isPending || reject.isPending}
+                onClick={async () => {
+                  if (await confirmAction(`Setujui permintaan booking untuk ${booking.customer}?`)) {
+                    approve.mutate(booking);
+                  }
+                }}
+                htmlType="button"
+              >
+                Setujui
+              </Button>}
+              <Button
+                size="small" danger
+                disabled={approve.isPending || reject.isPending}
+                onClick={async () => {
+                  if (
+                    await confirmAction(
+                      `Tolak permintaan booking ${booking.id}?`
+                    )
+                  ) {
+                    reject.mutate(booking);
+                  }
+                }}
+                htmlType="button"
+              >
+                Tolak
+              </Button>
+            </>
+          )}
+        {(booking.status === "Booked" || (booking.status === "Used" && user?.role === "ADMIN")) && (
+          <Button
+            size="small"
+            disabled={release.isPending}
+            onClick={async () => {
+              if (await confirmAction(`Lepas booking untuk ${booking.customer} dan kembalikan alokasi core?`)) {
+                release.mutate(booking);
+              }
+            }}
+            htmlType="button"
+          >
+            Release
+          </Button>
+        )}
+        {booking.status === "Booked" && user?.role === "ADMIN" && (
+          <Button size="small" disabled={issuePo.isPending} htmlType="button" onClick={async () => { if (await confirmAction(`Tandai PO booking ${booking.id} sudah terbit? Core akan menjadi terpakai.`)) issuePo.mutate(booking); }}>PO terbit</Button>
+        )}
+        {booking.status === "Waiting List" && booking.requestedBy === user?.id &&
+          (!booking.pathRequest || booking.pathRequest.canResubmit) && (
+          <Button
+            size="small"
+            disabled={resubmit.isPending}
+            onClick={async () => {
+              if (await confirmAction(`Ajukan ulang booking untuk ${booking.customer} agar ditinjau admin?`)) {
+                resubmit.mutate(booking);
+              }
+            }}
+            htmlType="button"
+          >
+            Ajukan ulang
+          </Button>
+        )}
+        </div>
+      </div>
+    ) },
+  ];
   return (
     <>
+      {confirmationHolder}
       <PageHeader
         action={
-          <button
-            className="btn btn-outline-primary atlas-secondary-action"
+          <Button
+            type="primary"
             onClick={() => {
               setStartNodeId("");
               setEndNodeId("");
@@ -501,11 +688,10 @@ export function CoreBookingPage() {
               createRoute.reset();
               setShowForm(true);
             }}
-            type="button"
+            icon={<i aria-hidden="true" className="bi bi-plus-lg" />}
           >
-            <span aria-hidden="true" className="atlas-secondary-action-icon">+</span>
             Buat booking
-          </button>
+          </Button>
         }
         subtitle="Ajukan booking untuk persetujuan ADMIN; kapasitas dialokasikan setelah disetujui."
         title="Booking core"
@@ -536,51 +722,42 @@ export function CoreBookingPage() {
               <span className="metric-label">Masa booking sementara</span>
               {editDuration ? (
                 <div className="d-flex align-items-center gap-2">
-                  <input
+                  <InputNumber
                     aria-label="Durasi booking (hari)"
-                    className="form-control form-control-sm duration-input"
-                    max="365"
-                    min="1"
-                    onChange={(event) =>
-                      setNewDuration(
-                        Math.max(
-                          1,
-                          Math.min(365, Number(event.target.value) || 1)
-                        )
-                      )
-                    }
-                    type="number"
+                    className="duration-input"
+                    max={365}
+                    min={1}
+                    onChange={(value) => setNewDuration(value ?? 1)}
                     value={newDuration}
                   />
-                  <button
-                    className="btn btn-sm btn-outline-primary atlas-secondary-action py-1"
+                  <Button
+                    className="atlas-secondary-action py-1"
                     disabled={updateDuration.isPending}
                     onClick={async () => {
                       if (await confirmAction(`Ubah masa booking sementara menjadi ${newDuration} hari?`)) {
                         updateDuration.mutate(newDuration);
                       }
                     }}
-                    type="button"
                   >
                     Simpan
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="d-flex align-items-center gap-2">
                   <strong>{bookingDays} hari</strong>
                   {user?.role === "ADMIN" && (
-                    <button
+                    <Button
                       aria-label="Ubah durasi booking"
-                      className="btn btn-sm btn-link duration-edit p-0"
+                      className="duration-edit p-0"
+                      type="text"
                       onClick={() => {
                         setNewDuration(bookingDays);
                         setEditDuration(true);
                       }}
                       title="Ubah durasi booking"
-                      type="button"
                     >
                       <i className="bi bi-pencil-square" />
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -597,12 +774,10 @@ export function CoreBookingPage() {
         </div>
       </div>
       {isError && (
-        <div className="alert alert-danger">
-          Data booking tidak dapat dimuat.
-        </div>
+        <Alert type="error" showIcon message="Data booking tidak dapat dimuat." />
       )}
       {isPending ? (
-        <div className="bulk-empty">Memuat booking...</div>
+        <div className="bulk-empty"><Spin tip="Memuat booking..." /></div>
       ) : (
         <section className="card panel-card">
           <div className="card-header booking-request-header">
@@ -625,208 +800,37 @@ export function CoreBookingPage() {
                   "Released",
                 ] as const
               ).filter((value) => value !== "Needs Verification" || filter === value || statusCounts.has(value)).map((value) => (
-                <button
+                <Button
                   aria-pressed={filter === value}
-                  className="btn btn-sm btn-outline-primary atlas-choice"
+                  type={filter === value ? "primary" : "default"}
                   key={value}
                   onClick={() => {
                     setFilter(value);
                     setPage(1);
                   }}
-                  type="button"
                 >
                   {value === "Semua" ? "Semua" : bookingStatusLabel(value)}
                   <span className="booking-filter-count">
                     {value === "Semua" ? bookings.length : (statusCounts.get(value) ?? 0)}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
           {filtered.length > 0 ? (
             <>
-              <DataTableShell key={filter} label="Permintaan core" readableColumns>
-                <table className="table table-hover atlas-data-table booking-table mb-0">
-                  <thead>
-                    <tr>
-                      <th>Pelanggan / ID</th>
-                      <th>Segmen</th>
-                      <th>Total alokasi</th>
-                      <th>Estimasi biaya</th>
-                      <th>PIC customer</th>
-                      <th>PIC presales</th>
-                      <th>Status</th>
-                      <th>Permintaan</th>
-                      <th>Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleBookings.map((booking) => (
-                      <tr
-                        className={
-                          bookingId === booking.id ? "table-primary" : undefined
-                        }
-                        id={`booking-${booking.id}`}
-                        key={booking.id}
-                      >
-                        <td>
-                          <strong className="d-block text-break">{booking.customer}</strong>
-                          <small className="booking-id d-block text-body-secondary mt-1">
-                            {booking.id}
-                          </small>
-                        </td>
-                        <td>
-                          {booking.pathRequest ? <BookingRouteDetail booking={booking}
-                            isOpen={detailBookingId === booking.id}
-                            onClose={() => setDetailBookingId(undefined)}
-                            canInspect={user?.role === "ADMIN"} /> : <div className="d-grid gap-2">
-                            {booking.segments.map((segment) => (
-                              <div key={segment.segmentId}>
-                                <span className="cable-name text-break">{segment.name}</span>
-                                <small className="d-block text-body-secondary">
-                                  {segment.cores} core{segment.area && ` (${segment.area})`}
-                                </small>
-                                {segment.segmentFrom && segment.segmentTo && (
-                                  <small className="d-block text-body-secondary text-break mt-1">
-                                    <span className="d-block">Dari {bookingEndpointLabel(segment.segmentFrom, segmentById.get(segment.segmentId))}</span>
-                                    <span className="d-block">Ke {bookingEndpointLabel(segment.segmentTo, segmentById.get(segment.segmentId))}</span>
-                                  </small>
-                                )}
-                              </div>
-                            ))}
-                          </div>}
-                          {booking.status === "Waiting List" && (
-                            <small className="d-block text-warning">
-                              {booking.pathRequest?.needsVerification ? "Menunggu verifikasi sambungan core"
-                                : booking.pathRequest?.canResubmit ? "Core tersedia. Siap diajukan ulang."
-                                  : "Menunggu kapasitas tersedia"}
-                            </small>
-                          )}
-                        </td>
-                        <td className="fw-semibold">
-                          {booking.pathRequest ? (
-                            <>
-                              <b className="d-block">
-                                {bookingSpanCounts(booking.pathRequest).reduce((sum, count) => sum + count, 0)}{" "}
-                                {booking.status === "Booked" || booking.status === "Used" ? "alokasi core" : "alokasi dibutuhkan"}
-                              </b>
-                              <small className="d-block text-body-secondary">
-                                {describeSpanCounts(bookingSpanCounts(booking.pathRequest))}
-                              </small>
-                            </>
-                          ) : booking.status === "Booked" || booking.status === "Used" ? <b>{booking.cores} core</b> : (
-                            <>
-                              <span>Belum dialokasikan</span>
-                              <small className="d-block text-body-secondary">Diminta {booking.cores} core</small>
-                            </>
-                          )}
-                        </td>
-                        <td className="text-nowrap">
-                          <strong>{formatBookingEstimate(bookingEstimateCents(booking))}</strong>
-                        </td>
-                        <td className="text-break">
-                          <span className="d-block fw-semibold">{booking.picCustomer}</span>
-                          <small className="d-block text-body-secondary">{booking.picCustomerEmail}</small>
-                          <small className="d-block text-body-secondary">{booking.picCustomerPhone}</small>
-                        </td>
-                        <td>{booking.picPresales}</td>
-                        <td>
-                          <BookingStatusBadge status={bookingDisplayStatus(booking)} />
-                          {!booking.pathRequest && booking.connectionReviewRequired && <small className="d-block mt-1 text-warning">Inventaris core kabel perlu diperiksa ulang</small>}
-                        </td>
-                        <td className="text-body-secondary text-nowrap">
-                          {new Date(booking.requestedAt).toLocaleDateString(
-                            "id-ID"
-                          )}
-                        </td>
-                        <td>
-                          <div className="booking-row-actions d-flex flex-nowrap align-items-center gap-2">
-                          {booking.pathRequest && (
-                            <button aria-haspopup="dialog" className="btn btn-sm btn-outline-primary atlas-secondary-action"
-                              onClick={() => setDetailBookingId(booking.id)} type="button">Detail jalur</button>
-                          )}
-                          {user?.role === "ADMIN" && bookingDisplayStatus(booking) === "Needs Verification" && booking.pathRequest && (
-                              booking.pathRequest.cableIds.length === 1 && booking.pathRequest.cableIds[0] ? (
-                                <a className="btn btn-sm btn-outline-primary atlas-secondary-action"
-                                  href={bookingConnectionEditorUrl(booking, booking.pathRequest.cableIds[0])}>Periksa sambungan</a>
-                              ) : (
-                                <button className="btn btn-sm btn-outline-primary atlas-secondary-action" type="button"
-                                  aria-haspopup="dialog" onClick={() => setDetailBookingId(booking.id)}>Periksa sambungan</button>
-                              )
-                          )}
-                          {user?.role === "ADMIN" &&
-                            (booking.status === "Pending Approval" ||
-                              (booking.status === "Waiting List" && booking.pathRequest)) && (
-                              <>
-                                {booking.status === "Pending Approval" && <button
-                                  className="btn btn-sm btn-success"
-                                  disabled={approve.isPending || reject.isPending}
-                                  onClick={async () => {
-                                    if (await confirmAction(`Setujui permintaan booking untuk ${booking.customer}?`)) {
-                                      approve.mutate(booking);
-                                    }
-                                  }}
-                                  type="button"
-                                >
-                                  Setujui
-                                </button>}
-                                <button
-                                  className="btn btn-sm btn-outline-danger"
-                                  disabled={approve.isPending || reject.isPending}
-                                  onClick={async () => {
-                                    if (
-                                      await confirmAction(
-                                        `Tolak permintaan booking ${booking.id}?`
-                                      )
-                                    ) {
-                                      reject.mutate(booking);
-                                    }
-                                  }}
-                                  type="button"
-                                >
-                                  Tolak
-                                </button>
-                              </>
-                            )}
-                          {(booking.status === "Booked" || (booking.status === "Used" && user?.role === "ADMIN")) && (
-                            <button
-                              className="btn btn-sm btn-outline-secondary"
-                              disabled={release.isPending}
-                              onClick={async () => {
-                                if (await confirmAction(`Lepas booking untuk ${booking.customer} dan kembalikan alokasi core?`)) {
-                                  release.mutate(booking);
-                                }
-                              }}
-                              type="button"
-                            >
-                              Release
-                            </button>
-                          )}
-                          {booking.status === "Booked" && user?.role === "ADMIN" && (
-                            <button className="btn btn-sm btn-outline-primary atlas-secondary-action" disabled={issuePo.isPending} type="button" onClick={async () => { if (await confirmAction(`Tandai PO booking ${booking.id} sudah terbit? Core akan menjadi terpakai.`)) issuePo.mutate(booking); }}>PO terbit</button>
-                          )}
-                          {booking.status === "Waiting List" && booking.requestedBy === user?.id &&
-                            (!booking.pathRequest || booking.pathRequest.canResubmit) && (
-                            <button
-                              className="btn btn-sm btn-outline-primary atlas-secondary-action"
-                              disabled={resubmit.isPending}
-                              onClick={async () => {
-                                if (await confirmAction(`Ajukan ulang booking untuk ${booking.customer} agar ditinjau admin?`)) {
-                                  resubmit.mutate(booking);
-                                }
-                              }}
-                              type="button"
-                            >
-                              Ajukan ulang
-                            </button>
-                          )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </DataTableShell>
+              <div aria-label="Permintaan core" className="booking-ant-table" role="region" tabIndex={0}>
+                <AtlasTable<Booking>
+                  columns={bookingColumns}
+                  dataSource={visibleBookings}
+                  onRow={(booking) => ({ id: `booking-${booking.id}` })}
+                  pagination={false}
+                  rowClassName={(booking) => bookingId === booking.id ? "booking-row-highlight" : ""}
+                  rowKey="id"
+                  scroll={{ x: 1750 }}
+                  size="middle"
+                />
+              </div>
               <TablePagination
                 label="booking"
                 onPageChange={setPage}
@@ -841,27 +845,29 @@ export function CoreBookingPage() {
               <i aria-hidden="true" className="bi bi-inbox" />
               <strong>{filter === "Semua" ? "Belum ada permintaan core" : `Tidak ada booking berstatus ${bookingStatusLabel(filter)}`}</strong>
               {filter !== "Semua" && (
-                <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => {
+                <Button size="small" onClick={() => {
                   setFilter("Semua");
                   setPage(1);
-                }}>Lihat semua booking</button>
+                }}>Lihat semua booking</Button>
               )}
             </div>
           )}
         </section>
       )}
       {showForm && formMode === "route" && (
-        <ModalDialog labelledBy="booking-title" className="booking-modal" onClose={() => setShowForm(false)}>
+        <Modal open centered closable={false} footer={null} width={760} zIndex={1100}
+          title={<span className="visually-hidden">Buat booking</span>}
+          className="booking-modal" onCancel={() => setShowForm(false)}>
           <div className="modal-heading">
             <div>
               <h3 id="booking-title">Booking jalur antarperangkat</h3>
               <p>Pilih perangkat dan jumlah core, lalu tinjau jalur serta biaya kabel baru.</p>
             </div>
-            <button aria-label="Tutup" className="btn-close" onClick={() => setShowForm(false)} type="button" />
+            <Button aria-label="Tutup" type="text" icon={<i aria-hidden="true" className="bi bi-x-lg" />} onClick={() => setShowForm(false)} />
           </div>
           <form className="booking-route-form" key={analysisDrafts.length} onSubmit={addRouteBooking}>
             {analysisDraft && (
-              <div className="alert alert-info mb-0">
+              <Alert type="info" showIcon message={<>
                 <strong>Draf dari analisis: {analysisDraft.label}</strong>
                 {!analysisBookingAllowed && <span className="d-block">{draftSurvey.isPending ? "Memeriksa status survei…" : "Booking memerlukan survei terverifikasi. Buka kembali hasil analisis untuk menyiapkan draf."}</span>}
                 {analysisDrafts.length > 1 && <span className="d-block">{analysisDrafts.length} draf tersisa. Tinjau satu per satu.</span>}
@@ -869,7 +875,7 @@ export function CoreBookingPage() {
                 {includeCore && usesAlternative && <span className="d-block">Jalur utama kurang kapasitas. Alternatif dengan kapasitas cukup dipilih otomatis.</span>}
                 {includeCore && !segmentsQuery.isPending && !devicesQuery.isPending && (!draftStartId || !draftEndId || draftStartId === draftEndId) &&
                   <span className="d-block">Hasil analisis belum memiliki pasangan perangkat. Pilih perangkat awal dan tujuan untuk mencari jalur.</span>}
-              </div>
+              </>} />
             )}
             {includeCore && <>
             <section className="booking-form-section" aria-labelledby="booking-devices-heading">
@@ -900,21 +906,21 @@ export function CoreBookingPage() {
               </div>
               <div className="col-md-6">
                 <label className="form-label" htmlFor="booking-route-cores">Jumlah core</label>
-                <input className="form-control" id="booking-route-cores" type="number" min={1} max={4096} value={requestedCores} onChange={(event) => { setRequestedCores(Number(event.target.value)); setSelectedRouteKey(""); }} required />
+                <InputNumber className="w-100" id="booking-route-cores" min={1} max={4096} value={requestedCores} onChange={(value) => { setRequestedCores(value ?? 1); setSelectedRouteKey(""); }} required />
                 <small className="form-text">Berlaku untuk semua ruas. Jika diperlukan, sesuaikan jumlah per ruas setelah memilih jalur.</small>
               </div>
             </div>
             {devicesQuery.isPending && <p className="mt-3" role="status">Memuat daftar perangkat...</p>}
-            {devicesQuery.isError && <div className="alert alert-danger mt-3" role="alert">Daftar perangkat gagal dimuat. <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => void devicesQuery.refetch()}>Coba lagi</button></div>}
-            {startNodeId && endNodeId && startNodeId === endNodeId && <div className="alert alert-warning mt-3">Pilih dua perangkat yang berbeda.</div>}
+            {devicesQuery.isError && <Alert className="mt-3" type="error" showIcon message="Daftar perangkat gagal dimuat." action={<Button size="small" onClick={() => void devicesQuery.refetch()}>Coba lagi</Button>} />}
+            {startNodeId && endNodeId && startNodeId === endNodeId && <Alert className="mt-3" type="warning" showIcon message="Pilih dua perangkat yang berbeda." />}
             </section>
             {(routeQuery.isFetching || (validRouteCoreCount && !routeCountSettled && startNodeId && endNodeId)) && <p className="mt-3" role="status">Menelusuri jalur kabel dan kapasitas...</p>}
-            {routeQuery.isError && <div className="alert alert-danger mt-3" role="alert">Pencarian jalur gagal. <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => void routeQuery.refetch()}>Coba lagi</button></div>}
+            {routeQuery.isError && <Alert className="mt-3" type="error" showIcon message="Pencarian jalur gagal." action={<Button size="small" onClick={() => void routeQuery.refetch()}>Coba lagi</Button>} />}
             {routeCountSettled && routeQuery.data && (
               <fieldset className="booking-form-section">
                 <legend>Pilih jalur</legend>
                 {routeQuery.data.truncated && <p className="small text-warning">Jalur yang ditemukan banyak; hasil dibatasi. Persempit pilihan perangkat.</p>}
-                {!routeQuery.data.options.length ? <div className="alert alert-warning">Belum ada jalur dengan sambungan core terverifikasi untuk pasangan perangkat ini. Pilih perangkat lain untuk melanjutkan.</div> : (
+                {!routeQuery.data.options.length ? <Alert type="warning" showIcon message="Belum ada jalur dengan sambungan core terverifikasi untuk pasangan perangkat ini. Pilih perangkat lain untuk melanjutkan." /> : (
                   <div className="d-grid gap-2">
                     {routeQuery.data.options.map((option, index) => (
                       <BookingRouteOption
@@ -943,24 +949,17 @@ export function CoreBookingPage() {
             {includeCable && (
               <fieldset className="booking-form-section">
                 <legend>Kabel baru dan estimasi biaya</legend>
-                {!includeCore && <div className="mb-2"><label className="form-label" htmlFor="new-cable-core-count">Kebutuhan core</label><input id="new-cable-core-count" className="form-control form-control-sm w-auto" type="number" min={1} max={4096} required value={requestedCores || ""} onChange={(event) => setRequestedCores(Number(event.target.value))} /></div>}
+                {!includeCore && <div className="mb-2"><label className="form-label" htmlFor="new-cable-core-count">Kebutuhan core</label><InputNumber id="new-cable-core-count" className="w-auto" min={1} max={4096} required value={requestedCores || undefined} onChange={(value) => setRequestedCores(value ?? 1)} /></div>}
                 <p className="small text-body-secondary mb-2">Kapasitas minimum {requiredCableCores} core. Panjang rencana perlu survei.</p>
                 {pricesQuery.isPending && <p role="status">Memuat katalog kabel…</p>}
-                {pricesQuery.isError && <button className="btn btn-outline-secondary" type="button" onClick={() => void pricesQuery.refetch()}>Muat ulang katalog kabel</button>}
+                {pricesQuery.isError && <Button onClick={() => void pricesQuery.refetch()}>Muat ulang katalog kabel</Button>}
                 {pricesQuery.isSuccess && !cableCatalog.some((item) => item.price > 0 && item.cableCores >= requiredCableCores) && (
                   <p className="small text-body-secondary">Belum ada kabel yang bisa dipilih. Di Manajemen Harga, isi kapasitas kabel dan tarif per kilometer, lalu simpan.</p>
                 )}
                 {pricedSpans.map(({ meters, item, totalCents }, index) => (
                   <div className="mb-2" key={index}>
                     <label className="form-label" htmlFor={`new-cable-${index}`}>Ruas baru {index + 1} ({(meters / 1000).toLocaleString("id-ID", { maximumFractionDigits: 5 })} km)</label>
-                    <select id={`new-cable-${index}`} className="form-select" required value={cableChoices[index] ?? ""} onChange={(event) => setCableChoices((current) => ({ ...current, [index]: event.target.value }))}>
-                      <option value="">Pilih kabel</option>
-                      {cableCatalog.map((entry) => (
-                        <option key={entry.id} value={entry.id} disabled={entry.price <= 0 || entry.cableCores < requiredCableCores}>
-                          {entry.name} ({entry.cableCores} core), {entry.price <= 0 ? "tarif belum diatur" : `${rupiahFromCents(Math.round(entry.price * 100))}/km`}{entry.cableCores < requiredCableCores ? " (kapasitas kurang)" : ""}
-                        </option>
-                      ))}
-                    </select>
+                    <Select {...bookingSelectLayout} id={`new-cable-${index}`} placeholder="Pilih kabel" value={cableChoices[index] || undefined} onChange={(value) => setCableChoices((current) => ({ ...current, [index]: value }))} options={cableCatalog.map((entry) => ({ value: entry.id, disabled: entry.price <= 0 || entry.cableCores < requiredCableCores, label: `${entry.name} (${entry.cableCores} core), ${entry.price <= 0 ? "tarif belum diatur" : `${rupiahFromCents(Math.round(entry.price * 100))}/km`}${entry.cableCores < requiredCableCores ? " (kapasitas kurang)" : ""}` }))} />
                     {item && item.price > 0 && item.cableCores >= requiredCableCores && <small className="d-block mt-1">Subtotal {rupiahFromCents(totalCents)}</small>}
                   </div>
                 ))}
@@ -970,27 +969,27 @@ export function CoreBookingPage() {
             <section className="booking-form-section" aria-labelledby="booking-customer-heading">
               <h4 id="booking-customer-heading">Informasi pelanggan</h4>
             <label className="form-label" htmlFor="booking-customer-route">Nama pelanggan</label>
-            <input className="form-control mb-3" id="booking-customer-route" name="customer" placeholder="Nama perusahaan" required />
+            <Input className="mb-3" id="booking-customer-route" name="customer" placeholder="Nama perusahaan" required />
               {includeCore && <div className="row g-3">
-              <div className="col-md-6"><label className="form-label" htmlFor="booking-route-pic">PIC customer</label><input className="form-control" id="booking-route-pic" name="picCustomer" placeholder="Nama PIC" required /></div>
-                <div className="col-md-6"><label className="form-label" htmlFor="booking-route-email">Email PIC customer</label><input className="form-control" id="booking-route-email" name="picCustomerEmail" type="email" required /></div>
-                <div className="col-md-6"><label className="form-label" htmlFor="booking-route-phone">Telepon PIC customer</label><input className="form-control" id="booking-route-phone" name="picCustomerPhone" type="tel" required /></div>
-                <div className="col-md-6"><label className="form-label" htmlFor="booking-route-presales">PIC presales</label><input className="form-control" id="booking-route-presales" value={user?.name ?? ""} readOnly /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="booking-route-pic">PIC customer</label><Input id="booking-route-pic" name="picCustomer" placeholder="Nama PIC" required /></div>
+                <div className="col-md-6"><label className="form-label" htmlFor="booking-route-email">Email PIC customer</label><Input id="booking-route-email" name="picCustomerEmail" type="email" required /></div>
+                <div className="col-md-6"><label className="form-label" htmlFor="booking-route-phone">Telepon PIC customer</label><Input id="booking-route-phone" name="picCustomerPhone" type="tel" required /></div>
+                <div className="col-md-6"><label className="form-label" htmlFor="booking-route-presales">PIC presales</label><Input id="booking-route-presales" value={user?.name ?? ""} readOnly /></div>
               </div>}
             </section>
             {bookingBlocker && <p className="form-text m-0" role="status">{bookingBlocker}</p>}
-            {createCablePlan.isError && <div className="alert alert-danger mt-3" role="alert">{createCablePlan.error.message}</div>}
-            {createRoute.isError && <div className="alert alert-danger mt-3" role="alert">{createRoute.error.message}</div>}
+            {createCablePlan.isError && <Alert className="mt-3" type="error" showIcon message={createCablePlan.error.message} />}
+            {createRoute.isError && <Alert className="mt-3" type="error" showIcon message={createRoute.error.message} />}
             <div className="modal-actions">
-              <button className="btn btn-light" type="button" onClick={() => setShowForm(false)}>Batal</button>
-              {analysisDrafts.length > 1 && <button className="btn btn-outline-secondary" type="button" onClick={advanceDraft} disabled={createRoute.isPending || createCablePlan.isPending}>Lewati draf</button>}
-              {!analysisDraft && <button className="btn btn-outline-primary atlas-secondary-action" type="button" onClick={() => { setFormMode("legacy"); create.reset(); }}>Booking per segmen</button>}
-              <button className="btn btn-primary" type="submit" disabled={Boolean(bookingBlocker) || createRoute.isPending || createCablePlan.isPending}>
+              <Button onClick={() => setShowForm(false)}>Batal</Button>
+              {analysisDrafts.length > 1 && <Button onClick={advanceDraft} disabled={createRoute.isPending || createCablePlan.isPending}>Lewati draf</Button>}
+              {!analysisDraft && <Button className="atlas-secondary-action" onClick={() => { setFormMode("legacy"); create.reset(); }}>Booking per segmen</Button>}
+              <Button type="primary" htmlType="submit" loading={createRoute.isPending || createCablePlan.isPending} disabled={Boolean(bookingBlocker)}>
                 {!includeCore ? "Simpan rencana tarik kabel" : routeQuery.isFetching || (validRouteCoreCount && !routeCountSettled) ? "Mencari jalur…" : !selectedRoute ? "Pilih jalur dulu" : selectedRouteMeetsRequest ? "Ajukan persetujuan" : "Masuk waiting list"}
-              </button>
+              </Button>
             </div>
           </form>
-        </ModalDialog>
+        </Modal>
       )}
       {!!cablePlansQuery.data?.length && (
         <section className="card panel-card mt-3" aria-label="Rencana tarik kabel saya">
@@ -1009,38 +1008,34 @@ export function CoreBookingPage() {
         </section>
       )}
       {showForm && formMode === "legacy" && (
-        <ModalDialog labelledBy="booking-title" className="booking-modal" onClose={() => setShowForm(false)}>
+        <Modal open centered closable={false} footer={null} width={760} zIndex={1100}
+          title={<span className="visually-hidden">Buat booking</span>}
+          className="booking-modal" onCancel={() => setShowForm(false)}>
             <div className="modal-heading">
               <div>
                 <h3 id="booking-title">Buat booking core</h3>
                 <p>Periksa ketersediaan core sebelum mengajukan permintaan.</p>
               </div>
-              <button
+              <Button
                 aria-label="Tutup"
-                className="btn-close"
+                type="text"
                 onClick={() => setShowForm(false)}
-                type="button"
-              />
+                htmlType="button"
+              ><i className="bi bi-x-lg" aria-hidden="true" /></Button>
             </div>
             <form onSubmit={addBooking}>
-              {segmentsQuery.isPending && <p role="status">Memuat segmen kabel...</p>}
+              {segmentsQuery.isPending && <Spin tip="Memuat segmen kabel..." />}
               {segmentsQuery.isError && (
-                <div className="alert alert-danger" role="alert">
-                  Daftar kabel dan titik ujung gagal dimuat.{" "}
-                  <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => void segmentsQuery.refetch()}>Coba lagi</button>
-                </div>
+                <Alert className="mb-3" type="error" showIcon message="Daftar kabel dan titik ujung gagal dimuat." action={<Button size="small" onClick={() => void segmentsQuery.refetch()}>Coba lagi</Button>} />
               )}
               {segmentsQuery.isSuccess && !bookableSegments.length && (
-                <div className="alert alert-info">
-                  Belum ada segmen dengan kapasitas core yang terverifikasi.
-                  ADMIN perlu memverifikasi segmen pada halaman peta jaringan.
-                </div>
+                <Alert className="mb-3" type="info" showIcon message="Belum ada segmen dengan kapasitas core yang terverifikasi. ADMIN perlu memverifikasi segmen pada halaman peta jaringan." />
               )}
               <label className="form-label" htmlFor="booking-customer">
                 Nama pelanggan
               </label>
-              <input
-                className="form-control mb-3"
+              <Input
+                className="mb-3"
                 id="booking-customer"
                 name="customer"
                 placeholder="Nama perusahaan"
@@ -1060,16 +1055,14 @@ export function CoreBookingPage() {
                     return (
                       <div className={index > 0 ? "border-top" : undefined} key={segment.id}>
                         <label className="d-flex align-items-start gap-2 p-3 mb-0">
-                          <input
+                          <Checkbox
                             checked={selected}
-                            className="form-check-input flex-shrink-0"
                             onChange={(event) => {
                               const checked = event.target.checked;
                               setSelectedSegmentIds((current) => checked
                                 ? [...current, segment.id]
                                 : current.filter((id) => id !== segment.id));
                             }}
-                            type="checkbox"
                           />
                           <span className="d-flex flex-wrap align-items-baseline justify-content-between gap-1 flex-grow-1 text-break">
                             <strong>{title}</strong>
@@ -1086,24 +1079,24 @@ export function CoreBookingPage() {
                         {selected && (
                           <fieldset aria-label={`Pengaturan ${title}`} className="border-top px-3 pb-3 pt-2">
                             <label className="form-label" htmlFor={inputId}>Jumlah core</label>
-                            <input
-                              className="form-control"
+                            <InputNumber
+                              className="w-100"
                               id={inputId}
                               max={segment.totalCores}
                               min={1}
-                              onChange={(event) => {
-                                const value = Number(event.target.value);
-                                setSegmentCores((current) => ({ ...current, [segment.id]: value }));
-                              }}
+                              onChange={(value) => setSegmentCores((current) => ({ ...current, [segment.id]: value ?? 1 }))}
                               required
-                              type="number"
-                              value={cores || ""}
+                              value={cores || undefined}
                             />
                             {cores > segment.idleCores && cores <= segment.totalCores && (
                               <small className="d-block text-warning mt-1">Kapasitas saat ini kurang. Pengajuan akan masuk daftar tunggu.</small>
                             )}
                             <div className="row g-2 mt-1">
-                              <BookingEndpoints segment={segment} />
+                              <BookingEndpoints
+                                segment={segment}
+                                direction={segmentDirections[segment.id] ?? { From: "", To: "" }}
+                                onChange={(value) => setSegmentDirections((current) => ({ ...current, [segment.id]: value }))}
+                              />
                             </div>
                           </fieldset>
                         )}
@@ -1117,8 +1110,7 @@ export function CoreBookingPage() {
                   <label className="form-label" htmlFor="booking-pic-customer">
                     PIC customer
                   </label>
-                  <input
-                    className="form-control"
+                  <Input
                     id="booking-pic-customer"
                     name="picCustomer"
                     placeholder="Nama PIC"
@@ -1127,14 +1119,13 @@ export function CoreBookingPage() {
                 </div>
               </div>
               <label className="form-label mt-3" htmlFor="booking-customer-email">Email PIC customer</label>
-              <input className="form-control" id="booking-customer-email" name="picCustomerEmail" required type="email" />
+              <Input className="mb-3" id="booking-customer-email" name="picCustomerEmail" required type="email" />
               <label className="form-label mt-3" htmlFor="booking-customer-phone">Telepon PIC customer</label>
-              <input className="form-control" id="booking-customer-phone" name="picCustomerPhone" required type="tel" />
+              <Input className="mb-3" id="booking-customer-phone" name="picCustomerPhone" required type="tel" />
               <label className="form-label mt-3" htmlFor="booking-pic-presales">
                 PIC presales
               </label>
-              <input
-                className="form-control"
+              <Input
                 id="booking-pic-presales"
                 name="picPresales"
                 value={user?.name ?? ""}
@@ -1142,26 +1133,26 @@ export function CoreBookingPage() {
               />
               {selectedSegments.length > 0 && <p className="mt-3 mb-0">Total alokasi seluruh segmen: {selectedSegments.reduce((sum, segment) => sum + (segmentCores[segment.id] ?? 1), 0)} core. {needsWaitingList ? "Ada segmen yang core-nya belum cukup; seluruh permintaan akan masuk waiting list." : "Core tersedia di semua segmen; permintaan akan dikirim untuk persetujuan ADMIN."}</p>}
               {selectedSegments.length > 1 && <p className="small text-muted mt-2">Kapasitas dialokasikan per segmen. Sambungan fisik dicatat di Peta Jaringan.</p>}
-              {create.isError && <div className="alert alert-danger mt-3" role="alert">{create.error.message}</div>}
+              {create.isError && <Alert className="mt-3" type="error" showIcon message={create.error.message} />}
               <div className="modal-actions">
-                <button
-                  className="btn btn-light"
+                <Button
                   onClick={() => setShowForm(false)}
-                  type="button"
+                  htmlType="button"
                 >
                   Batal
-                </button>
-                <button
-                  className="btn btn-outline-primary atlas-secondary-action"
-                  disabled={create.isPending || segmentsQuery.isError || !selectedSegments.length || selectedSegments.some((segment) => !segment.ends)}
-                  type="submit"
+                </Button>
+                <Button
+                  className="atlas-secondary-action"
+                  disabled={create.isPending || segmentsQuery.isError || !selectedSegments.length || selectedSegments.some((segment) => !segment.ends || !segmentDirections[segment.id]?.From || !segmentDirections[segment.id]?.To)}
+                  htmlType="submit"
+                  loading={create.isPending}
                 >
                   <i className="bi bi-check2 atlas-secondary-action-icon" />
                   {needsWaitingList ? "Masuk waiting list" : "Ajukan persetujuan"}
-                </button>
+                </Button>
               </div>
             </form>
-        </ModalDialog>
+        </Modal>
       )}
     </>
   );
@@ -1179,7 +1170,7 @@ function BookingMetric({
   tone: string;
 }) {
   return (
-    <div className="metric-card compact">
+    <Card variant="borderless" classNames={{ body: "metric-card compact" }}>
       <span className={`metric-icon ${tone}`}>
         <i className={`bi ${icon}`} />
       </span>
@@ -1187,14 +1178,15 @@ function BookingMetric({
         <span className="metric-label">{label}</span>
         <strong>{value}</strong>
       </div>
-    </div>
+    </Card>
   );
 }
 
-function BookingEndpoints({ segment }: {
+function BookingEndpoints({ segment, direction, onChange }: {
   segment: EndpointNames & { id: string; ends: Record<"A" | "B", [number, number]> | null };
+  direction: { From: string; To: string };
+  onChange: (direction: { From: string; To: string }) => void;
 }) {
-  const [direction, setDirection] = useState({ From: "", To: "" });
   return (
     <>
       {(["From", "To"] as const).map((end) => {
@@ -1204,21 +1196,19 @@ function BookingEndpoints({ segment }: {
         return (
           <div className="col-sm-6" key={end}>
             <label className="form-label" htmlFor={id}>{label}</label>
-            <select
-              className="form-select"
+            <Select
+              {...bookingSelectLayout}
+              aria-label={label}
               id={id}
-              name={id}
               disabled={!segment.ends}
-              required
-              value={direction[end]}
-              onChange={(event) => setDirection({ ...direction, [end]: event.target.value })}
-            >
-              <option value="">Pilih {label.toLowerCase()}</option>
-              {segment.ends && (["A", "B"] as const).map((side) => {
+              placeholder={`Pilih ${label.toLowerCase()}`}
+              value={direction[end] || undefined}
+              onChange={(value) => onChange({ ...direction, [end]: value })}
+              options={segment.ends ? (["A", "B"] as const).map((side) => {
                 const name = endpointLabel(segment, side);
-                return <option key={side} value={side} disabled={direction[opposite] === side}>{name}</option>;
-              })}
-            </select>
+                return { value: side, label: name, disabled: direction[opposite] === side };
+              }) : []}
+            />
           </div>
         );
       })}
@@ -1226,6 +1216,12 @@ function BookingEndpoints({ segment }: {
     </>
   );
 }
+
+const bookingSelectLayout = {
+  className: "w-100 booking-readable-select",
+  classNames: { popup: { root: "booking-readable-options" } },
+  virtual: false,
+};
 
 function BookingDevicePicker({
   id, label, devices, value, excludedId, onSelect,
@@ -1247,18 +1243,22 @@ function BookingDevicePicker({
   return (
     <>
       <label className="form-label" htmlFor={id}>{label}</label>
-      <input aria-label={`Cari ${label.toLowerCase()}`} className="form-control mb-2" type="search"
+      <Input aria-label={`Cari ${label.toLowerCase()}`} className="mb-2"
         placeholder="Cari nama atau tipe perangkat" value={search} onChange={(event) => setSearch(event.target.value)} />
-      <select className="form-select" id={id} value={value} onChange={(event) => onSelect(event.target.value)} required>
-        <option value="">Pilih {label.toLowerCase()}</option>
-        {visible.map((device) => (
-          <option key={device.id} value={device.id} disabled={device.id === excludedId}>
-            {device.name}{device.type ? ` (${device.type})` : ""}
-          </option>
-        ))}
-      </select>
+      <Select
+        {...bookingSelectLayout}
+        id={id}
+        placeholder={`Pilih ${label.toLowerCase()}`}
+        value={value || undefined}
+        onChange={onSelect}
+        options={visible.map((device) => ({
+          value: device.id,
+          disabled: device.id === excludedId,
+          label: `${device.name}${device.type ? ` (${device.type})` : ""}`,
+        }))}
+      />
       {search && !matches.length && <small className="form-text">Perangkat tidak ditemukan.</small>}
-      {matches.length > 50 && <small className="form-text">Menampilkan 50 dari {matches.length}. Gunakan pencarian untuk mempersempit pilihan.</small>}
+      {matches.length > 50 && <small className="form-text">Menampilkan 50 dari {matches.length} perangkat. Cari untuk mempersempit pilihan.</small>}
     </>
   );
 }
@@ -1296,10 +1296,9 @@ function BookingRouteOption({
   const summaryId = `booking-route-option-${index}-capacity`;
   return (
     <div className={`booking-route-option${selected ? " is-selected" : ""}`}>
-      <input
+      <Radio
         id={`booking-route-option-${index}`}
-        className="form-check-input mt-1"
-        type="radio"
+        className="mt-1"
         name="bookingRoute"
         value={option.routeKey}
         checked={selected}
@@ -1341,17 +1340,16 @@ function BookingRouteOption({
                   </span>
                 {selected && onChangeSpan ? (
                   <span className="booking-route-span-control">
-                      <input
+                      <InputNumber
                         id={`booking-route-span-${index}-${segmentIndex}`}
-                        className="form-control form-control-sm"
-                        type="number"
+                        className="booking-route-core-input"
                         min={1}
                         max={4096}
                         step={1}
                         required
-                        value={spanCounts[segmentIndex] || ""}
+                        value={spanCounts[segmentIndex] || undefined}
                         aria-label={`Jumlah core untuk ruas ${segmentIndex + 1}`}
-                        onChange={(event) => onChangeSpan(segmentIndex, Number(event.target.value))}
+                        onChange={(value) => onChangeSpan(segmentIndex, value ?? 0)}
                       />
                     <label htmlFor={`booking-route-span-${index}-${segmentIndex}`}>core diminta</label>
                   </span>
@@ -1433,11 +1431,9 @@ function BookingRouteDetail({ booking, isOpen, onClose, canInspect }: {
         </small>
       </div>
       {isOpen && (
-        <ModalDialog
-          labelledBy={dialogTitleId}
-          className="booking-route-detail-dialog"
-          onClose={onClose}
-        >
+        <Modal open centered closable={false} footer={null} width={760} zIndex={1100}
+          title={<span className="visually-hidden">Detail jalur booking</span>}
+          className="booking-route-detail-dialog" onCancel={onClose}>
           <div className="modal-heading booking-route-detail-heading">
             <div>
               <h3 id={dialogTitleId}>Detail jalur booking</h3>
@@ -1445,7 +1441,7 @@ function BookingRouteDetail({ booking, isOpen, onClose, canInspect }: {
               <p className="booking-route-detail-id mb-2">ID booking: {booking.id}</p>
               <BookingStatusBadge status={bookingDisplayStatus(booking)} />
             </div>
-            <button aria-label="Tutup detail jalur" className="btn-close" onClick={onClose} type="button" />
+            <Button aria-label="Tutup detail jalur" type="text" icon={<i aria-hidden="true" className="bi bi-x-lg" />} onClick={onClose} />
           </div>
 
           <section className="booking-route-detail-section booking-price-estimate">
@@ -1550,9 +1546,9 @@ function BookingRouteDetail({ booking, isOpen, onClose, canInspect }: {
           )}
 
           <div className="modal-actions booking-route-detail-actions">
-            <button className="btn btn-outline-secondary" onClick={onClose} type="button">Tutup</button>
+            <Button onClick={onClose}>Tutup</Button>
           </div>
-        </ModalDialog>
+        </Modal>
       )}
     </>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button } from "antd";
 import { createPortal } from "react-dom";
 import "./snackbar.css";
 
@@ -73,10 +74,10 @@ function SnackbarMessage({ notice }: { notice: Notice }) {
       }}>
       <i className={`atlas-snackbar-icon bi ${icons[notice.kind]}`} aria-hidden="true" />
       <p role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>
-      {notice.retry && <button type="button" onClick={() => { dismiss(); notice.retry?.(); }}>Coba lagi</button>}
-      <button className="atlas-snackbar-close" type="button" aria-label="Tutup notifikasi" onClick={dismiss}>
-        <span className="btn-close" aria-hidden="true" />
-      </button>
+      {notice.retry && <Button size="small" onClick={() => { dismiss(); notice.retry?.(); }}>Coba lagi</Button>}
+      <Button className="atlas-snackbar-close" type="text" aria-label="Tutup notifikasi" onClick={dismiss}>
+        <i className="bi bi-x-lg" aria-hidden="true" />
+      </Button>
     </aside>
   );
 }

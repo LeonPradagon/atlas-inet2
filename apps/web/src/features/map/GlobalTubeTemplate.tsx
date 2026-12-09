@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Alert, Button, Checkbox, Input, InputNumber, Tag, Typography } from "antd";
 import { api } from "../../lib/api";
 import { defaultTubeColors, coreReference, type TubeConfig } from "../../lib/core-reference";
 
@@ -31,36 +32,35 @@ export function GlobalTubeTemplate({ admin }: { admin: boolean }) {
       setDirty(false);
     },
   });
-  if (query.isPending) return <p className="small" role="status">Memuat template susunan tube global…</p>;
-  if (query.isError) return <div className="alert alert-warning">Template global gagal dimuat. <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => void query.refetch()}>Coba lagi</button></div>;
+  if (query.isPending) return <Typography.Text type="secondary" role="status">Memuat template susunan tube global…</Typography.Text>;
+  if (query.isError) return <Alert type="warning" showIcon message="Template global gagal dimuat." action={<Button size="small" onClick={() => void query.refetch()}>Coba lagi</Button>} />;
   return <section className="global-tube-template" aria-labelledby="global-tube-template-title">
     <header className="global-tube-template-header">
       <div>
         <h3 className="h6 mb-1" id="global-tube-template-title">Template susunan tube global</h3>
         <p className="small text-body-secondary mb-0">Dipakai sebagai acuan untuk kabel yang belum punya susunan tube.</p>
       </div>
-      <span className={`badge ${config.confirmed ? "text-bg-success" : "text-bg-warning"}`}>{config.confirmed ? "Template aktif" : "Template awal"}</span>
+      <Tag color={config.confirmed ? "success" : "warning"}>{config.confirmed ? "Template aktif" : "Template awal"}</Tag>
     </header>
     {admin ? <>
       <div className="global-tube-template-fields">
         <label className="form-label mb-0">Core per tube
-          <input className="form-control form-control-sm" type="number" min={1} max={144} value={count} onChange={event => { setCount(Number(event.target.value)); setConfirmed(false); setDirty(true); }} />
+          <InputNumber className="w-100" min={1} max={144} precision={0} value={count} onChange={value => { setCount(Number(value ?? 0)); setConfirmed(false); setDirty(true); }} />
         </label>
         <label className="form-label mb-0">Urutan warna <span className="text-body-secondary">(pisahkan dengan koma)</span>
-          <textarea className="form-control form-control-sm" rows={2} value={colors} onChange={event => { setColors(event.target.value); setConfirmed(false); setDirty(true); }} />
+          <Input.TextArea rows={2} value={colors} onChange={event => { setColors(event.target.value); setConfirmed(false); setDirty(true); }} />
         </label>
       </div>
       <div className="global-tube-template-footer">
         <div>
-          <p className="small text-body-secondary mb-2">Contoh: core 13 → {coreReference(13, { coresPerTube: count || 12, colors: values.length ? values : defaultTubeColors, confirmed: true }).label}.</p>
-          <label className="small d-flex align-items-center gap-2 mb-0">
-            <input className="form-check-input mt-0" type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          <Typography.Paragraph type="secondary">Contoh: core 13 → {coreReference(13, { coresPerTube: count || 12, colors: values.length ? values : defaultTubeColors, confirmed: true }).label}.</Typography.Paragraph>
+          <Checkbox checked={confirmed} onChange={event => setConfirmed(event.target.checked)}>
             Saya sudah meninjau perubahan template.
-          </label>
+          </Checkbox>
         </div>
-        <button className="btn btn-outline-primary btn-sm" type="button" disabled={!valid || !confirmed || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Menyimpan…" : "Simpan template"}</button>
+        <Button type="primary" size="small" disabled={!valid || !confirmed || save.isPending} loading={save.isPending} onClick={() => save.mutate()}>Simpan template</Button>
       </div>
-      {save.isError && <p className="small text-danger mb-0" role="alert">{save.error.message}</p>}
-    </> : <p className="small text-body-secondary mt-3 mb-0">{config.coresPerTube} core per tube, {config.colors.join(", ")}</p>}
+      {save.isError && <Alert className="mt-3" type="error" showIcon message={save.error.message} />}
+    </> : <Typography.Paragraph type="secondary">{config.coresPerTube} core per tube, {config.colors.join(", ")}</Typography.Paragraph>}
   </section>;
 }

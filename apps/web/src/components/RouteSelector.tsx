@@ -1,4 +1,5 @@
 import { formatDistance } from "../lib/format";
+import { Button } from "antd";
 
 export type RouteChoice = {
   id: "A" | "B";
@@ -32,9 +33,9 @@ export function RouteSelector({
         {(["A", "B"] as const).map((id) => {
           const route = routes.find((item) => item.id === id);
           return route ? (
-            <button
+            <Button
               key={id}
-              type="button"
+              type="text"
               aria-pressed={selected === id}
               className={`analysis-route-option is-route-${id.toLowerCase()}${selected === id ? " is-selected" : ""}`}
               onClick={() => onSelect(id)}
@@ -66,7 +67,7 @@ export function RouteSelector({
                   dari Rute A
                 </span>
               )}
-            </button>
+            </Button>
           ) : (
             <div key={id} className="analysis-route-option-unavailable">
               <span className="analysis-route-option-label">

@@ -1,4 +1,6 @@
+import { Alert, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Spin, Tag, Typography } from "antd";
 import { notify } from "../../components/Snackbar";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import { CableInventoryPanel } from "./CableInventoryPanel";
 import { GlobalTubeTemplate } from "./GlobalTubeTemplate";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -821,22 +823,10 @@ export function MapPage() {
     bearing: number;
     pitch: number;
   } | null>({ center: [118, -2.5], zoom: 5.3, bearing: 0, pitch: 0 });
-  const packageMenuRef = useRef<HTMLDetailsElement>(null);
   const [packageMenuOpen, setPackageMenuOpen] = useState(false);
   const [expandedPackageFolders, setExpandedPackageFolders] = useState<ReadonlySet<string>>(new Set());
   const packageBoundsRequest = useRef(0);
   const [fittingPackages, setFittingPackages] = useState(false);
-  useEffect(() => {
-    const closePackageMenuOnOutsidePointer = (event: PointerEvent) => {
-      const menu = packageMenuRef.current;
-      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) {
-        menu.open = false;
-      }
-    };
-    document.addEventListener("pointerdown", closePackageMenuOnOutsidePointer);
-    return () =>
-      document.removeEventListener("pointerdown", closePackageMenuOnOutsidePointer);
-  }, []);
   const importPackages = mapImportsQuery.data ?? [];
   const companyOptions = [
     ...new Set(importPackages.flatMap((item) => item.companies ?? [])),
@@ -1052,7 +1042,6 @@ export function MapPage() {
   const skipProvinceFitRef = useRef(false);
   const hoverPopup = useRef<Popup | null>(null);
   const importInput = useRef<HTMLInputElement>(null);
-  const iconFilter = useRef<HTMLDetailsElement>(null);
   const modeRef = useRef<SelectMode>("idle");
   const pointsRef = useRef<Coordinate[]>([]);
   const [linkedParams] = useState(() => new URLSearchParams(window.location.search));
@@ -1649,19 +1638,6 @@ export function MapPage() {
     catalogQuery.isPending,
     catalogQuery.isPlaceholderData,
   ]);
-  useEffect(() => {
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !iconFilter.current?.contains(event.target)
-      ) {
-        iconFilter.current?.removeAttribute("open");
-      }
-    };
-    document.addEventListener("pointerdown", closeOnOutsideClick, true);
-    return () =>
-      document.removeEventListener("pointerdown", closeOnOutsideClick, true);
-  }, []);
   function setSelectionMode(value: SelectMode) {
     modeRef.current = value;
     setMode(value);
@@ -2928,20 +2904,18 @@ export function MapPage() {
       setExporting(false);
     }
   }
-  function saveAssetDetails(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function saveAssetDetails(values: { area?: string; cableType?: string; totalCores?: number; installation?: string; side?: string }) {
     if (!selectedSegment) {
       return;
     }
-    const form = new FormData(event.currentTarget);
     updateAsset.mutate({
       id: selectedSegment.id,
       data: {
-        area: String(form.get("area")),
-        cableType: String(form.get("cableType")),
-        totalCores: Number(form.get("totalCores")),
-        installation: String(form.get("installation")),
-        side: String(form.get("side")),
+        area: values.area ?? "",
+        cableType: values.cableType ?? "",
+        totalCores: values.totalCores ?? 0,
+        installation: values.installation ?? "Aerial",
+        side: values.side ?? "Kiri",
       },
     });
   }
@@ -3108,56 +3082,37 @@ export function MapPage() {
                   Pilih perusahaan
                 </label>
               </header>
-              <select
-                className="form-select form-select-sm map-package-control"
-                disabled={
-                  (mapImportsQuery.isPending && !mapImportsQuery.data) ||
-                  (mapImportsQuery.isError && !mapImportsQuery.data) ||
-                  !importPackages.length
-                }
+              <Select
+                aria-label="Pilih perusahaan"
+                className="w-100"
+                disabled={!importPackages.length}
                 id="map-company-select"
-                onChange={(event) => selectCompanyPackages(event.target.value)}
-                value={selectedCompanyValue}
-              >
-                <option value="">
-                  {mapImportsQuery.isPending && !mapImportsQuery.data
-                    ? "Memuat daftar perusahaan…"
-                    : "Pilih perusahaan"}
-                </option>
-                {companyOptions.map((company) => (
-                  <option key={company} value={company}>
-                    {company},{" "}
-                    {
-                      importPackages.filter((item) =>
-                        item.companies?.includes(company)
-                      ).length
-                    }{" "}
-                    paket
-                  </option>
-                ))}
-                {hasUnassignedCompanyPackages && (
-                  <option value="__unassigned__">
-                    Tanpa perusahaan,{" "}
-                    {
-                      importPackages.filter((item) => !item.companies?.length)
-                        .length
-                    }{" "}
-                    paket
-                  </option>
-                )}
-                {selectedCompanyValue === "__multiple__" && (
-                  <option disabled value="__multiple__">
-                    Beberapa perusahaan
-                  </option>
-                )}
-              </select>
+                loading={mapImportsQuery.isPending}
+                onChange={selectCompanyPackages}
+                value={selectedCompanyValue || undefined}
+                placeholder={mapImportsQuery.isPending ? "Memuat daftar perusahaan…" : "Pilih perusahaan"}
+                options={[
+                  { value: "", label: "Pilih perusahaan" },
+                  ...companyOptions.map((company) => ({
+                    value: company,
+                    label: `${company}, ${importPackages.filter((item) => item.companies?.includes(company)).length} paket`,
+                  })),
+                  ...(hasUnassignedCompanyPackages ? [{
+                    value: "__unassigned__",
+                    label: `Tanpa perusahaan, ${importPackages.filter((item) => !item.companies?.length).length} paket`,
+                  }] : []),
+                  ...(selectedCompanyValue === "__multiple__" ? [{
+                    value: "__multiple__", label: "Beberapa perusahaan", disabled: true,
+                  }] : []),
+                ]}
+              />
             </div>
             <div className="map-package-field">
               <header>
                 <span className="form-label fw-semibold text-uppercase mb-0">
                   Paket jaringan
                 </span>
-                <button
+                <Button
                   aria-label="Riwayat proses impor"
                   className="map-package-history"
                   onClick={() => {
@@ -3165,32 +3120,61 @@ export function MapPage() {
                     void mapImportsQuery.refetch();
                   }}
                   title="Riwayat proses impor"
-                  type="button"
+                  htmlType="button"
                 >
                   <i aria-hidden="true" className="bi bi-clock-history" />
-                </button>
+                </Button>
               </header>
-              <details
-                onToggle={(event) => {
-                  if (event.currentTarget.open && !canSelectCompanyPackages) {
-                    event.currentTarget.open = false;
-                    return;
-                  }
-                  setPackageMenuOpen(event.currentTarget.open);
-                  if (!event.currentTarget.open) setExpandedPackageFolders(new Set());
-                  if (!event.currentTarget.open && pendingImportIds !== null) {
-                    applyPendingMapPackages();
+              <Dropdown
+                open={packageMenuOpen && canSelectCompanyPackages}
+                onOpenChange={(open) => {
+                  setPackageMenuOpen(open);
+                  if (!open) {
+                    setExpandedPackageFolders(new Set());
+                    if (pendingImportIds !== null) applyPendingMapPackages();
                   }
                 }}
-                ref={packageMenuRef}
+                trigger={["click"]}
+                placement="bottomRight"
+                popupRender={() => <div className="map-package-menu">
+                  {mapImportsQuery.isPending && <small>Memuat paket…</small>}
+                  {mapImportsQuery.isError && <small className="text-danger">Daftar paket gagal dimuat.</small>}
+                  {!(mapImportsQuery.isPending || mapImportsQuery.isError || mapImportsQuery.data?.length) && <small>Belum ada paket. Impor file KML/KMZ untuk memulai.</small>}
+                  {companyPackages.length > 0 && <div className="map-package-bulk-actions">
+                    <Checkbox checked={allVisiblePackagesSelected} indeterminate={!allVisiblePackagesSelected && !noVisiblePackagesSelected} onChange={(event) => setVisibleMapPackagesChecked(event.target.checked)}>Pilih semua</Checkbox>
+                    <span>{companyPackages.length} paket</span>
+                  </div>}
+                  {companyPackages.map((item) => {
+                    const selected = checklistImportIds.includes(item.id);
+                    const active = activeImportId === item.id;
+                    const folderOpen = expandedPackageFolders.has(item.id);
+                    return <div className={`map-package-option ${selected ? "selected" : ""}`} key={item.id}>
+                      <Checkbox aria-label={`Tampilkan ${item.name}`} checked={selected} onChange={() => toggleMapPackage(item.id)} />
+                      <Button className="map-package-option-button" onClick={() => {
+                        if (!selectedImportIds.includes(item.id)) {
+                          if (!selected) toggleMapPackage(item.id);
+                          return;
+                        }
+                        setActiveImportId(item.id);
+                        if (pendingImportIds === null) setPackageMenuOpen(false);
+                      }} htmlType="button">
+                        <span><b title={item.name}>{item.name}</b><small>{item.importedCount.toLocaleString("id-ID")} objek, {item.folderPaths.length.toLocaleString("id-ID")} folder KMZ</small></span>
+                        {active && <Tag color="processing">AKTIF</Tag>}
+                      </Button>
+                      {item.folderPaths.length > 0 && <Button className="map-package-folder-toggle" aria-label={`${folderOpen ? "Sembunyikan" : "Lihat"} ${item.folderPaths.length} folder KMZ`} title="Lihat folder KMZ" onClick={() => setExpandedPackageFolders(current => {
+                        const next = new Set(current);
+                        if (folderOpen) next.delete(item.id); else next.add(item.id);
+                        return next;
+                      })} htmlType="button"><i className="bi bi-folder2-open" /></Button>}
+                      {folderOpen && <div className="map-package-folder-content"><b>Folder dalam KMZ, {item.folderPaths.length}</b>{item.folderPaths.map(name => <small key={name} title={name}>{name}</small>)}</div>}
+                    </div>;
+                  })}
+                </div>}
               >
-                <summary
-                  aria-disabled={!canSelectCompanyPackages}
-                  className={`form-select form-select-sm map-package-control map-package-trigger ${canSelectCompanyPackages ? "" : "is-disabled"}`}
-                  onClick={(event) => {
-                    if (!canSelectCompanyPackages) event.preventDefault();
-                  }}
-                  tabIndex={canSelectCompanyPackages ? 0 : -1}
+                <Button
+                  disabled={!canSelectCompanyPackages}
+                  className="form-select form-select-sm map-package-control map-package-trigger"
+                  htmlType="button"
                 >
                   <span title={activeImportPackage?.name}>
                     {activeImportPackage?.name ??
@@ -3198,112 +3182,9 @@ export function MapPage() {
                         ? "Tidak ada paket tersedia"
                         : "Pilih perusahaan terlebih dahulu")}
                   </span>
-                </summary>
-                {packageMenuOpen && <div className="map-package-menu">
-                    {mapImportsQuery.isPending && <small>Memuat paket…</small>}
-                    {mapImportsQuery.isError && (
-                      <small className="text-danger">
-                        Daftar paket gagal dimuat.
-                      </small>
-                    )}
-                    {!(
-                      mapImportsQuery.isPending ||
-                      mapImportsQuery.isError ||
-                      mapImportsQuery.data?.length
-                    ) && (
-                      <small>
-                        Belum ada paket. Impor file KML/KMZ untuk memulai.
-                      </small>
-                    )}
-                    {companyPackages.length > 0 && (
-                      <div className="map-package-bulk-actions">
-                        <label>
-                          <input
-                            checked={allVisiblePackagesSelected}
-                            onChange={(event) => setVisibleMapPackagesChecked(event.currentTarget.checked)}
-                            ref={(input) => {
-                              if (input) input.indeterminate = !allVisiblePackagesSelected && !noVisiblePackagesSelected;
-                            }}
-                            type="checkbox"
-                          />
-                          Pilih semua
-                        </label>
-                        <span>{companyPackages.length} paket</span>
-                      </div>
-                    )}
-                    {companyPackages.map((item) => {
-                      const selected = checklistImportIds.includes(item.id);
-                      const active = activeImportId === item.id;
-                      return (
-                        <div
-                          className={`map-package-option ${selected ? "selected" : ""}`}
-                          key={item.id}
-                        >
-                          <input
-                            aria-label={`Tampilkan ${item.name}`}
-                            checked={selected}
-                            onChange={() => toggleMapPackage(item.id)}
-                            type="checkbox"
-                          />
-                          <button
-                            onClick={() => {
-                              if (!selectedImportIds.includes(item.id)) {
-                                if (!selected) {
-                                  toggleMapPackage(item.id);
-                                }
-                                return;
-                              }
-                              setActiveImportId(item.id);
-                              if (pendingImportIds === null && packageMenuRef.current) {
-                                packageMenuRef.current.open = false;
-                              }
-                            }}
-                            type="button"
-                          >
-                            <span>
-                              <b title={item.name}>{item.name}</b>
-                              <small>
-                                {item.importedCount.toLocaleString("id-ID")} objek,{" "}
-                                {item.folderPaths.length.toLocaleString("id-ID")}{" "}
-                                folder KMZ
-                              </small>
-                            </span>
-                            {active && <b>AKTIF</b>}
-                          </button>
-                          {item.folderPaths.length > 0 && (
-                            <details className="map-package-folder-list" onToggle={(event) => {
-                              const open = event.currentTarget.open;
-                              setExpandedPackageFolders((current) => {
-                                if (current.has(item.id) === open) return current;
-                                const next = new Set(current);
-                                if (open) next.add(item.id);
-                                else next.delete(item.id);
-                                return next;
-                              });
-                            }}>
-                              <summary
-                                aria-label={`Lihat ${item.folderPaths.length} folder KMZ`}
-                                title="Lihat folder KMZ"
-                              >
-                                <i className="bi bi-folder2-open" />
-                              </summary>
-                              {expandedPackageFolders.has(item.id) && <div>
-                                <b>
-                                  Folder dalam KMZ, {item.folderPaths.length}
-                                </b>
-                                {item.folderPaths.map((name) => (
-                                  <small key={name} title={name}>
-                                    {name}
-                                  </small>
-                                ))}
-                              </div>}
-                            </details>
-                          )}
-                        </div>
-                      );
-                    })}
-                </div>}
-              </details>
+                  <i className="bi bi-chevron-down" aria-hidden="true" />
+                </Button>
+              </Dropdown>
               {selectedImportPackages.length > 0 && (
                 <small className="map-package-summary">
                   {selectedImportPackages.length} paket ditampilkan, paket aktif
@@ -3315,13 +3196,13 @@ export function MapPage() {
               {mapImportsQuery.isError && !mapImportsQuery.data ? (
                 <>
                   Daftar perusahaan dan paket gagal dimuat.{" "}
-                  <button
+                  <Button
                     className="btn btn-sm btn-outline-primary"
                     onClick={() => void mapImportsQuery.refetch()}
-                    type="button"
+                    htmlType="button"
                   >
                     Coba lagi
-                  </button>
+                  </Button>
                 </>
               ) : mapImportsQuery.isPending && !mapImportsQuery.data ? (
                 "Memuat daftar perusahaan dan paket jaringan…"
@@ -3349,18 +3230,18 @@ export function MapPage() {
                     <h2 id="map-import-history-title">Riwayat proses impor</h2>
                     <p>Hasil dan akun yang mengimpor paket KML/KMZ.</p>
                   </div>
-                  <button
+                  <Button
                     aria-label="Tutup"
-                    className="btn-close"
+                    type="text"
                     onClick={() => setShowImportHistory(false)}
-                    type="button"
-                  />
+                    htmlType="button"
+                  ><i className="bi bi-x-lg" aria-hidden="true" /></Button>
                 </header>
                 <div aria-live="polite" className="map-import-history-list">
                   {importing && (
                     <div className="map-import-history-item is-running">
                       <b>
-                        <span className="spinner-border spinner-border-sm me-2" />
+                        <Spin size="small" />
                         Sedang diproses
                       </b>
                       <small>{importAttemptName}</small>
@@ -3420,13 +3301,13 @@ export function MapPage() {
                     )}
                 </div>
                 <footer>
-                  <button
+                  <Button
                     className="btn btn-light"
                     onClick={() => setShowImportHistory(false)}
-                    type="button"
+                    htmlType="button"
                   >
                     Tutup
-                  </button>
+                  </Button>
                 </footer>
               </section>
             </div>
@@ -3441,29 +3322,22 @@ export function MapPage() {
               role="status"
               style={{ zIndex: 5, pointerEvents: "none" }}
             >
-              <span
-                aria-hidden="true"
-                className="spinner-border spinner-border-sm text-primary"
-              />
+              <Spin size="small" />
               <span className="text-nowrap">Memuat data peta…</span>
             </div>
           )}
           {mapAssetsQuery.isError && (
-            <div className="map-error" role="alert">
-              Data aset gagal dimuat.{" "}
-              <button
-                className="btn btn-sm btn-outline-danger ms-2"
+            <Alert className="map-error" type="error" showIcon message="Data aset gagal dimuat."
+              action={<Button size="small" danger
                 onClick={() => void mapAssetsQuery.refetch()}
-                type="button"
               >
                 Coba lagi
-              </button>
-            </div>
+              </Button>} />
           )}
           <div className="map-top-actions">
-            <button
+            <Button
               aria-pressed={satelliteEnabled}
-              className="btn btn-light atlas-choice"
+              type={satelliteEnabled ? "primary" : "default"}
               disabled={!mapReady}
               onClick={() => {
                 const next = !satelliteEnabled;
@@ -3474,14 +3348,14 @@ export function MapPage() {
                 );
                 setSatelliteEnabled(next);
               }}
-              type="button"
+              htmlType="button"
             >
               <i aria-hidden="true" className="bi bi-layers me-1" />
               Satelit
-            </button>
-            <button
+            </Button>
+            <Button
               aria-pressed={globeEnabled}
-              className="btn btn-light atlas-choice"
+              type={globeEnabled ? "primary" : "default"}
               disabled={!mapReady}
               onClick={() => {
                 const instance = map.current;
@@ -3513,27 +3387,23 @@ export function MapPage() {
                 }
                 setGlobeEnabled(!globeEnabled);
               }}
-              type="button"
+              htmlType="button"
             >
               <i aria-hidden="true" className="bi bi-globe2 me-1" />
               {globeEnabled ? "Peta" : "Globe"}
-            </button>
+            </Button>
             {user?.role === "ADMIN" && (
               <div className="map-file-actions">
-                <button
+                <Button
                   aria-busy={importing}
-                  className="btn btn-light"
+                  type="default"
                   disabled={importing}
                   onClick={() => setFileModal("import")}
-                  type="button"
+                  htmlType="button"
                 >
                   {importing ? (
                     <>
-                      <span
-                        aria-hidden="true"
-                        className="spinner-border spinner-border-sm me-1"
-                        role="status"
-                      />
+                      <Spin size="small" />
                       Mengimpor...
                     </>
                   ) : (
@@ -3542,90 +3412,37 @@ export function MapPage() {
                       Impor
                     </>
                   )}
-                </button>
-                <button
-                  className="btn btn-light"
+                </Button>
+                <Button
+                  type="default"
                   onClick={() => setFileModal("download")}
-                  type="button"
+                  htmlType="button"
                 >
                   <i className="bi bi-download me-1" />
                   Unduh
-                </button>
+                </Button>
               </div>
             )}
-            <details className="map-icon-filter" ref={iconFilter} onToggle={(event) => setIconFilterOpen(event.currentTarget.open)}>
-                <summary>
+            <Dropdown open={iconFilterOpen} onOpenChange={setIconFilterOpen} trigger={["click"]} placement="bottomLeft" popupRender={() => <div className="map-icon-filter-menu">
+                  <div className="map-icon-filter-actions">
+                    <Button size="small" onClick={() => setSelectedIconCategories(iconCategoryCounts.map(([category]) => category))} htmlType="button">Pilih semua</Button>
+                    <Button size="small" onClick={() => setSelectedIconCategories([])} htmlType="button">Bersihkan</Button>
+                  </div>
+                  <Input className="mb-2" size="small" aria-label="Cari kategori ikon" onChange={(event) => setIconCategorySearch(event.target.value)} placeholder="Cari jenis ikon" value={iconCategorySearch} />
+                  <div className="map-icon-filter-list">
+                    {iconCategoryCounts.filter(([category]) => category.toLowerCase().includes(iconCategorySearch.toLowerCase())).map(([category, count]) => <label key={category}>
+                      <Checkbox checked={activeIconCategories.includes(category)} onChange={(event) => setSelectedIconCategories((current) => event.target.checked ? [...(current ?? activeIconCategories), category] : (current ?? activeIconCategories).filter((item) => item !== category))} />
+                      {iconPreview(category)}<span>{category}</span><small>{count.toLocaleString("id-ID")}</small>
+                    </label>)}
+                  </div>
+                  {!iconCategoryCounts.length && <small className="map-icon-filter-empty">Belum ada ikon titik.</small>}
+                </div>}>
+                <Button className="map-icon-filter-trigger" htmlType="button">
                   <i className="bi bi-funnel" />
                   <span>Filter ikon</span>
-                  <b>
-                    {activeIconCategories.length}/{iconCategoryCounts.length}
-                  </b>
-                </summary>
-                <div className="map-icon-filter-menu">
-                  <div className="map-icon-filter-actions">
-                    <button
-                      onClick={() =>
-                        setSelectedIconCategories(
-                          iconCategoryCounts.map(([category]) => category)
-                        )
-                      }
-                      type="button"
-                    >
-                      Pilih semua
-                    </button>
-                    <button
-                      onClick={() => setSelectedIconCategories([])}
-                      type="button"
-                    >
-                      Bersihkan
-                    </button>
-                  </div>
-                  <input
-                    aria-label="Cari kategori ikon"
-                    onChange={(event) =>
-                      setIconCategorySearch(event.target.value)
-                    }
-                    placeholder="Cari jenis ikon"
-                    value={iconCategorySearch}
-                  />
-                  <div className="map-icon-filter-list">
-                    {iconCategoryCounts
-                      .filter(([category]) =>
-                        category
-                          .toLowerCase()
-                          .includes(iconCategorySearch.toLowerCase())
-                      )
-                      .map(([category, count]) => (
-                        <label key={category}>
-                          <input
-                            checked={activeIconCategories.includes(category)}
-                            onChange={(event) =>
-                              setSelectedIconCategories((current) =>
-                                event.target.checked
-                                  ? [
-                                      ...(current ?? activeIconCategories),
-                                      category,
-                                    ]
-                                  : (current ?? activeIconCategories).filter(
-                                      (item) => item !== category
-                                    )
-                              )
-                            }
-                            type="checkbox"
-                          />
-                          {iconPreview(category)}
-                          <span>{category}</span>
-                          <small>{count.toLocaleString("id-ID")}</small>
-                        </label>
-                      ))}
-                  </div>
-                  {!iconCategoryCounts.length && (
-                    <small className="map-icon-filter-empty">
-                      Belum ada ikon titik.
-                    </small>
-                  )}
-                </div>
-            </details>
+                  <b>{activeIconCategories.length}/{iconCategoryCounts.length}</b>
+                </Button>
+            </Dropdown>
           </div>
           {(mode !== "idle" || routeError) && (
             <div className="route-map-message" role="status">
@@ -3662,16 +3479,16 @@ export function MapPage() {
                           {assetChoices.length} aset bertumpuk di area klik.
                         </small>
                       </div>
-                      <button
+                      <Button
                         aria-label="Tutup pilihan aset"
-                        className="btn-close"
+                        type="text"
                         onClick={() => setAssetChoices(null)}
-                        type="button"
-                      />
+                        htmlType="button"
+                      ><i className="bi bi-x-lg" aria-hidden="true" /></Button>
                     </header>
-                    <input
+                    <Input
                       aria-label="Cari aset di titik ini"
-                      className="form-control form-control-sm map-asset-choice-search"
+                      className="map-asset-choice-search"
                       onChange={(event) => setAssetChoiceSearch(event.target.value)}
                       placeholder="Cari nama atau jenis aset"
                       type="search"
@@ -3679,7 +3496,7 @@ export function MapPage() {
                     />
                     <div className="map-asset-choice-list">
                       {visibleAssetChoices?.map((asset) => (
-                        <button
+                        <Button
                           aria-label={`Pilih ${assetIconCategory(asset)}, ${assetDetailTitle(asset)}`}
                           className="map-asset-choice-option"
                           key={asset.id}
@@ -3692,7 +3509,7 @@ export function MapPage() {
                             setAssetListTab("network");
                             setAssetPopup(asset);
                           }}
-                          type="button"
+                          htmlType="button"
                         >
                           <span className="map-asset-choice-name">
                             {asset.name}
@@ -3701,7 +3518,7 @@ export function MapPage() {
                             {assetIconCategory(asset)}
                             {asset.area ? `, ${asset.area}` : ""}
                           </small>
-                        </button>
+                        </Button>
                       ))}
                       {!visibleAssetChoices?.length && (
                         <p className="map-asset-choice-empty">
@@ -3837,15 +3654,15 @@ export function MapPage() {
                         <small>Atribut asli dari KMZ</small>
                       )}
                     </div>
-                    <button
+                    <Button
                       aria-label="Tutup"
-                      className="btn-close"
+                      type="text"
                       onClick={() => {
                         setAssetPopup(null);
                         setAssetChoices(null);
                       }}
-                      type="button"
-                    />
+                      htmlType="button"
+                    ><i className="bi bi-x-lg" aria-hidden="true" /></Button>
                   </header>
                   <DetailTable
                     className="map-asset-popup-table"
@@ -3885,13 +3702,11 @@ export function MapPage() {
                 (survey.analysis.proposal || survey.analysis.terminationPlan)
             )
           ) && (
-            <div className="alert alert-warning small map-survey-legend">
-              Penanda oranye dan garis putus-putus menunjukkan usulan survei
+            <Alert className="small map-survey-legend" type="warning" showIcon message={<>Penanda oranye dan garis putus-putus menunjukkan usulan survei
               terverifikasi yang belum menjadi aset aktif. Klik titik atau
               jalur untuk melihat alamat, koordinat, dan hasil pemeriksaan.
               Lingkaran biru kehijauan menandai aset terdata dekat jalur, bukan
-              bukti sambungan.
-            </div>
+              bukti sambungan.</>} />
           )}
         <GlobalTubeTemplate admin={user?.role === "ADMIN"} />
         <aside className="map-sidebar">
@@ -3902,7 +3717,7 @@ export function MapPage() {
                 className="asset-list-tabs"
                 role="tablist"
               >
-                <button
+                <Button
                   aria-selected={assetListTab === "cables"}
                   className={assetListTab === "cables" ? "active" : ""}
                   onClick={() => {
@@ -3913,11 +3728,11 @@ export function MapPage() {
                     setIsSegmentPickerOpen(false);
                   }}
                   role="tab"
-                  type="button"
+                  htmlType="button"
                 >
                   Kabel
-                </button>
-                <button
+                </Button>
+                <Button
                   aria-selected={assetListTab === "network"}
                   className={assetListTab === "network" ? "active" : ""}
                   onClick={() => {
@@ -3928,10 +3743,10 @@ export function MapPage() {
                     setIsSegmentPickerOpen(false);
                   }}
                   role="tab"
-                  type="button"
+                  htmlType="button"
                 >
                   Aset jaringan
-                </button>
+                </Button>
               </div>
               {assetListTab === "cables" ? (
                 <div className="asset-list-filters mt-2">
@@ -3942,22 +3757,18 @@ export function MapPage() {
                     >
                       Jenis kabel
                     </label>
-                    <select
-                      className="form-select form-select-sm"
+                    <Select
+                      aria-label="Jenis kabel"
+                      className="w-100"
                       disabled={!(provinceCode || selectedImportIds.length)}
                       id="map-cable-family"
-                      onChange={(event) => {
-                        setCableFamilyFilter(event.target.value);
+                      onChange={(value) => {
+                        setCableFamilyFilter(value);
                         setAssetPage(1);
                       }}
                       value={cableFamilyFilter}
-                    >
-                      <option value="all">Semua kabel</option>
-                      <option value="feeder">Feeder</option>
-                      <option value="backbone">Backbone</option>
-                      <option value="distribusi">Distribusi</option>
-                      <option value="sub-distribusi">Sub-distribusi</option>
-                    </select>
+                      options={[{ value: "all", label: "Semua kabel" }, { value: "feeder", label: "Feeder" }, { value: "backbone", label: "Backbone" }, { value: "distribusi", label: "Distribusi" }, { value: "sub-distribusi", label: "Sub-distribusi" }]}
+                    />
                   </div>
                   <div>
                     <label
@@ -3966,22 +3777,18 @@ export function MapPage() {
                     >
                       Status kabel
                     </label>
-                    <select
-                      className="form-select form-select-sm"
+                    <Select
+                      aria-label="Status kabel"
+                      className="w-100"
                       disabled={!(provinceCode || selectedImportIds.length)}
                       id="map-cable-status"
-                      onChange={(event) => {
-                        setCableStatusFilter(event.target.value);
+                      onChange={(value) => {
+                        setCableStatusFilter(value);
                         setAssetPage(1);
                       }}
                       value={cableStatusFilter}
-                    >
-                      <option value="all">Semua status</option>
-                      <option value="verified">Terverifikasi</option>
-                      <option value="unverified">Belum terverifikasi</option>
-                      <option value="available">Tersedia</option>
-                      <option value="unavailable">Tidak tersedia</option>
-                    </select>
+                      options={[{ value: "all", label: "Semua status" }, { value: "verified", label: "Terverifikasi" }, { value: "unverified", label: "Belum terverifikasi" }, { value: "available", label: "Tersedia" }, { value: "unavailable", label: "Tidak tersedia" }]}
+                    />
                   </div>
                   <div>
                     <label
@@ -3990,21 +3797,18 @@ export function MapPage() {
                     >
                       Kapasitas
                     </label>
-                    <select
-                      className="form-select form-select-sm"
+                    <Select
+                      aria-label="Kapasitas"
+                      className="w-100"
                       disabled={!(provinceCode || selectedImportIds.length)}
                       id="map-core-filter"
-                      onChange={(event) => {
-                        setCoreFilter(event.target.value);
+                      onChange={(value) => {
+                        setCoreFilter(value);
                         setAssetPage(1);
                       }}
                       value={coreFilter}
-                    >
-                      <option value="all">Semua kapasitas</option>
-                      <option value="segments">Semua segmen</option>
-                      <option value="filled">Core sudah diisi</option>
-                      <option value="empty">Core belum diisi</option>
-                    </select>
+                      options={[{ value: "all", label: "Semua kapasitas" }, { value: "segments", label: "Semua segmen" }, { value: "filled", label: "Core sudah diisi" }, { value: "empty", label: "Core belum diisi" }]}
+                    />
                   </div>
                 </div>
               ) : (
@@ -4015,22 +3819,18 @@ export function MapPage() {
                   >
                     Jenis aset
                   </label>
-                  <select
-                    className="form-select form-select-sm"
+                  <Select
+                    aria-label="Jenis aset"
+                    className="w-100"
                     disabled={!(provinceCode || selectedImportIds.length)}
                     id="map-network-kind"
-                    onChange={(event) => {
-                      setNetworkKindFilter(event.target.value);
+                    onChange={(value) => {
+                      setNetworkKindFilter(value);
                       setAssetPage(1);
                     }}
                     value={networkKindFilter}
-                  >
-                    <option value="all">Semua aset jaringan</option>
-                    <option value="odc">ODC</option>
-                    <option value="odp">ODP</option>
-                    <option value="closure">Closure</option>
-                    <option value="tiang">Tiang</option>
-                  </select>
+                    options={[{ value: "all", label: "Semua aset jaringan" }, { value: "odc", label: "ODC" }, { value: "odp", label: "ODP" }, { value: "closure", label: "Closure" }, { value: "tiang", label: "Tiang" }]}
+                  />
                 </div>
               )}
             </div>
@@ -4068,9 +3868,7 @@ export function MapPage() {
               </div>
             )}
             {fileError && (
-              <div className="alert alert-danger map-alert mb-0 px-3 py-2">
-                {fileError}
-              </div>
+              <Alert className="map-alert mb-0" type="error" showIcon message={fileError} />
             )}
             {(mode !== "idle" || routePoints.length > 0 || routePreview) && (
               <div className="route-planner">
@@ -4079,8 +3877,9 @@ export function MapPage() {
                     <i className="bi bi-signpost-2 me-2" />
                     Rute feeder/distribusi
                   </b>
-                  <button
-                    className="btn btn-sm btn-link"
+                  <Button
+                    size="small"
+                    type="link"
                     onClick={() => {
                       setSelectionMode("idle");
                       setPoints([]);
@@ -4088,10 +3887,9 @@ export function MapPage() {
                       setRouteDistance(null);
                       setRouteError("");
                     }}
-                    type="button"
                   >
                     Batal
-                  </button>
+                  </Button>
                 </div>
                 <div className="route-point-count">
                   {routePoints.length} titik dipilih,{" "}
@@ -4101,56 +3899,54 @@ export function MapPage() {
                 </div>
                 <div className="route-actions">
                   {routePoints.length > 0 && routePoints.length < 9 && (
-                    <button
+                    <Button
                       className="btn btn-sm btn-light"
                       onClick={() => setSelectionMode("waypoint")}
-                      type="button"
+                      htmlType="button"
                     >
                       <i className="bi bi-plus-circle me-1" />
                       Waypoint
-                    </button>
+                    </Button>
                   )}
                   {routePoints.length > 0 && routePoints.length < 10 && (
-                    <button
+                    <Button
                       className="btn btn-sm btn-light"
                       onClick={() => setSelectionMode("end")}
-                      type="button"
+                      htmlType="button"
                     >
                       <i className="bi bi-geo-alt me-1" />
                       Pilih titik akhir
-                    </button>
+                    </Button>
                   )}
                   {routePoints.length >= 2 && (
-                    <button
+                    <Button
                       className="btn btn-sm btn-outline-primary atlas-secondary-action"
                       disabled={routeLoading}
                       onClick={() => void previewRoute()}
-                      type="button"
+                      htmlType="button"
                     >
                       {routeLoading ? (
                         <>
-                          <span className="spinner-border spinner-border-sm me-1" />
+                          <Spin size="small" />
                           Menghitung
                         </>
                       ) : (
                         "Pratinjau rute"
                       )}
-                    </button>
+                    </Button>
                   )}
                   {routePreview && (
-                    <button
+                    <Button
                       className="btn btn-sm btn-success"
                       onClick={confirmRoute}
-                      type="button"
+                      htmlType="button"
                     >
                       Tambahkan ke peta
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {routeError && mode === "idle" && (
-                  <div className="route-error" role="alert">
-                    {routeError}
-                  </div>
+                  <Alert className="route-error" type="error" showIcon message={routeError} />
                 )}
               </div>
             )}
@@ -4167,214 +3963,155 @@ export function MapPage() {
                   ({(catalogQuery.data?.total ?? 0).toLocaleString("id-ID")})
                 </span>
               </label>
-              <input
-                aria-controls="map-segment-options"
-                aria-expanded={isSegmentPickerOpen}
-                aria-label={`Cari ${assetListTab === "cables" ? "kabel" : "aset jaringan"}`}
-                autoComplete="off"
-                className="asset-list-picker form-select form-select-sm"
-                id="map-asset-search"
-                onBlur={(event) => {
-                  const list = event.currentTarget.closest(".segment-list");
-                  const nextTarget = event.relatedTarget;
-                  const isPaginationTarget =
-                    nextTarget instanceof Element &&
-                    nextTarget.closest(".asset-pagination");
-                  if (
-                    !isPaginationTarget &&
-                    !list?.contains(nextTarget as Node | null)
-                  ) {
-                    setIsSegmentPickerOpen(false);
-                  }
-                }}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setIsSegmentPickerOpen(true);
-                }}
-                onFocus={() => setIsSegmentPickerOpen(true)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    setSearch("");
-                    setIsSegmentPickerOpen(false);
-                    event.currentTarget.blur();
-                  }
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    setIsSegmentPickerOpen(true);
-                    window.requestAnimationFrame(() => {
-                      document
-                        .querySelector<HTMLButtonElement>(
-                          "#map-segment-options .segment-item"
-                        )
-                        ?.focus();
-                    });
-                  }
-                  if (event.key === "Enter" && isSegmentPickerOpen) {
-                    document
-                      .querySelector<HTMLButtonElement>(
-                        "#map-segment-options .segment-item"
-                      )
-                      ?.click();
-                  }
-                }}
-                placeholder={
-                  assetListTab === "cables"
-                    ? "Cari kabel…"
-                    : "Cari aset jaringan…"
-                }
-                role="combobox"
-                value={
-                  isSegmentPickerOpen || !selectedAsset ? search : assetDetailTitle(selectedAsset)
-                }
-              />
-            </div>
-            {/* biome-ignore lint/a11y/useSemanticElements: labelled popup of option buttons that the combobox controls; it is not a form fieldset */}
-            <div
-              aria-label={
-                assetListTab === "cables"
-                  ? "Daftar kabel"
-                  : "Daftar aset jaringan"
-              }
-              id="map-segment-options"
-              role="group"
-            >
-              {!selectedImportIds.length && (
-                <div className="map-empty-list">
-                  Pilih perusahaan atau paket KMZ untuk menampilkan aset.
-                </div>
-              )}
-              {Boolean(selectedImportIds.length) && catalogQuery.isPending && (
-                <div className="map-empty-list">Memuat daftar aset…</div>
-              )}
-              {catalogQuery.isError && (
-                <div className="map-empty-list">
-                  Daftar aset tidak dapat dimuat.
-                </div>
-              )}
-              {assetListTab === "cables" &&
-                standaloneSegments.map((segment) => (
-                  <button
-                    className={`segment-item ${selectedId === segment.id ? "selected" : ""}`}
-                    key={segment.id}
-                    onClick={() => focusAsset(segment)}
-                    type="button"
-                  >
-                    <span className="segment-meta">
-                      <b>
-                        <span className="segment-name" title={assetDetailTitle(segment)}>
-                          {assetDetailTitle(segment)}
-                        </span>
-                        <VerificationStatus asset={segment} />
-                      </b>
-                      <small>{segment.area || "Segmen jaringan"}</small>
-                      <SegmentCoreSummary asset={segment} />
-                    </span>
-                    <i className="bi bi-chevron-right" />
-                  </button>
-                ))}
-              {assetListTab === "cables" &&
-                [...ftthDraftGroups].map(([groupId, segments]) => (
-                  <details
-                    className="ftth-design-group"
-                    key={groupId}
-                    onToggle={(event) => {
-                      if (event.currentTarget.open && segments[0]) {
-                        void focusAsset(segments[0]);
+              <Dropdown
+                open={isSegmentPickerOpen}
+                autoAdjustOverflow={false}
+                onOpenChange={setIsSegmentPickerOpen}
+                placement="bottomLeft"
+                trigger={["click"]}
+                popupRender={() => (
+                  <div className="map-asset-picker-popup">
+                    {/* biome-ignore lint/a11y/useSemanticElements: labelled popup of option buttons that the combobox controls; it is not a form fieldset */}
+                    <div
+                      aria-label={
+                        assetListTab === "cables"
+                          ? "Daftar kabel"
+                          : "Daftar aset jaringan"
                       }
-                    }}
-                  >
-                    <summary>
-                      <span className="segment-meta">
-                        <b>
-                          <span className="segment-name">
-                            Draft FTTH, {segments[0]?.area || "Area desain"}
-                          </span>
-                        </b>
-                        <small>
-                          {segments.length} jalur,{" "}
-                          {getDraftFeatureCount(groupId)} aset dalam satu desain
-                        </small>
-                      </span>
-                      <i className="bi bi-chevron-down" />
-                    </summary>
-                    <div>
-                      {segments.map((segment) => (
-                        <button
-                          className={`segment-item ${selectedId === segment.id ? "selected" : ""}`}
-                          key={segment.id}
-                          onClick={() => focusAsset(segment)}
-                          type="button"
-                        >
-                          <span className="segment-meta">
-                            <b>
-                              <span
-                                className="segment-name"
-                                title={assetDetailTitle(segment)}
-                              >
-                                {assetDetailTitle(segment)}
+                      id="map-segment-options"
+                      role="group"
+                    >
+                      {!selectedImportIds.length && (
+                        <div className="map-empty-list">
+                          Pilih perusahaan atau paket KMZ untuk menampilkan aset.
+                        </div>
+                      )}
+                      {Boolean(selectedImportIds.length) && catalogQuery.isPending && (
+                        <div className="map-empty-list">Memuat daftar aset…</div>
+                      )}
+                      {catalogQuery.isError && (
+                        <div className="map-empty-list">
+                          Daftar aset tidak dapat dimuat.
+                        </div>
+                      )}
+                      {assetListTab === "cables" &&
+                        standaloneSegments.map((segment) => (
+                          <Button
+                            className={`segment-item ${selectedId === segment.id ? "selected" : ""}`}
+                            key={segment.id}
+                            onClick={() => focusAsset(segment)}
+                            htmlType="button"
+                          >
+                            <span className="segment-meta">
+                              <b>
+                                <span className="segment-name" title={assetDetailTitle(segment)}>
+                                  {assetDetailTitle(segment)}
+                                </span>
+                                <VerificationStatus asset={segment} />
+                              </b>
+                              <small>{segment.area || "Segmen jaringan"}</small>
+                              <SegmentCoreSummary asset={segment} />
+                            </span>
+                            <i className="bi bi-chevron-right" />
+                          </Button>
+                        ))}
+                      {assetListTab === "cables" &&
+                        [...ftthDraftGroups].map(([groupId, segments]) => (
+                          <AntDisclosure
+                            className="ftth-design-group"
+                            key={groupId}
+                            title={<>
+                              <span className="segment-meta">
+                                <b>
+                                  <span className="segment-name">
+                                    Draft FTTH, {segments[0]?.area || "Area desain"}
+                                  </span>
+                                </b>
+                                <small>
+                                  {segments.length} jalur,{" "}
+                                  {getDraftFeatureCount(groupId)} aset dalam satu desain
+                                </small>
                               </span>
-                              <VerificationStatus asset={segment} />
-                            </b>
-                            <small>
-                              {segment.attributes?.routeType === "FEEDER"
-                                ? "Kabel feeder"
-                                : "Kabel distribusi"}, {segment.area}
-                            </small>
-                            <SegmentCoreSummary asset={segment} />
+                            </>}
+                            onOpenChange={(open) => { if (open && segments[0]) void focusAsset(segments[0]); }}
+                          >
+                            <div>
+                              {segments.map((segment) => (
+                                <Button
+                                  className={`segment-item ${selectedId === segment.id ? "selected" : ""}`}
+                                  key={segment.id}
+                                  onClick={() => focusAsset(segment)}
+                                  htmlType="button"
+                                >
+                                  <span className="segment-meta">
+                                    <b>
+                                      <span
+                                        className="segment-name"
+                                        title={assetDetailTitle(segment)}
+                                      >
+                                        {assetDetailTitle(segment)}
+                                      </span>
+                                      <VerificationStatus asset={segment} />
+                                    </b>
+                                    <small>
+                                      {segment.attributes?.routeType === "FEEDER"
+                                        ? "Kabel feeder"
+                                        : "Kabel distribusi"}, {segment.area}
+                                    </small>
+                                    <SegmentCoreSummary asset={segment} />
+                                  </span>
+                                  <i className="bi bi-chevron-right" />
+                                </Button>
+                              ))}
+                            </div>
+                          </AntDisclosure>
+                        ))}
+                      {filteredImported.map((line) => (
+                        <Button
+                          className={`segment-item imported-item ${selectedId === line.id ? "selected" : ""}`}
+                          key={line.id}
+                          onClick={() => focusAsset(line)}
+                          htmlType="button"
+                        >
+                          <span className="segment-meta imported-segment-meta">
+                            <span className="imported-segment-identity">
+                              <span className="imported-segment-title">
+                                <span className="segment-name" title={assetDetailTitle(line)}>
+                                  {assetDetailTitle(line)}
+                                </span>
+                                <VerificationStatus asset={line} />
+                              </span>
+                              <small>
+                                {line.assetType === "segment"
+                                  ? "Segmen kabel"
+                                  : "Aset jaringan"}
+                              </small>
+                            </span>
+                            <SegmentCoreSummary asset={line} inline />
                           </span>
                           <i className="bi bi-chevron-right" />
-                        </button>
+                        </Button>
                       ))}
-                    </div>
-                  </details>
-                ))}
-              {filteredImported.map((line) => (
-                <button
-                  className={`segment-item imported-item ${selectedId === line.id ? "selected" : ""}`}
-                  key={line.id}
-                  onClick={() => focusAsset(line)}
-                  type="button"
-                >
-                  <span className="segment-meta imported-segment-meta">
-                    <span className="imported-segment-identity">
-                      <span className="imported-segment-title">
-                        <span className="segment-name" title={assetDetailTitle(line)}>
-                          {assetDetailTitle(line)}
-                        </span>
-                        <VerificationStatus asset={line} />
-                      </span>
-                      <small>
-                        {line.assetType === "segment"
-                          ? "Segmen kabel"
-                          : "Aset jaringan"}
-                      </small>
-                    </span>
-                    <SegmentCoreSummary asset={line} inline />
-                  </span>
-                  <i className="bi bi-chevron-right" />
-                </button>
-              ))}
-              {matchedImported.length > filteredImported.length && (
-                <div className="map-empty-list">
-                  Menampilkan {filteredImported.length} dari{" "}
-                  {matchedImported.length} aset impor. Gunakan pencarian untuk
-                  mempersempit daftar.
-                </div>
-              )}
-              {Boolean(provinceCode || selectedImportIds.length) &&
-                !catalogQuery.isPending &&
-                (assetListTab === "cables" ? filteredSegments.length : 0) +
-                  filteredImported.length ===
-                  0 && (
-                  <div className="map-empty-list">
-                    {assetListTab === "cables"
-                      ? "Tidak ada kabel yang sesuai dengan filter."
-                      : "Tidak ada aset jaringan yang sesuai dengan filter."}
+                      {matchedImported.length > filteredImported.length && (
+                        <div className="map-empty-list">
+                          Menampilkan {filteredImported.length} dari{" "}
+                          {matchedImported.length} aset impor. Gunakan pencarian untuk
+                          mempersempit daftar.
+                        </div>
+                      )}
+                      {Boolean(provinceCode || selectedImportIds.length) &&
+                        !catalogQuery.isPending &&
+                        (assetListTab === "cables" ? filteredSegments.length : 0) +
+                          filteredImported.length ===
+                          0 && (
+                          <div className="map-empty-list">
+                            {assetListTab === "cables"
+                              ? "Tidak ada kabel yang sesuai dengan filter."
+                              : "Tidak ada aset jaringan yang sesuai dengan filter."}
                   </div>
                 )}
             </div>
-          </div>
-          {isSegmentPickerOpen && catalogQuery.data && (
+          {catalogQuery.data && (
             <TablePagination
               busy={catalogQuery.isPlaceholderData}
               className="asset-pagination"
@@ -4389,6 +4126,61 @@ export function MapPage() {
               }}
             />
           )}
+                  </div>
+                )}
+              >
+                <Input
+                  aria-controls="map-segment-options"
+                  aria-expanded={isSegmentPickerOpen}
+                  aria-label={`Cari ${assetListTab === "cables" ? "kabel" : "aset jaringan"}`}
+                  autoComplete="off"
+                  className="asset-list-picker"
+                  id="map-asset-search"
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setIsSegmentPickerOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setSearch("");
+                      setIsSegmentPickerOpen(false);
+                      event.currentTarget.blur();
+                    }
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setIsSegmentPickerOpen(true);
+                      window.requestAnimationFrame(() => {
+                        document
+                          .querySelector<HTMLButtonElement>(
+                            "#map-segment-options .segment-item"
+                          )
+                          ?.focus();
+                      });
+                    }
+                    if (event.key === "Enter" && !isSegmentPickerOpen) {
+                      setIsSegmentPickerOpen(true);
+                    } else if (event.key === "Enter") {
+                      document
+                        .querySelector<HTMLButtonElement>(
+                          "#map-segment-options .segment-item"
+                        )
+                        ?.click();
+                    }
+                  }}
+                  placeholder={
+                    assetListTab === "cables"
+                      ? "Cari kabel…"
+                      : "Cari aset jaringan…"
+                  }
+                  role="combobox"
+                  suffix={<i aria-hidden="true" className="bi bi-chevron-down" />}
+                  value={
+                    isSegmentPickerOpen || !selectedAsset ? search : assetDetailTitle(selectedAsset)
+                  }
+                />
+              </Dropdown>
+            </div>
+          </div>
           <div className="segment-detail">
             {loadCableDetail && !selectedSegment && (
               <p role="status">
@@ -4460,7 +4252,7 @@ export function MapPage() {
                 </section>
                 <div className="map-cable-tabs mb-2" role="tablist" aria-label="Detail kabel">
                   {(["tube", "details"] as const).map((tab) => (
-                    <button
+                    <Button
                       key={tab}
                       id={`map-cable-tab-${tab}`}
                       aria-controls={`map-cable-panel-${tab}`}
@@ -4476,10 +4268,10 @@ export function MapPage() {
                       }}
                       role="tab"
                       tabIndex={activeCableTab === tab ? 0 : -1}
-                      type="button"
+                      htmlType="button"
                     >
                       {tab === "tube" ? "Tube & Core" : "Detail kabel"}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <div ref={coreDetailsRef} style={{ scrollMarginTop: "7rem" }}>
@@ -4490,8 +4282,8 @@ export function MapPage() {
                   initialCore={returnBookingId && selectedSegment.id === linkedCableId && Number.isSafeInteger(linkedCore) && linkedCore > 0 ? linkedCore : undefined} />
                 </div>
                 <div hidden={activeCableTab !== "details"}>
-                <details className="core-list-details my-3">
-                  <summary>
+                <AntDisclosure className="core-list-details my-3" title={
+                  <>
                     Waiting list,{" "}
                     {
                       bookings.filter(
@@ -4500,7 +4292,8 @@ export function MapPage() {
                           booking.status === "Waiting List"
                       ).length
                     }
-                  </summary>
+                  </>
+                }>
                   {bookingsPending ? (
                     <small role="status">Memuat antrean...</small>
                   ) : bookingsError ? (
@@ -4557,7 +4350,7 @@ export function MapPage() {
                       </small>
                     </div>
                   )}
-                </details>
+                </AntDisclosure>
                 <hr />
                 <div className="detail-meta-grid">
                   {(() => {
@@ -4609,10 +4402,7 @@ export function MapPage() {
                           </small>
                         )}
                         {attributes.length > 0 && (
-                          <details className="admin-settings mt-2">
-                            <summary>
-                              Atribut kabel dari KMZ ({attributes.length})
-                            </summary>
+                          <AntDisclosure className="admin-settings mt-2" title={`Atribut kabel dari KMZ (${attributes.length})`}>
                             <DetailTable
                               className="mt-2"
                               label="Atribut kabel dari KMZ"
@@ -4621,7 +4411,7 @@ export function MapPage() {
                                 value: String(value),
                               }))}
                             />
-                          </details>
+                          </AntDisclosure>
                         )}
                       </div>
                     );
@@ -4677,82 +4467,35 @@ export function MapPage() {
                     </div>
                   )}
                 </div>
-                <details className="admin-settings mt-4">
-                  <summary>
+                <AntDisclosure className="admin-settings mt-4" title={
+                  <>
                     <i className="bi bi-pencil-square me-2" />
                     Edit detail kabel
-                  </summary>
-                  <form
+                  </>
+                }>
+                  <Form
                     className="mt-3"
                     key={selectedSegment.id}
-                    onSubmit={saveAssetDetails}
+                    initialValues={{ area: selectedSegment.area, cableType: selectedSegment.cableType, totalCores: selectedSegment.totalCores, installation: selectedSegment.installation, side: selectedSegment.side }}
+                    layout="vertical"
+                    onFinish={saveAssetDetails}
                   >
-                    <label className="form-label" htmlFor="asset-area">
-                      Area
-                    </label>
-                    <input
-                      className="form-control form-control-sm mb-2"
-                      defaultValue={selectedSegment.area}
-                      id="asset-area"
-                      name="area"
-                    />
-                    <label className="form-label" htmlFor="asset-cable-type">
-                      Tipe kabel
-                    </label>
-                    <input
-                      className="form-control form-control-sm mb-2"
-                      defaultValue={selectedSegment.cableType}
-                      id="asset-cable-type"
-                      name="cableType"
-                    />
-                    <label className="form-label" htmlFor="asset-total-cores">
-                      Jumlah core total
-                    </label>
-                    <input
-                      className="form-control form-control-sm"
-                      defaultValue={selectedSegment.totalCores}
-                      id="asset-total-cores"
-                      max="4096"
-                      min="0"
-                      name="totalCores"
-                      required
-                      type="number"
-                    />
+                    <Form.Item label="Area" name="area"><Input id="asset-area" /></Form.Item>
+                    <Form.Item label="Tipe kabel" name="cableType"><Input id="asset-cable-type" /></Form.Item>
+                    <Form.Item label="Jumlah core total" name="totalCores" rules={[{ required: true }]}><InputNumber className="w-100" id="asset-total-cores" max={4096} min={0} /></Form.Item>
                     <small className="form-text d-block mb-2">
                       Core terpakai diatur per nomor di Rincian core; jumlahnya
                       dihitung otomatis.
                     </small>
-                    <label className="form-label" htmlFor="asset-installation">
-                      Metode instalasi
-                    </label>
-                    <select
-                      className="form-select form-select-sm mb-2"
-                      defaultValue={selectedSegment.installation}
-                      id="asset-installation"
-                      name="installation"
-                    >
-                      <option value="Aerial">Aerial</option>
-                      <option value="Burial">Burial</option>
-                    </select>
-                    <label className="form-label" htmlFor="asset-side">
-                      Sisi jalan
-                    </label>
-                    <select
-                      className="form-select form-select-sm mb-2"
-                      defaultValue={selectedSegment.side}
-                      id="asset-side"
-                      name="side"
-                    >
-                      <option value="Kiri">Kiri</option>
-                      <option value="Kanan">Kanan</option>
-                    </select>
-                    <button
+                    <Form.Item label="Metode instalasi" name="installation"><Select id="asset-installation" options={[{ value: "Aerial", label: "Aerial" }, { value: "Burial", label: "Burial" }]} /></Form.Item>
+                    <Form.Item label="Sisi jalan" name="side"><Select id="asset-side" options={[{ value: "Kiri", label: "Kiri" }, { value: "Kanan", label: "Kanan" }]} /></Form.Item>
+                    <Button
                       className="btn btn-sm btn-outline-primary"
                       disabled={updateAsset.isPending}
-                      type="submit"
+                      htmlType="submit"
                     >
                       {updateAsset.isPending ? "Menyimpan..." : "Simpan detail"}
-                    </button>
+                    </Button>
                     {updateAsset.isSuccess && (
                       <small
                         className="d-block text-success mt-2"
@@ -4768,8 +4511,8 @@ export function MapPage() {
                           : "Detail aset tidak dapat disimpan."}
                       </small>
                     )}
-                  </form>
-                </details>
+                  </Form>
+                </AntDisclosure>
                 <Link className="btn btn-outline-primary atlas-secondary-action justify-content-center mt-4 w-100" to="/booking-core">
                   <i aria-hidden="true" className="bi bi-diagram-3 atlas-secondary-action-icon" />
                   Kelola booking core
@@ -4850,137 +4593,29 @@ export function MapPage() {
           </div>
         </aside>
       </div>
-      {fileModal && (
-        // biome-ignore lint/a11y/noStaticElementInteractions: pointer-only backdrop close; Escape and focus trapping are missing until these modals move to <dialog>
-        <div
-          className="file-modal-backdrop"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setFileModal(null);
-            }
-          }}
-          role="presentation"
-        >
-          <section
-            aria-labelledby="file-modal-title"
-            aria-modal="true"
-            className="file-modal"
-            role="dialog"
-          >
-            <header>
-              <div>
-                <h2 id="file-modal-title">
-                  {fileModal === "import"
-                    ? "Impor data jaringan"
-                    : "Unduh file peta"}
-                </h2>
-                <p>
-                  {fileModal === "import"
-                    ? "Pilih satu atau beberapa file KML/KMZ untuk diunggah."
-                    : exporting
-                      ? "Sedang menyiapkan file…"
-                      : "Unduh seluruh aset jaringan."}
-                </p>
-              </div>
-              <button
-                aria-label="Tutup"
-                className="btn-close"
-                onClick={() => setFileModal(null)}
-                type="button"
-              />
-            </header>
-            <div className="file-modal-options">
-              {fileModal === "import" ? (
-                <>
-                  <button
-                    className="file-modal-option"
-                    onClick={() => {
-                      setFileModal(null);
-                      importInput.current?.click();
-                    }}
-                    type="button"
-                  >
-                    <span>
-                      <i className="bi bi-globe2" />
-                    </span>
-                    <div>
-                      <b>KML / KMZ</b>
-                      <small>
-                        Impor beberapa file sekaligus, termasuk geometri, ikon,
-                        warna, dan atribut dari Google Earth.
-                      </small>
-                    </div>
-                    <i className="bi bi-chevron-right" />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="file-modal-option"
-                    disabled={exporting}
-                    onClick={() => void downloadNetworkFile("kml")}
-                    type="button"
-                  >
-                    <span>
-                      <i className="bi bi-globe2" />
-                    </span>
-                    <div>
-                      <b>Ekspor KML</b>
-                      <small>
-                        Unduh seluruh aset jaringan dalam format KML.
-                      </small>
-                    </div>
-                    <i className="bi bi-download" />
-                  </button>
-                  <button
-                    className="file-modal-option"
-                    disabled={exporting}
-                    onClick={() => void downloadNetworkFile("kmz")}
-                    type="button"
-                  >
-                    <span>
-                      <i className="bi bi-globe2" />
-                    </span>
-                    <div>
-                      <b>Ekspor KMZ</b>
-                      <small>
-                        Unduh seluruh aset jaringan dalam arsip KMZ.
-                      </small>
-                    </div>
-                    <i className="bi bi-download" />
-                  </button>
-                  <button
-                    className="file-modal-option"
-                    disabled={exporting}
-                    onClick={() => void downloadNetworkFile("xlsx")}
-                    type="button"
-                  >
-                    <span>
-                      <i className="bi bi-file-earmark-spreadsheet" />
-                    </span>
-                    <div>
-                      <b>Ekspor Excel (.xlsx)</b>
-                      <small>
-                        Unduh seluruh aset jaringan dalam format Excel.
-                      </small>
-                    </div>
-                    <i className="bi bi-download" />
-                  </button>
-                </>
-              )}
-            </div>
-            <footer>
-              <button
-                className="btn btn-light"
-                onClick={() => setFileModal(null)}
-                type="button"
-              >
-                Tutup
-              </button>
-            </footer>
-          </section>
+          <Modal
+        open={Boolean(fileModal)}
+        title={fileModal === "import" ? "Impor data jaringan" : "Unduh file peta"}
+        onCancel={() => setFileModal(null)}
+        footer={<Button onClick={() => setFileModal(null)}>Tutup</Button>}
+        width={560}
+        destroyOnHidden
+      >
+        <Typography.Paragraph type="secondary">
+          {fileModal === "import" ? "Pilih satu atau beberapa file KML/KMZ untuk diunggah." : exporting ? "Sedang menyiapkan file…" : "Unduh seluruh aset jaringan."}
+        </Typography.Paragraph>
+        <div className="file-modal-options">
+          {fileModal === "import" ? <Button className="file-modal-option" block onClick={() => { setFileModal(null); importInput.current?.click(); }}>
+            <span className="file-modal-option-icon"><i className="bi bi-globe2" /></span><span className="file-modal-option-content"><b>KML / KMZ</b><small>Impor beberapa file sekaligus, termasuk geometri, ikon, warna, dan atribut dari Google Earth.</small></span><i className="bi bi-chevron-right" />
+          </Button> : <>
+            {(["kml", "kmz", "xlsx"] as const).map(format => <Button key={format} className="file-modal-option" block disabled={exporting} onClick={() => void downloadNetworkFile(format)}>
+              <span className="file-modal-option-icon"><i className={`bi ${format === "xlsx" ? "bi-file-earmark-spreadsheet" : "bi-globe2"}`} /></span>
+              <span className="file-modal-option-content"><b>{format === "xlsx" ? "Ekspor Excel (.xlsx)" : `Ekspor ${format.toUpperCase()}`}</b><small>{format === "xlsx" ? "Unduh seluruh aset jaringan dalam format Excel." : `Unduh seluruh aset jaringan dalam ${format.toUpperCase()}.`}</small></span>
+              <i className="bi bi-download" />
+            </Button>)}
+          </>}
         </div>
-      )}
+      </Modal>
     </>
   );
 }

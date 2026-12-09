@@ -1,7 +1,9 @@
+import { Badge, Button, Dropdown, Layout, Menu } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import type { MouseEventHandler, ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AntDisclosure } from "../components/AntDisclosure";
 import { AccountMenu } from "../components/AccountMenu";
 import { AuthGate } from "../components/AuthGate";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -55,6 +57,15 @@ const navSections = [
   },
 ] as const;
 
+function desktopMenuItem({ to, label, icon }: { to: string; label: string; icon: string }) {
+  return {
+    key: to,
+    icon: <i className={`bi ${icon}`} aria-hidden="true" />,
+    label: <Link to={to} aria-label={label}>{label}</Link>,
+    title: label,
+  };
+}
+
 const navLink = (
   item: { to: string; label: string; icon: string },
   pathname: string,
@@ -82,9 +93,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 function AuthenticatedShell({ children }: { children: ReactNode }) {
-  const mobileAnalysisMenu = useRef<HTMLDetailsElement>(null);
-  const mobileCapacityMenu = useRef<HTMLDetailsElement>(null);
-  const notificationMenu = useRef<HTMLDetailsElement>(null);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarKeyboardFocus, setSidebarKeyboardFocus] = useState(false);
+  const sidebarCollapsed = window.matchMedia("(hover: hover)").matches &&
+    !sidebarHovered && !sidebarKeyboardFocus;
+  const [desktopOpenKeys, setDesktopOpenKeys] = useState<string[]>([]);
+  const [analysisMenuOpen, setAnalysisMenuOpen] = useState(false);
+  const [capacityMenuOpen, setCapacityMenuOpen] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const pathname = useRouterState({
@@ -96,11 +111,6 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
     pathname === "/riwayat-analisis" ||
     pathname === "/survei-verifikasi";
   const capacityPath = pathname === "/booking-core" || pathname === "/harga-jaringan" || pathname === "/estimasi-harga";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger: close the mobile menu on navigation
-  useEffect(() => {
-    mobileAnalysisMenu.current?.removeAttribute("open");
-    mobileCapacityMenu.current?.removeAttribute("open");
-  }, [pathname]);
   useEffect(() => {
     if (
       previousPathname.current === "/analisis-massal" &&
@@ -109,20 +119,9 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
       localStorage.removeItem("atlas-bulk-job");
     }
     previousPathname.current = pathname;
+    setAnalysisMenuOpen(false);
+    setCapacityMenuOpen(false);
   }, [pathname]);
-  useEffect(() => {
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !notificationMenu.current?.contains(event.target)
-      ) {
-        notificationMenu.current?.removeAttribute("open");
-      }
-    };
-    document.addEventListener("pointerdown", closeOnOutsideClick, true);
-    return () =>
-      document.removeEventListener("pointerdown", closeOnOutsideClick, true);
-  }, []);
   const { data: user } = useQuery({
     queryKey: ["me"],
     queryFn: () => api<User>("/me"),
@@ -143,16 +142,22 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
     if (!item.readAt) {
       markRead.mutate(item.id);
     }
-    notificationMenu.current?.removeAttribute("open");
     void navigate({
       to: "/booking-core",
       search: { bookingId: item.bookingId ?? undefined },
     });
   };
   const unread = notifications.filter((item) => !item.readAt);
+  const notificationItems = notifications.length
+    ? notifications.slice(0, 8).map((item) => ({
+        key: String(item.id),
+        label: <span className={`notification-item ${item.readAt ? "" : "unread"}`}><strong>{item.title}</strong><span>{item.message}</span></span>,
+        onClick: () => openNotification(item),
+      }))
+    : [{ key: "empty", disabled: true, label: "Belum ada notifikasi." }];
   return (
-    <div className="app-wrapper">
-      <nav className="app-header navbar navbar-expand border-bottom bg-white">
+    <Layout className={`app-wrapper atlas-layout ${sidebarCollapsed ? "atlas-sidebar-collapsed" : ""}`}>
+      <Layout.Header className="app-header navbar navbar-expand border-bottom bg-white">
         <div className="container-fluid px-4">
           <Link
             className="navbar-brand header-brand d-flex align-items-center mb-0 gap-2"
@@ -181,40 +186,32 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="d-flex align-items-center gap-3">
             <ThemeToggle />
-            <details className="notification-menu" ref={notificationMenu}>
-              <summary
-                aria-label="Notifikasi"
-                className="btn btn-light position-relative"
-              >
-                <i className="bi bi-bell" />
-                {unread.length > 0 && (
-                  <span className="notification-count">{unread.length}</span>
-                )}
-              </summary>
-              <div className="notification-popover">
-                <b>Notifikasi</b>
-                {notifications.length ? (
-                  notifications.slice(0, 8).map((item) => (
-                    <button
-                      className={`notification-item ${item.readAt ? "" : "unread"}`}
-                      key={item.id}
-                      onClick={() => openNotification(item)}
-                      type="button"
-                    >
-                      <strong>{item.title}</strong>
-                      <span>{item.message}</span>
-                    </button>
-                  ))
-                ) : (
-                  <small>Belum ada notifikasi.</small>
-                )}
-              </div>
-            </details>
+            <Dropdown
+              trigger={["click"]}
+              placement="bottomRight"
+              menu={{ items: notificationItems, selectable: false }}
+              popupRender={(menu) => <div className="notification-popover"><b>Notifikasi</b>{menu}</div>}
+            >
+              <Badge count={unread.length} size="small" overflowCount={99}>
+                <Button aria-label="Notifikasi" shape="circle" icon={<i className="bi bi-bell" />} />
+              </Badge>
+            </Dropdown>
             <AccountMenu user={user} />
           </div>
         </div>
-      </nav>
-      <aside className="app-sidebar" id="atlas-sidebar">
+      </Layout.Header>
+      <aside
+        className="app-sidebar atlas-sidebar-rail"
+        id="atlas-sidebar"
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+        onFocusCapture={(event) => {
+          if (event.target.matches(":focus-visible")) setSidebarKeyboardFocus(true);
+        }}
+        onBlurCapture={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setSidebarKeyboardFocus(false);
+        }}
+      >
         <Link className="atlas-sidebar-brand" to="/">
           <span className="sidebar-corporate-logo">
             <img
@@ -227,112 +224,74 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
             <img
               alt=""
               aria-hidden="true"
-              className="sidebar-logo-wordmark"
+              className="atlas-sidebar-white-wordmark"
               height="42"
               src="/sinergy-networks-brd.png"
               width="160"
             />
           </span>
         </Link>
-        <nav aria-label="Navigasi utama" className="sidebar-menu-groups">
-          <div className="sidebar-menu-group-label">MAIN MENU</div>
-          <ul className="nav-sidebar">
-            <li>{navLink(navSections[0].items[0], pathname)}</li>
-            <li>{navLink(navSections[1].items[0], pathname)}</li>
-            <li className="desktop-analysis-menu">
-              <details open={analysisPath || undefined}>
-                <summary
-                  aria-label="Analisis"
-                  className={`nav-link ${analysisPath ? "active" : ""}`}
-                  title="Analisis"
-                >
-                  <i className="nav-icon bi bi-graph-up-arrow" />
-                  <span>Analisis</span>
-                  <i className="bi bi-chevron-down desktop-menu-chevron" />
-                </summary>
-                <ul className="desktop-submenu">
-                  {navSections[2].items.map((item) => (
-                    <li key={item.to}>{navLink(item, pathname)}</li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-            <li className="desktop-analysis-menu">
-              <details open={capacityPath || undefined}>
-                <summary aria-label="Kapasitas" className={`nav-link ${capacityPath ? "active" : ""}`} title="Kapasitas">
-                  <i className="nav-icon bi bi-diagram-3" />
-                  <span>Kapasitas</span>
-                  <i className="bi bi-chevron-down desktop-menu-chevron" />
-                </summary>
-                <ul className="desktop-submenu">
-                  {navSections[3].items.map((item) => (
-                    <li key={item.to}>{navLink(item, pathname)}</li>
-                  ))}
-                </ul>
-              </details>
-            </li>
-            {isAdmin && (
-              <li>
-                {navLink(
-                  {
-                    to: "/audit-trails",
-                    label: "Audit Trails",
-                    icon: "bi-journal-text",
-                  },
-                  pathname
-                )}
-              </li>
-            )}
-            {isAdmin && (
-              <li>
-                {navLink(
-                  { to: "/pengaturan", label: "Pengaturan", icon: "bi-gear" },
-                  pathname
-                )}
-              </li>
-            )}
-          </ul>
+        <nav aria-label="Navigasi utama" className="atlas-desktop-nav">
+          <Menu
+            mode="inline"
+            inlineCollapsed={sidebarCollapsed}
+            inlineIndent={16}
+            openKeys={desktopOpenKeys}
+            onOpenChange={(keys) => setDesktopOpenKeys(keys.slice(-1))}
+            onClick={({ keyPath }) => setDesktopOpenKeys(keyPath.slice(1, 2))}
+            theme="dark"
+            triggerSubMenuAction="click"
+            selectedKeys={[pathname]}
+            items={[
+              ...navSections.slice(0, 2).flatMap(({ items }) => items.map(desktopMenuItem)),
+              {
+                key: "analysis",
+                icon: <i className="bi bi-graph-up-arrow" aria-hidden="true" />,
+                label: "Analisis",
+                children: navSections[2].items.map(desktopMenuItem),
+              },
+              {
+                key: "capacity",
+                icon: <i className="bi bi-diagram-3" aria-hidden="true" />,
+                label: "Kapasitas",
+                children: navSections[3].items.map(desktopMenuItem),
+              },
+              ...(isAdmin ? [
+                desktopMenuItem({ to: "/audit-trails", label: "Audit Trails", icon: "bi-journal-text" }),
+                desktopMenuItem({ to: "/pengaturan", label: "Pengaturan", icon: "bi-gear" }),
+              ] : []),
+            ]}
+          />
         </nav>
         <nav aria-label="Navigasi utama" className="mobile-nav">
           <ul className="nav-sidebar">
             <li>{navLink(navSections[0].items[0], pathname)}</li>
             <li>{navLink(navSections[1].items[0], pathname)}</li>
             <li className="mobile-analysis-menu">
-              <details
-                className={analysisPath ? "active" : ""}
-                ref={mobileAnalysisMenu}
-              >
-                <summary className={`nav-link ${analysisPath ? "active" : ""}`}>
+              <AntDisclosure className="sidebar-menu-disclosure" open={analysisMenuOpen} onOpenChange={(open) => { setAnalysisMenuOpen(open); if (open) setCapacityMenuOpen(false); }} title={<span className={`nav-link ${analysisPath ? "active" : ""}`}>
                   <i className="nav-icon bi bi-graph-up-arrow" />
                   <span>Analisis</span>
                   <i className="bi bi-chevron-down mobile-menu-chevron" />
-                </summary>
+                </span>}>
                 <div className="mobile-analysis-popover">
                   {navSections[2].items.map((item) =>
-                    navLink(item, pathname, (event) =>
-                      event.currentTarget
-                        .closest("details")
-                        ?.removeAttribute("open")
-                    )
+                    navLink(item, pathname)
                   )}
                 </div>
-              </details>
+              </AntDisclosure>
             </li>
             <li className="mobile-analysis-menu">
-              <details className={capacityPath ? "active" : ""} ref={mobileCapacityMenu}>
-                <summary className={`nav-link ${capacityPath ? "active" : ""}`}>
+              <AntDisclosure className="sidebar-menu-disclosure" open={capacityMenuOpen} onOpenChange={(open) => { setCapacityMenuOpen(open); if (open) setAnalysisMenuOpen(false); }} title={<span className={`nav-link ${capacityPath ? "active" : ""}`}>
                   <i className="nav-icon bi bi-diagram-3" />
                   <span>Kapasitas</span>
                   <i className="bi bi-chevron-down mobile-menu-chevron" />
-                </summary>
+                </span>}>
                 <div className="mobile-analysis-popover">
                   {navSections[3].items.map((item) =>
-                    navLink(item, pathname, (event) =>
-                      event.currentTarget.closest("details")?.removeAttribute("open")
-                    )
+                    navLink(item, pathname)
                   )}
                 </div>
-              </details>
+              </AntDisclosure>
             </li>
             {isAdmin && (
               <li>
@@ -357,11 +316,11 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
           </ul>
         </nav>
       </aside>
-      <main className="app-main">
+      <Layout.Content className="app-main" role="main">
         <div className="content-wrapper">
           <div className="content px-4 py-4">{children}</div>
         </div>
-      </main>
-    </div>
+      </Layout.Content>
+    </Layout>
   );
 }

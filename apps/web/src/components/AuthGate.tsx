@@ -1,3 +1,4 @@
+import { Alert, Button, Input, Spin } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { ApiError, api, apiClient } from "../lib/api";
@@ -74,9 +75,9 @@ function Login() {
           <label className="form-label" htmlFor="email">
             Email
           </label>
-          <input
+          <Input
             autoComplete="username"
-            className="form-control mb-3"
+            className="mb-3"
             id="email"
             name="email"
             required
@@ -85,39 +86,28 @@ function Login() {
           <label className="form-label" htmlFor="password">
             Kata sandi
           </label>
-          <div className="input-group mb-3">
-            <input
+          <div className="mb-3">
+            <Input.Password
               autoComplete="current-password"
-              className="form-control"
+              className=""
               id="password"
               name="password"
               required
-              type={showPassword ? "text" : "password"}
+              visibilityToggle={{ visible: showPassword, onVisibleChange: setShowPassword }}
             />
-            <button
-              aria-controls="password"
-              aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
-              className="btn btn-outline-secondary"
-              onClick={() => setShowPassword((visible) => !visible)}
-              type="button"
-            >
-              <i aria-hidden="true" className={showPassword ? "bi bi-eye-slash" : "bi bi-eye"} />
-            </button>
           </div>
-          {error && <div className="alert alert-danger" role="alert">{error}</div>}
+          {error && <Alert className="mb-3" type="error" showIcon message={error} />}
           {remaining > 0 && (
-            <div className="alert alert-warning">
-              <span role="status">Terlalu banyak percobaan masuk. Coba lagi dalam </span>
-              <strong role="timer">{remaining} detik</strong>.
-            </div>
+            <Alert className="mb-3" type="warning" showIcon message={<span role="status">Terlalu banyak percobaan masuk. Coba lagi dalam <strong role="timer">{remaining} detik</strong>.</span>} />
           )}
-          <button
-            className="btn btn-outline-primary atlas-secondary-action w-100 justify-content-center"
+          <Button
+            className="atlas-secondary-action w-100 justify-content-center"
             disabled={loading || remaining > 0}
-            type="submit"
+            htmlType="submit"
+            loading={loading}
           >
             {loading ? "Memeriksa..." : "Masuk"}
-          </button>
+          </Button>
         </form>
       </section>
     </main>
@@ -133,11 +123,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (isPending) {
     return (
       <main className="auth-screen">
-        <div
-          aria-label="Memuat sesi"
-          className="spinner-border text-primary"
-          role="status"
-        />
+        <Spin aria-label="Memuat sesi" size="large" />
       </main>
     );
   }

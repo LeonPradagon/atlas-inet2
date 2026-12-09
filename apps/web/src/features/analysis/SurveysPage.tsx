@@ -1,8 +1,10 @@
+import { Alert, Button, Card, Checkbox, Input, Select, Spin } from "antd";
 import { formatDistance } from "../../lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { gps } from "exifr";
 import { useEffect, useRef, useState } from "react";
 import { AtlasTag } from "../../components/AtlasTag";
+import { AntDisclosure } from "../../components/AntDisclosure";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { PageHeader } from "../../components/PageHeader";
 import { TablePagination } from "../../components/TablePagination";
@@ -499,30 +501,29 @@ export function SurveysPage() {
         subtitle="Tindak lanjuti hasil analisis tunggal dan massal per alamat."
         title="Survei & Verifikasi"
       />
-      <section className="card panel-card">
-        <div className="card-header d-flex w-100 gap-3">
-          <h3>Daftar survei</h3>
-          <select
+      <Card
+        className="panel-card"
+        title="Daftar survei"
+        extra={
+          <Select
             aria-label="Filter status survei"
-            className="form-select ms-auto w-auto"
+            className="survey-status-filter"
             onChange={(e) => {
-              setFilter(e.target.value);
+              setFilter(e);
               setPage(1);
             }}
             value={filter}
-          >
-            <option value="ALL">Semua status</option>
-            {Object.entries(labels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+            options={[
+              { value: "ALL", label: "Semua status" },
+              ...Object.entries(labels).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+        }
+      >
         {surveys.isPending ? (
-          <p className="p-3">Memuat survei...</p>
+          <div className="py-5 text-center"><Spin /> <span className="ms-2">Memuat survei...</span></div>
         ) : surveys.isError ? (
-          <p className="text-danger p-3">Survei gagal dimuat.</p>
+          <Alert showIcon type="error" message="Survei gagal dimuat." />
         ) : (
           <DataTable
             columns={[
@@ -566,8 +567,7 @@ export function SurveysPage() {
                   const draft = me.data?.id === survey.requested_by ? verifiedSurveyBookingDraft(survey) : null;
                   return survey.status === "WAITING" ||
                   survey.status === "REVISION" ? (
-                    <button
-                      className="btn btn-sm btn-outline-primary atlas-secondary-action"
+                    <Button
                       disabled={update.isPending}
                       onClick={() =>
                         update.mutate({
@@ -576,16 +576,15 @@ export function SurveysPage() {
                           findings: survey.findings ?? {},
                         })
                       }
-                      type="button"
+                      size="small"
                     >
                       {survey.status === "WAITING"
                         ? "Mulai survei"
                         : "Perbaiki survei"}
-                    </button>
+                    </Button>
                   ) : (
                     <div className="d-flex flex-wrap gap-2">
-                    <button
-                      className="btn btn-sm btn-outline-primary"
+                    <Button
                       onClick={() => {
                         openSurvey(survey);
                         if (
@@ -595,7 +594,7 @@ export function SurveysPage() {
                           setFormScrollRequest((request) => request + 1);
                         }
                       }}
-                      type="button"
+                      size="small"
                     >
                       {survey.status === "IN_PROGRESS"
                         ? "Isi survei"
@@ -603,11 +602,11 @@ export function SurveysPage() {
                             me.data?.role === "ADMIN"
                           ? "Verifikasi hasil"
                           : "Lihat hasil"}
-                    </button>
+                    </Button>
                     {draft && (
-                      <button className="btn btn-sm btn-primary" type="button" onClick={() => prepareAnalysisBookings([draft])}>
+                      <Button type="primary" size="small" onClick={() => prepareAnalysisBookings([draft])}>
                         Siapkan booking
-                      </button>
+                      </Button>
                     )}
                     </div>
                   );
@@ -620,13 +619,13 @@ export function SurveysPage() {
               ) : (
                 <div className="d-flex flex-wrap align-items-center justify-content-center gap-2">
                   <span>Tidak ada survei dengan status: {labels[filter]}.</span>
-                  <button
-                    className="btn btn-sm btn-link"
+                  <Button
+                    type="link"
+                    size="small"
                     onClick={() => setFilter("ALL")}
-                    type="button"
                   >
                     Tampilkan semua
-                  </button>
+                  </Button>
                 </div>
               )
             }
@@ -647,32 +646,18 @@ export function SurveysPage() {
           />
         )}
         {update.error && !selected && (
-          <p className="alert alert-danger m-3" role="alert">
-            {update.error.message}
-          </p>
+          <Alert className="mt-3" showIcon type="error" message={update.error.message} />
         )}
-      </section>
+      </Card>
       {selected && (
-        <section className="card panel-card mt-3">
-          <div className="card-header d-flex w-100 gap-3">
-            <div>
-              <h3>{selected.address}</h3>
-              <p>
-                <SurveyStatusTag status={selected.status} />
-                {selected.verified_at
-                  ? `, ${new Date(selected.verified_at).toLocaleString("id-ID")}`
-                  : ""}
-              </p>
-            </div>
-            <button
-              className="btn btn-sm btn-outline-secondary ms-auto"
-              onClick={() => setSelected(null)}
-              type="button"
-            >
-              Tutup
-            </button>
+        <Card
+          className="panel-card mt-3"
+          title={selected.address}
+          extra={<div className="survey-detail-actions"><SurveyStatusTag status={selected.status} /> <Button size="small" onClick={() => setSelected(null)}>Tutup</Button></div>}
+        >
+          <div className="mb-3">
+            {selected.verified_at ? new Date(selected.verified_at).toLocaleString("id-ID") : null}
           </div>
-          <div className="card-body">
             <p>
               Jaringan hasil analisis: <b>{selected.analysis.network?.name}</b>
             </p>
@@ -704,10 +689,7 @@ export function SurveysPage() {
                   <AtlasTag className="is-pending">Belum menjadi aset</AtlasTag>
                 </header>
                 {terminationReferences.length > 0 && (
-                  <details className="survey-termination-references">
-                    <summary>
-                      Rincian titik dan aset ({terminationReferences.length})
-                    </summary>
+                  <AntDisclosure className="survey-termination-references" title={`Rincian titik dan aset (${terminationReferences.length})`}>
                     {hasSimulatedOdp && (
                       <p className="survey-termination-note">
                         Titik simulasi ODP mengikuti pola jarak pada data KMZ;
@@ -721,7 +703,7 @@ export function SurveysPage() {
                       rows={terminationReferences}
                       rowKey={(row) => row.id}
                     />
-                  </details>
+                  </AntDisclosure>
                 )}
                 {(terminationPlan.routeEvidenceIncomplete ||
                   terminationPlan.connectionCandidatesIncomplete) && (
@@ -733,14 +715,12 @@ export function SurveysPage() {
               </section>
             )}
             {selected.analysis.proposal && (
-              <div className="alert alert-warning">
-                Usulan {selected.analysis.proposal.kind} pelanggan, kabel{" "}
+              <Alert type="warning" showIcon message={<>Usulan {selected.analysis.proposal.kind} pelanggan, kabel{" "}
                 {selected.analysis.proposal.cores === null
                   ? "core belum ditentukan"
                   : `${selected.analysis.proposal.cores} core`}, lokasi {selected.analysis.proposal.latitude},{" "}
                 {selected.analysis.proposal.longitude}. Rencana belum menjadi
-                aset aktif.
-              </div>
+                aset aktif.</>} />
             )}
             <h4 className="h6 mb-3" ref={findingsHeading} tabIndex={-1}>Hasil pemeriksaan lapangan</h4>
             <div className="row g-3">
@@ -748,8 +728,8 @@ export function SurveysPage() {
                 <label className="col-md-6 form-label" key={key}>
                   {label}
                   {key === "length" ? (
-                    <input
-                      className="form-control mt-1"
+                    <Input
+                      className="mt-1"
                       type="number"
                       min="0"
                       step="any"
@@ -765,8 +745,8 @@ export function SurveysPage() {
                       }
                     />
                   ) : key === "evidence" ? (
-                    <input
-                      className="form-control mt-1"
+                    <Input
+                      className="mt-1"
                       value={form[key] ?? ""}
                       readOnly={
                         selected.status === "VERIFIED" ||
@@ -778,8 +758,8 @@ export function SurveysPage() {
                       }
                     />
                   ) : (
-                    <textarea
-                      className="form-control mt-1"
+                    <Input.TextArea
+                      className="mt-1"
                       maxLength={2000}
                       onChange={(event) =>
                         setForm({ ...form, [key]: event.target.value })
@@ -879,15 +859,14 @@ export function SurveysPage() {
                         </span>
                       )}
                     </div>
-                    <button
-                      className="btn btn-outline-primary atlas-secondary-action file-upload-button"
+                    <Button
+                      className="file-upload-button"
                       disabled={readingImage}
                       onClick={() => imageInput.current?.click()}
-                      type="button"
                     >
                       <i aria-hidden="true" className="bi bi-upload atlas-secondary-action-icon" />
                       {form.image ? "Pilih foto lain" : "Pilih foto"}
-                    </button>
+                    </Button>
                     <span className="file-upload-drop-hint">
                       atau seret foto ke sini
                     </span>
@@ -899,10 +878,7 @@ export function SurveysPage() {
                   >
                     {readingImage && (
                       <>
-                        <span
-                          aria-hidden="true"
-                          className="spinner-border spinner-border-sm"
-                        />
+                        <Spin size="small" />
                         <span>Memeriksa foto dan koordinat GPS…</span>
                       </>
                     )}
@@ -911,20 +887,15 @@ export function SurveysPage() {
               )}
               {imageError && (
                 <>
-                  <p
-                    className="alert alert-danger py-2 px-3 mt-2 mb-0"
-                    role="alert"
-                  >
-                    {imageError}
-                  </p>
+                  <Alert className="mt-2" showIcon type="error" message={imageError} />
                   {imageFile && (
-                    <button
-                      className="btn btn-sm btn-outline-primary mt-2"
+                    <Button
+                      className="mt-2"
+                      size="small"
                       onClick={() => chooseImage(imageFile)}
-                      type="button"
                     >
                       Coba lagi
-                    </button>
+                    </Button>
                   )}
                 </>
               )}
@@ -962,19 +933,9 @@ export function SurveysPage() {
                     {form.imageLocationSource === "OCR" &&
                       selected.status === "IN_PROGRESS" && (
                         <div className="mt-3">
-                          <label className="form-check mt-2">
-                            <input
-                              checked={confirmedOcrLocation}
-                              className="form-check-input"
-                              onChange={(event) =>
-                                setConfirmedOcrLocation(event.target.checked)
-                              }
-                              type="checkbox"
-                            />
-                            <span className="form-check-label">
-                              Saya sudah memeriksa koordinat yang dibaca sistem.
-                            </span>
-                          </label>
+                          <Checkbox className="mt-2" checked={confirmedOcrLocation} onChange={(event) => setConfirmedOcrLocation(event.target.checked)}>
+                            Saya sudah memeriksa koordinat yang dibaca sistem.
+                          </Checkbox>
                           <small className="text-secondary">
                             Koordinat OCR tidak dapat diedit. Sistem hanya
                             menerima hasil dengan skor pembacaan minimal 85%.
@@ -982,8 +943,10 @@ export function SurveysPage() {
                         </div>
                       )}
                     {selected.status === "IN_PROGRESS" && (
-                      <button
-                        className="btn btn-sm btn-outline-danger mt-2"
+                      <Button
+                        className="mt-2"
+                        danger
+                        size="small"
                         onClick={() => {
                           imageReadId.current++;
                           setReadingImage(false);
@@ -998,10 +961,9 @@ export function SurveysPage() {
                           }));
                           setConfirmedOcrLocation(false);
                         }}
-                        type="button"
                       >
                         Hapus gambar
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -1012,18 +974,15 @@ export function SurveysPage() {
             </div>
             <div className="d-flex mt-3 gap-2">
               {selected.status === "IN_PROGRESS" && (
-                <button
-                  className="btn btn-outline-secondary"
+                <Button
                   disabled={update.isPending || readingImage || (form.imageLocationSource === "OCR" && !confirmedOcrLocation)}
                   onClick={() => update.mutate({ survey: selected, status: "IN_PROGRESS", findings: form, imageLocationConfirmed: form.imageLocationSource !== "OCR" || confirmedOcrLocation })}
-                  type="button"
                 >
                   Simpan draf
-                </button>
+                </Button>
               )}
               {selected.status === "IN_PROGRESS" && (
-                <button
-                  className="btn btn-outline-primary atlas-secondary-action"
+                <Button
                   disabled={
                     update.isPending ||
                     readingImage ||
@@ -1040,15 +999,14 @@ export function SurveysPage() {
                         confirmedOcrLocation,
                     })
                   }
-                  type="button"
                 >
                   Kirim hasil untuk verifikasi
-                </button>
+                </Button>
               )}
               {selected.status === "REVIEW" && me.data?.role === "ADMIN" && (
                 <>
-                  <button
-                    className="btn btn-success"
+                  <Button
+                    type="primary"
                     disabled={update.isPending}
                     onClick={() =>
                       update.mutate({
@@ -1057,12 +1015,11 @@ export function SurveysPage() {
                         findings: form,
                       })
                     }
-                    type="button"
                   >
                     Verifikasi hasil survei
-                  </button>
-                  <button
-                    className="btn btn-outline-warning"
+                  </Button>
+                  <Button
+                    danger
                     disabled={update.isPending}
                     onClick={() =>
                       update.mutate({
@@ -1071,18 +1028,16 @@ export function SurveysPage() {
                         findings: form,
                       })
                     }
-                    type="button"
                   >
                     Minta revisi
-                  </button>
+                  </Button>
                 </>
               )}
             </div>
             {update.error && (
               <p className="text-danger mt-2">{update.error.message}</p>
             )}
-          </div>
-        </section>
+        </Card>
       )}
     </>
   );

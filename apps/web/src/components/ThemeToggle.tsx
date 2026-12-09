@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import { useState } from "react";
 
 export function ThemeToggle() {
@@ -21,18 +22,18 @@ export function ThemeToggle() {
   }
 
   return (
-    <button
+    <Button
       aria-label={label}
       aria-pressed={dark}
-      className="btn btn-light theme-toggle"
+      className="theme-toggle"
       onClick={toggle}
       title={label}
-      type="button"
+      htmlType="button"
     >
       <i
         aria-hidden="true"
         className={`bi ${dark ? "bi-sun" : "bi-moon-stars"}`}
       />
-    </button>
+    </Button>
   );
 }

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Select, Spin, Typography } from "antd";
 import { type AssetRelation, api, networkQueryKeys } from "../../lib/api";
 
 const kinds = [
@@ -37,18 +38,10 @@ export function SegmentRelations({
   });
 
   if (relations.isPending) {
-    return (
-      <small className="text-secondary d-block mt-3" role="status">
-        Memuat aset yang sudah terhubung...
-      </small>
-    );
+    return <Typography.Text className="d-block mt-3" type="secondary" role="status"><Spin size="small" /> Memuat aset yang sudah terhubung…</Typography.Text>;
   }
   if (relations.isError) {
-    return (
-      <small className="text-danger d-block mt-3" role="alert">
-        Relasi aset tidak dapat dimuat.
-      </small>
-    );
+    return <Alert className="mt-3" type="error" showIcon message="Relasi aset tidak dapat dimuat." />;
   }
   return (
     <section className="segment-relations mt-3">
@@ -74,22 +67,14 @@ export function SegmentRelations({
                 <span>{entry.name}</span>
                 {kind === "POLE" &&
                   (isAdmin ? (
-                    <select
+                    <Select
                       aria-label={`Tinggi tiang ${entry.name}`}
-                      className="form-select form-select-sm"
+                      className="relation-height-select"
                       disabled={height.isPending}
-                      onChange={(event) =>
-                        height.mutate({
-                          id: entry.assetId,
-                          value: event.target.value,
-                        })
-                      }
+                      onChange={(value) => height.mutate({ id: entry.assetId, value })}
                       value={entry.poleHeight ?? ""}
-                    >
-                      <option value="">Belum diketahui</option>
-                      <option value="7 m">7 meter</option>
-                      <option value="9 m">9 meter</option>
-                    </select>
+                      options={[{ value: "", label: "Belum diketahui" }, { value: "7 m", label: "7 meter" }, { value: "9 m", label: "9 meter" }]}
+                    />
                   ) : (
                     <small>{entry.poleHeight ?? "Belum diketahui"}</small>
                   ))}
@@ -98,16 +83,8 @@ export function SegmentRelations({
           </div>
         );
       })}
-      {height.isSuccess && (
-        <small className="text-success d-block mt-2" role="status">
-          Tinggi tiang tersimpan.
-        </small>
-      )}
-      {height.isError && (
-        <small className="text-danger d-block mt-2" role="alert">
-          Tinggi tiang tidak dapat disimpan.
-        </small>
-      )}
+      {height.isSuccess && <Typography.Text className="d-block mt-2" type="success" role="status">Tinggi tiang tersimpan.</Typography.Text>}
+      {height.isError && <Typography.Text className="d-block mt-2" type="danger" role="alert">Tinggi tiang tidak dapat disimpan.</Typography.Text>}
     </section>
   );
 }

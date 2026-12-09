@@ -1,4 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Checkbox, InputNumber, Select, Space, Typography } from "antd";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { api } from "../../lib/api";
 import { AnalysisSurveyStatus, useSurveyStatus } from "./SurveyBookingAction";
@@ -28,7 +30,7 @@ export function SubmitSurveyButton({
   const { survey, isPending, isError } = useSurveyStatus(source);
   const [showProposal, setShowProposal] = useState(requireProposal);
   const [kind, setKind] = useState("ODP");
-  const [cores, setCores] = useState("");
+  const [cores, setCores] = useState<number | null>(null);
   const count = Number(cores);
   const proposalValid =
     Number.isInteger(count) &&
@@ -55,54 +57,46 @@ export function SubmitSurveyButton({
       void client.invalidateQueries({ queryKey: ["surveys"] });
     },
   });
-  if (survey) return <div className="my-2"><AnalysisSurveyStatus source={source} />, <a href="/survei-verifikasi">Lihat survei</a></div>;
+  if (survey) return <Space className="my-2"><AnalysisSurveyStatus source={source} /><Link to="/survei-verifikasi">Lihat survei</Link></Space>;
   return (
     <div className={compact ? "bulk-survey-submit" : "my-3"}>
       {!planRequired && (
-        <label className="d-block mb-2">
-          <input
+        <Checkbox
             checked={showProposal}
-            className="form-check-input me-2"
             disabled={submit.isSuccess || requireProposal}
             onChange={(e) => setShowProposal(e.target.checked)}
-            type="checkbox"
-          />
-          Usulkan terminasi baru pada titik lokasi analisis
-        </label>
+            className="d-block mb-2"
+          >Usulkan terminasi baru pada titik lokasi analisis</Checkbox>
       )}
       {showProposal && !planRequired && (
-        <div className="border rounded p-2 mb-2">
-          <label className="form-label d-block">
-            Jenis terminasi{" "}
-            <select
-              className="form-select"
+        <div className="border rounded p-3 mb-2">
+          <label className="form-label d-block">Jenis terminasi</label>
+            <Select
+              className="w-100 mb-3"
               disabled={submit.isSuccess}
-              onChange={(e) => setKind(e.target.value)}
+              onChange={setKind}
               value={kind}
-            >
-              <option value="ODP">ODP</option>
-              <option value="ODC">ODC</option>
-              <option value="JOINT_CLOSURE">Closure</option>
-              <option value="OTB">OTB</option>
-            </select>
-          </label>
-          <label className="form-label d-block">
-            Jumlah core kabel usulan{" "}
-            <input
-              className="form-control"
+              options={[
+                { value: "ODP", label: "ODP" },
+                { value: "ODC", label: "ODC" },
+                { value: "JOINT_CLOSURE", label: "Closure" },
+                { value: "OTB", label: "OTB" },
+              ]}
+            />
+          <label className="form-label d-block">Jumlah core kabel usulan</label>
+            <InputNumber
+              className="w-100 mb-2"
               disabled={submit.isSuccess}
-              max="4096"
-              min="1"
-              onChange={(e) => setCores(e.target.value)}
-              step="1"
-              type="number"
+              max={4096}
+              min={1}
+              precision={0}
+              onChange={setCores}
               value={cores}
             />
-          </label>
-          <small>
+          <Typography.Text type="secondary">
             Lokasi mengikuti titik analisis. Usulan dan jalur harus diverifikasi
             saat survei.
-          </small>
+          </Typography.Text>
         </div>
       )}
       {plan && (
@@ -115,8 +109,8 @@ export function SubmitSurveyButton({
           Hitung jalur rencana sebelum mengajukan survei.
         </small>
       )}
-      <button
-        className={`btn btn-outline-primary${compact ? " btn-sm" : ""}`}
+      <Button
+        size={compact ? "small" : "middle"}
         disabled={
           isPending || isError || submit.isPending ||
           submit.isSuccess ||
@@ -124,23 +118,21 @@ export function SubmitSurveyButton({
           (planRequired && !plan)
         }
         onClick={() => submit.mutate()}
-        type="button"
+        loading={submit.isPending || isPending}
       >
         {submit.isSuccess
           ? "Survei sudah diajukan"
           : submit.isPending
             ? "Mengajukan..."
             : "Ajukan survei"}
-      </button>
+      </Button>
       {submit.isSuccess && (
         <small className="d-block text-success mt-1" role="status">
           Tersimpan di menu Survei & Verifikasi.
         </small>
       )}
       {submit.error && (
-        <small className="d-block text-danger mt-1" role="alert">
-          {submit.error.message}
-        </small>
+        <Alert className="mt-2" type="error" showIcon message={submit.error.message} />
       )}
     </div>
   );

@@ -1,5 +1,6 @@
+import { AtlasTable } from "../../components/AtlasTable";
+import { Alert, Button, Card, Col, Progress, Row, Select, Spin, Statistic, Typography } from "antd";
 import { BookingStatusBadge } from "../core-booking/BookingStatusBadge";
-import { DataTableShell } from "../../components/DataTable";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import ExcelJS from "exceljs";
@@ -201,44 +202,38 @@ export function DashboardPage() {
     <>
       <PageHeader
         action={
-          <div className="d-flex gap-2">
-            <button
-              className="btn btn-outline-primary atlas-secondary-action"
-              disabled={exportReport.isPending}
+          <div className="d-flex flex-wrap gap-2">
+            <Button
+              loading={exportReport.isPending}
               onClick={() => exportReport.mutate()}
-              type="button"
             >
-              <i aria-hidden="true" className="bi bi-file-earmark-excel atlas-secondary-action-icon" />
+              <i aria-hidden="true" className="bi bi-file-earmark-excel" />
               {exportReport.isPending ? "Menyiapkan..." : "Ekspor laporan"}
-            </button>
-            <Link className="btn btn-outline-primary atlas-secondary-action" to="/peta-jaringan">
-              <i aria-hidden="true" className="bi bi-map atlas-secondary-action-icon" />
+            </Button>
+            <Button type="primary" href="/peta-jaringan">
+              <i aria-hidden="true" className="bi bi-map" />
               Buka peta jaringan
-            </Link>
+            </Button>
           </div>
         }
         subtitle="Lihat sebaran perusahaan, segmen, panjang kabel, dan kapasitas jaringan."
         title="Dashboard jaringan"
       />
       {exportReport.error && (
-        <div className="alert alert-danger">
-          {exportReport.error instanceof Error
+        <Alert type="error" showIcon message={exportReport.error instanceof Error
             ? exportReport.error.message
-            : "Laporan tidak dapat diekspor."}
-        </div>
+            : "Laporan tidak dapat diekspor."} />
       )}
       {summary.isError ? (
-        <div className="alert alert-danger">
-          Data ATLAS tidak dapat dimuat. Periksa koneksi backend atau sesi Anda.
-        </div>
+        <Alert type="error" showIcon message="Data ATLAS tidak dapat dimuat. Periksa koneksi backend atau sesi Anda." />
       ) : null}
       {summary.isPending ? (
         <div className="bulk-empty">
-          <span className="spinner-border spinner-border-sm" /> Memuat data...
+          <Spin size="small" /> Memuat data...
         </div>
       ) : (
         <>
-          <section className="card panel-card dashboard-company-panel mb-4">
+          <Card className="panel-card dashboard-company-panel mb-4">
             <div className="dashboard-company-overview">
               <div className="dashboard-company-count">
                 <span className="metric-icon blue"><i className="bi bi-buildings" /></span>
@@ -248,71 +243,70 @@ export function DashboardPage() {
                 </div>
               </div>
               <div className="dashboard-company-picker">
-                <label className="form-label" htmlFor="dashboard-company">Pilih perusahaan</label>
-                <select
-                  className="form-select"
+                <label className="form-label" htmlFor="dashboard-company" id="dashboard-company-label">Pilih perusahaan</label>
+                <Select
+                  aria-labelledby="dashboard-company-label"
+                  className="w-100"
+                  virtual={false}
                   id="dashboard-company"
-                  onChange={(event) => {
-                    setSelectedCompany(event.currentTarget.value);
+                  value={selectedCompany}
+                  options={[{ value: "", label: "Semua perusahaan" }, ...(value?.companies.map((company) => ({ value: company.value, label: `${company.name}, ${company.segmentCount} segmen` })) ?? [])]}
+                  onChange={(next) => {
+                    setSelectedCompany(next);
                     setInstallation("");
                     setSegmentPage(1);
                     setRegionPage(1);
                   }}
-                  value={selectedCompany}
-                >
-                  <option value="">Semua perusahaan</option>
-                  {value?.companies.map((company) => (
-                    <option key={company.value} value={company.value}>
-                      {company.name}, {company.segmentCount} segmen
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="dashboard-company-picker">
-                <label className="form-label" htmlFor="dashboard-province">Provinsi</label>
-                <select className="form-select" id="dashboard-province" value={province} onChange={(event) => {
-                  setProvince(event.currentTarget.value);
-                  setInstallation("");
-                  setSegmentPage(1);
-                  setRegionPage(1);
-                }}>
-                  <option value="">Semua provinsi</option>
-                  {value?.provinces?.map((name) => <option key={name}>{name}</option>)}
-                </select>
+                <label className="form-label" htmlFor="dashboard-province" id="dashboard-province-label">Provinsi</label>
+                <Select
+                  aria-labelledby="dashboard-province-label"
+                  className="w-100"
+                  virtual={false}
+                  id="dashboard-province"
+                  value={province}
+                  options={[{ value: "", label: "Semua provinsi" }, ...(value?.provinces?.map((name) => ({ value: name, label: name })) ?? [])]}
+                  onChange={(next) => {
+                    setProvince(next);
+                    setInstallation("");
+                    setSegmentPage(1);
+                    setRegionPage(1);
+                  }}
+                />
               </div>
               <div className="dashboard-company-picker">
-                <label className="form-label" htmlFor="dashboard-installation">Metode instalasi</label>
-                <select className="form-select" id="dashboard-installation" value={installation} onChange={(event) => {
-                  setInstallation(event.currentTarget.value);
-                  setSegmentPage(1);
-                  setRegionPage(1);
-                }}>
-                  <option value="">Semua metode instalasi</option>
-                  {value?.installations?.map((name) => <option key={name}>{name}</option>)}
-                </select>
+                <label className="form-label" htmlFor="dashboard-installation" id="dashboard-installation-label">Metode instalasi</label>
+                <Select
+                  aria-labelledby="dashboard-installation-label"
+                  className="w-100"
+                  virtual={false}
+                  id="dashboard-installation"
+                  value={installation}
+                  options={[{ value: "", label: "Semua metode instalasi" }, ...(value?.installations?.map((name) => ({ value: name, label: name })) ?? [])]}
+                  onChange={(next) => {
+                    setInstallation(next);
+                    setSegmentPage(1);
+                    setRegionPage(1);
+                  }}
+                />
               </div>
             </div>
-          </section>
+          </Card>
 
-          <div className="row g-3 mb-4">
+          <Row gutter={[16, 16]} className="mb-4">
             <Metric color="blue" detail="pada pilihan ini" icon="bi-bezier2" label="Segmen kabel" value={Number(companySummary?.segmentCount ?? 0).toLocaleString("id-ID")} />
             <Metric color="purple" detail="panjang berdasarkan geometri" icon="bi-rulers" label="Total panjang kabel" value={formatCableLength(companySummary?.lengthMeters ?? 0)} />
             <Metric color="green" detail={`${companySummary?.areaCount ?? 0} wilayah`} icon="bi-geo-alt" label="Cakupan provinsi" value={Number(companySummary?.provinceCount ?? 0).toLocaleString("id-ID")} />
             <Metric color="orange" detail={`${companySummary?.verifiedCores ?? 0} terverifikasi, ${companySummary?.unverifiedCores ?? 0} belum diverifikasi, ${companySummary?.usedCores ?? 0} dipakai, ${companySummary?.bookedCores ?? 0} dibooking`} icon="bi-cpu" label="Core terpasang" value={Number(companySummary?.totalCores ?? 0).toLocaleString("id-ID")} />
-          </div>
+          </Row>
 
-          <section className="card panel-card mb-4">
-            <div className="card-header dashboard-card-header">
-              <div>
-                <h3>Peta jaringan fiber optik</h3>
-                <p>{selectedCompany ? `Jalur milik ${value?.companies.find((company) => company.value === selectedCompany)?.name ?? "perusahaan terpilih"}` : "Jalur dari seluruh perusahaan"}</p>
-              </div>
-              <Link className="btn btn-sm btn-outline-primary atlas-secondary-action flex-shrink-0" to="/peta-jaringan">
-                Buka peta jaringan
-                <i aria-hidden="true" className="bi bi-arrow-right atlas-secondary-action-icon" />
-              </Link>
-            </div>
-            <div className="card-body p-0">
+          <Card className="panel-card mb-4" title={<>
+                <Typography.Title level={4}>Peta jaringan fiber optik</Typography.Title>
+                <Typography.Paragraph type="secondary">{selectedCompany ? `Jalur milik ${value?.companies.find((company) => company.value === selectedCompany)?.name ?? "perusahaan terpilih"}` : "Jalur dari seluruh perusahaan"}</Typography.Paragraph>
+              </>} extra={<Button href="/peta-jaringan">Buka peta jaringan</Button>}>
+            <div className="dashboard-map-content">
               <DashboardNetworkMap company={selectedCompany} province={province} installation={installation} />
               <div className="dashboard-map-legend">
                 <span><i className="dashboard-map-legend-line backbone" /> Backbone</span>
@@ -323,101 +317,69 @@ export function DashboardPage() {
                 <span><i className="dashboard-map-legend-line other" /> Lainnya / belum diklasifikasi</span>
               </div>
             </div>
-          </section>
+          </Card>
 
-          <section className="card panel-card mb-4">
-            <div className="card-header dashboard-card-header">
-              <div>
-                <h3>Daftar segmen kabel</h3>
-                <p>Wilayah, provinsi, panjang kabel, dan utilisasi core</p>
-              </div>
-              <Link className="btn btn-sm btn-outline-primary atlas-secondary-action flex-shrink-0" to="/peta-jaringan">
-                Buka peta jaringan
-                <i aria-hidden="true" className="bi bi-arrow-right atlas-secondary-action-icon" />
-              </Link>
-            </div>
-            <div className="card-body p-0">
-              <DataTableShell label="Daftar segmen perusahaan">
-                <table className="table table-hover atlas-data-table mb-0">
-                  <thead>
-                    <tr><th>Segmen</th><th>Wilayah</th><th>Provinsi</th><th>Panjang</th><th>Core</th><th>Utilisasi</th></tr>
-                  </thead>
-                  <tbody>
-                    {value?.segmentItems.map((segment) => {
-                      const percent = segment.totalCores
-                        ? Math.round(((segment.usedCores + segment.bookedCores) / segment.totalCores) * 100)
-                        : 0;
-                      return (
-                        <tr key={segment.id}>
-                          <td>
-                            <Link className="cable-name" to="/peta-jaringan">{segment.name}</Link>
-                            <small className="d-block text-body-secondary">{segment.installation}</small>
-                          </td>
-                          <td>{segment.area}</td>
-                          <td>{segment.province}</td>
-                          <td className="text-nowrap">{formatCableLength(segment.lengthMeters)}</td>
-                          <td className="text-nowrap">
-                            <b>{segment.totalCores}</b>
-                            <small className="d-block text-body-secondary">{segment.usedCores} dipakai, {segment.bookedCores} dibooking, {segment.idleCores} tersedia</small>
-                          </td>
-                          <td>
-                            <div className="util-cell">
-                              <div className="progress"><div className="progress-bar" style={{ width: `${percent}%` }} /></div>
-                              <span>{percent}%</span>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </DataTableShell>
-              {!value?.segmentTotal && (
-                <div className="bulk-empty">
-                  <b>Belum ada segmen untuk pilihan ini</b>
-                  <span>Impor jaringan atau pilih perusahaan lain untuk melihat detail.</span>
-                </div>
-              )}
+          <Card className="panel-card mb-4" title={<>
+                <Typography.Title level={4}>Daftar segmen kabel</Typography.Title>
+                <Typography.Paragraph type="secondary">Wilayah, provinsi, panjang kabel, dan utilisasi core</Typography.Paragraph>
+              </>} extra={<Button href="/peta-jaringan">Buka peta jaringan</Button>}>
+              <AtlasTable<DashboardSegment>
+                columns={[
+                  { key: "segment", title: "Segmen", width: 220, render: (_, segment) => <>
+                    <Link className="cable-name" to="/peta-jaringan">{segment.name}</Link>
+                    <small className="d-block text-body-secondary">{segment.installation}</small>
+                  </> },
+                  { dataIndex: "area", title: "Wilayah", width: 120 },
+                  { dataIndex: "province", title: "Provinsi", width: 120 },
+                  { dataIndex: "lengthMeters", title: "Panjang", width: 90, render: formatCableLength },
+                  { key: "cores", title: "Core", width: 185, render: (_, segment) => <>
+                    <b>{segment.totalCores}</b>
+                    <small className="d-block text-body-secondary">{segment.usedCores} dipakai, {segment.bookedCores} dibooking, {segment.idleCores} tersedia</small>
+                  </> },
+                  { key: "usage", title: "Utilisasi", width: 160, render: (_, segment) => <Progress size="small"
+                    percent={segment.totalCores ? Math.round((segment.usedCores + segment.bookedCores) / segment.totalCores * 100) : 0} /> },
+                ]}
+                dataSource={value?.segmentItems ?? []}
+                locale={{ emptyText: "Belum ada segmen untuk pilihan ini." }}
+                pagination={false}
+                rowKey="id"
+                scroll={{ x: 895 }}
+                size="middle"
+              />
               <TablePagination label="segmen" onPageChange={setSegmentPage} onPageSizeChange={(size) => { setSegmentPageSize(size); setSegmentPage(1); }} page={segmentPage} pageSize={segmentPageSize} total={value?.segmentTotal ?? 0} />
-            </div>
-          </section>
+          </Card>
 
-          <div className="row g-4">
-            <div className="col-xl-7">
-              <section className="card panel-card h-100">
-                <div className="card-header dashboard-card-header">
-                  <div><h3>Sebaran wilayah</h3><p>Area kosong ditampilkan pada tingkat provinsi yang terpetakan.</p></div>
-                </div>
-                <div className="card-body p-0">
+          <Row gutter={[16, 16]}>
+            <Col xs={24} xl={14}>
+              <Card className="panel-card h-100" title={<>
+                  <Typography.Title level={4}>Sebaran wilayah</Typography.Title>
+                  <Typography.Paragraph type="secondary">Area kosong ditampilkan pada tingkat provinsi yang terpetakan.</Typography.Paragraph>
+                </>}>
                   {value?.regions.length ? (
                     <>
-                      <DataTableShell label="Sebaran segmen per wilayah">
-                        <table className="table table-hover atlas-data-table mb-0">
-                          <thead><tr><th>Wilayah</th><th>Provinsi</th><th>Segmen</th><th>Panjang kabel</th></tr></thead>
-                          <tbody>{visibleRegions.map((region) => (
-                            <tr key={`${region.province}:${region.area}`}>
-                              <td>{region.area}</td><td>{region.province}</td>
-                              <td>{Number(region.segmentCount).toLocaleString("id-ID")}</td>
-                              <td className="text-nowrap">{formatCableLength(region.lengthMeters)}</td>
-                            </tr>
-                          ))}</tbody>
-                        </table>
-                      </DataTableShell>
+                      <AtlasTable<DashboardRegion>
+                        columns={[
+                          { dataIndex: "area", title: "Wilayah", width: 130 },
+                          { dataIndex: "province", title: "Provinsi", width: 130 },
+                          { dataIndex: "segmentCount", title: "Segmen", align: "right", width: 80, render: (count: number) => count.toLocaleString("id-ID") },
+                          { dataIndex: "lengthMeters", title: "Panjang kabel", align: "right", width: 120, render: formatCableLength },
+                        ]}
+                        dataSource={visibleRegions}
+                        pagination={false}
+                        rowKey={(region) => `${region.province}:${region.area}`}
+                        scroll={{ x: 460 }}
+                        size="middle"
+                      />
                       <TablePagination label="wilayah" onPageChange={setRegionPage} onPageSizeChange={(size) => { setRegionPageSize(size); setRegionPage(1); }} page={regionPage} pageSize={regionPageSize} total={value.regions.length} />
                     </>
                   ) : <div className="bulk-empty"><b>Belum ada sebaran wilayah</b></div>}
-                </div>
-              </section>
-            </div>
-            <div className="col-xl-5">
-              <section className="card panel-card h-100">
-                <div className="card-header dashboard-card-header">
-                  <div><h3>Aktivitas booking</h3><p>Permintaan terbaru</p></div>
-                  <Link aria-label="Kelola booking core" className="btn btn-sm btn-outline-primary atlas-secondary-action flex-shrink-0" to="/booking-core">
-                    Kelola<i aria-hidden="true" className="bi bi-arrow-right atlas-secondary-action-icon" />
-                  </Link>
-                </div>
-                <div className="card-body p-0">
+              </Card>
+            </Col>
+            <Col xs={24} xl={10}>
+              <Card className="panel-card h-100" title={<>
+                  <Typography.Title level={4}>Aktivitas booking</Typography.Title>
+                  <Typography.Paragraph type="secondary">Permintaan terbaru</Typography.Paragraph>
+                </>} extra={<Button aria-label="Kelola booking core" href="/booking-core">Kelola</Button>}>
                   {value?.recentBookings.map((booking) => (
                     <div className="activity-row" key={booking.id}>
                       <div className="booking-activity-info">
@@ -431,10 +393,9 @@ export function DashboardPage() {
                     </div>
                   ))}
                   {!value?.recentBookings.length && <div className="bulk-empty dashboard-activity-empty"><b>Belum ada permintaan</b><span>Booking baru akan muncul di sini.</span></div>}
-                </div>
-              </section>
-            </div>
-          </div>
+              </Card>
+            </Col>
+          </Row>
         </>
       )}
     </>
@@ -455,18 +416,12 @@ function Metric({
   detail: string;
 }) {
   return (
-    <div className="col-sm-6 col-xl-3">
-      <div className="metric-card">
-        <span className={`metric-icon ${color}`}>
-          <i className={`bi ${icon}`} />
-        </span>
-        <div>
-          <span className="metric-label">{label}</span>
-          <strong>{value}</strong>
-          <small>{detail}</small>
-        </div>
-      </div>
-    </div>
+    <Col xs={24} sm={12} xl={6}>
+      <Card variant="borderless" className="dashboard-metric-card">
+        <Statistic title={label} value={value} prefix={<span className={`metric-icon ${color}`}><i className={`bi ${icon}`} /></span>} />
+        <Typography.Text type="secondary">{detail}</Typography.Text>
+      </Card>
+    </Col>
   );
 }
 

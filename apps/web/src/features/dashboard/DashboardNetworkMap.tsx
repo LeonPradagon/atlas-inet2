@@ -1,4 +1,5 @@
 import type { Feature, FeatureCollection, LineString, MultiLineString } from "geojson";
+import { Button, Spin } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -167,9 +168,10 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
   return (
     <div className="dashboard-network-map-wrap">
       <div aria-label="Peta jaringan fiber optik" className="dashboard-network-map" ref={container} />
-      <button
+      <Button
         aria-pressed={satelliteEnabled}
-        className="btn btn-light atlas-choice dashboard-map-style-toggle"
+        className="atlas-choice dashboard-map-style-toggle"
+        type={satelliteEnabled ? "primary" : "default"}
         disabled={!mapReady}
         onClick={() => {
           const next = !satelliteEnabled;
@@ -180,12 +182,12 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
           );
           setSatelliteEnabled(next);
         }}
-        type="button"
+        htmlType="button"
       >
         <i aria-hidden="true" className="bi bi-layers me-1" />
         Satelit
-      </button>
-      {assetsQuery.isPending && <div className="dashboard-map-message"><span className="spinner-border spinner-border-sm" /> Memuat jalur jaringan...</div>}
+      </Button>
+      {assetsQuery.isPending && <div className="dashboard-map-message"><Spin size="small" /> Memuat jalur jaringan...</div>}
       {assetsQuery.isError && <div className="dashboard-map-message">Peta jaringan tidak dapat dimuat.</div>}
       {!assetsQuery.isPending && !assetsQuery.isError && !features.length && (
         <div className="dashboard-map-message">Belum ada jalur yang sesuai dengan pilihan ini.</div>

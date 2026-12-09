@@ -1,3 +1,5 @@
+import { Button, Select } from "antd";
+
 export function TablePagination({
   page,
   pageSize,
@@ -22,23 +24,20 @@ export function TablePagination({
   return (
     <nav
       aria-label={`Navigasi halaman ${label}`}
-      className={`card-footer d-flex align-items-center justify-content-between small text-secondary flex-wrap gap-2 ${className}`}
+      className={`atlas-table-pagination card-footer d-flex align-items-center justify-content-between small text-secondary flex-wrap gap-2 ${className}`}
     >
       <label className="d-flex align-items-center gap-2">
         <span>Per halaman</span>
-        <select
+        <Select
           aria-label={`Jumlah ${label} per halaman`}
-          className="form-select form-select-sm w-auto"
+          style={{ minWidth: 64 }}
+          popupMatchSelectWidth={false}
           disabled={busy}
-          onChange={(event) => onPageSizeChange(Number(event.target.value))}
+          onChange={(size) => onPageSizeChange(size)}
+          options={[5, 10, 20, 50].map((size) => ({ value: size, label: size }))}
           value={pageSize}
-        >
-          {[5, 10, 20, 50].map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </select>
+          size="small"
+        />
       </label>
       <span className="flex-grow-1 text-center">
          {total === 0 ? `Tidak ada ${label}` : (
@@ -52,32 +51,32 @@ export function TablePagination({
           Halaman {page.toLocaleString("id-ID")} /{" "}
           {pageCount.toLocaleString("id-ID")}
         </span>
-        {/* biome-ignore lint/a11y/useSemanticElements: Bootstrap btn-group markup; a fieldset breaks its layout */}
+        {/* biome-ignore lint/a11y/useSemanticElements: visual grouping for adjacent navigation buttons */}
         <div
           aria-label={`Kontrol halaman ${label}`}
-          className="btn-group btn-group-sm"
+          className="d-flex gap-1"
           role="group"
         >
-          <button
+          <Button
             aria-label="Sebelumnya"
-            className="btn btn-outline-secondary"
+            size="small"
             disabled={page <= 1 || busy}
             onClick={() => onPageChange(Math.max(1, page - 1))}
             title="Sebelumnya"
-            type="button"
+            htmlType="button"
           >
             <i aria-hidden="true" className="bi bi-chevron-left" />
-          </button>
-          <button
+          </Button>
+          <Button
             aria-label="Berikutnya"
-            className="btn btn-outline-secondary"
+            size="small"
             disabled={page >= pageCount || busy}
             onClick={() => onPageChange(Math.min(pageCount, page + 1))}
             title="Berikutnya"
-            type="button"
+            htmlType="button"
           >
             <i aria-hidden="true" className="bi bi-chevron-right" />
-          </button>
+          </Button>
         </div>
       </div>
     </nav>

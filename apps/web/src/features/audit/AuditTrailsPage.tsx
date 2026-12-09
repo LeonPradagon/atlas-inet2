@@ -1,5 +1,6 @@
+import { AtlasTable } from "../../components/AtlasTable";
 import { reloadWithNotice } from "../../components/Snackbar";
-import { DataTableShell } from "../../components/DataTable";
+import { Alert, Button, Card, Input, Select, Space, Spin, Tag, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PageHeader } from "../../components/PageHeader";
@@ -107,12 +108,12 @@ function httpStatus(details: AuditEntry["details"]) {
     code: value,
     label:
       value >= 500 ? "Kesalahan server" : value >= 400 ? "Gagal" : "Berhasil",
-    tone:
+    color:
       value >= 500
-        ? "text-bg-danger"
+        ? "error"
         : value >= 400
-          ? "text-bg-warning"
-          : "text-bg-success",
+          ? "warning"
+          : "success",
   };
 }
 
@@ -164,157 +165,52 @@ export function AuditTrailsPage() {
         title="Audit Trails"
       />
       {me.isLoading ? (
-        <div className="card panel-card">
-          <div className="card-body py-5 text-center">
-            <span className="spinner-border spinner-border-sm me-2" />
-            Memeriksa akses...
-          </div>
-        </div>
+        <Card className="panel-card"><Spin tip="Memeriksa akses…" /></Card>
       ) : me.data?.role === "ADMIN" ? (
-        <section className="card panel-card">
-          <div className="card-header audit-header d-flex justify-content-between align-items-start">
-            <div>
-              <h3>Riwayat aktivitas</h3>
-              <p>
-                Aktivitas penting dicatat server beserta waktu dan pengguna yang
-                menjalankannya.
-              </p>
-            </div>
-            <button
-              className="btn btn-sm btn-outline-primary atlas-secondary-action ms-auto flex-shrink-0"
-              disabled={audit.isFetching}
+        <Card className="panel-card" title={<>
+          <Typography.Title level={4}>Riwayat aktivitas</Typography.Title>
+          <Typography.Paragraph type="secondary">Aktivitas penting dicatat server beserta waktu dan pengguna yang menjalankannya.</Typography.Paragraph>
+        </>} extra={<Button
+              loading={audit.isFetching}
               onClick={() => void reloadWithNotice(audit.refetch, "Data aktivitas berhasil dimuat ulang.")}
-              type="button"
-            >
-              <span aria-hidden="true" className="atlas-secondary-action-icon">
-                <i className={`bi bi-arrow-clockwise${audit.isFetching ? " spin" : ""}`} />
-              </span>
-              {audit.isFetching ? "Memuat..." : "Muat ulang"}
-            </button>
-          </div>
-          <div className="card-body border-bottom">
-            <label className="visually-hidden" htmlFor="audit-search">
-              Cari aktivitas
-            </label>
-            <div className="atlas-field-with-icon">
-              <i aria-hidden="true" className="bi bi-search atlas-field-icon" />
-              <input
-                className="form-control"
-                id="audit-search"
+            >Muat ulang</Button>}>
+          <Space className="audit-filters" wrap>
+              <Input.Search
+                aria-label="Cari aktivitas"
                 onChange={(event) => {
                   setSearch(event.target.value);
                   setPage(1);
                 }}
                 placeholder="Cari aksi, objek, atau pengguna"
-                type="search"
                 value={search}
+                allowClear
               />
-            </div>
-          </div>
-          <div className="px-3 pb-3">
-            <label className="form-label" htmlFor="audit-kind">
-              Jenis aktivitas
-            </label>
-            <select
+              <Select
+              aria-label="Jenis aktivitas"
               id="audit-kind"
-              className="form-select"
               value={activityType}
-              onChange={(event) => {
-                setActivityType(event.target.value);
+              onChange={(value) => {
+                setActivityType(value);
                 setPage(1);
               }}
-            >
-              <option value="all">Semua aktivitas</option>
-              <option value="business">Aktivitas bisnis</option>
-              <option value="technical">Permintaan API / teknis</option>
-              <option value="open_api">Open API (X-API-Key)</option>
-            </select>
-          </div>
+              options={[{ value: "all", label: "Semua aktivitas" }, { value: "business", label: "Aktivitas bisnis" }, { value: "technical", label: "Permintaan API / teknis" }, { value: "open_api", label: "Open API (X-API-Key)" }]}
+            />
+          </Space>
           {audit.isPending ? (
-            <div className="py-5 text-center">
-              <span className="spinner-border spinner-border-sm me-2" />
-              Memuat riwayat...
-            </div>
+            <div className="audit-loading"><Spin tip="Memuat riwayat…" /></div>
           ) : audit.isError ? (
-            <div className="alert alert-danger m-3">
-              <i className="bi bi-exclamation-circle me-2" />
-              {error}
-            </div>
+            <Alert className="my-3" type="error" showIcon message={error} />
           ) : entries.length ? (
-            <DataTableShell label="Riwayat aktivitas">
-              <table className="table table-hover atlas-data-table audit-table mb-0 align-middle">
-                <thead>
-                  <tr>
-                    <th>WAKTU</th>
-                    <th>PENGGUNA</th>
-                    <th>AKTIVITAS</th>
-                    <th>OBJEK</th>
-                    <th>RINCIAN</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleEntries.map((entry) => (
-                    <tr key={entry.id}>
-                      {(() => {
-                        const status = httpStatus(entry.details);
-                        return (
-                          <>
-                            <td className="text-nowrap">
-                              {new Intl.DateTimeFormat("id-ID", {
-                                dateStyle: "medium",
-                                timeStyle: "short",
-                              }).format(new Date(entry.createdAt))}
-                            </td>
-                            <td>
-                              <b>{entry.actorName ?? "Sistem"}</b>
-                              <small className="d-block text-secondary">
-                                {entry.actorEmail ?? "Proses otomatis"}
-                              </small>
-                            </td>
-                            <td>
-                              <span className="badge text-bg-light border">
-                                {actionLabels[entry.action] ?? entry.action}
-                              </span>
-                              {status && (
-                                <small className="d-block mt-1">
-                                  <span className={`badge ${status.tone}`}>
-                                    HTTP {status.code}, {status.label}
-                                  </span>
-                                </small>
-                              )}
-                            </td>
-                            <td>
-                              <b>
-                                {entityLabels[entry.entityType] ??
-                                  entry.entityType}
-                              </b>
-                              <small className="d-block text-secondary text-break">
-                                {entry.entityId ?? "—"}
-                              </small>
-                            </td>
-                            <td className="audit-details">
-                              <AuditDetails entry={entry} />
-                            </td>
-                          </>
-                        );
-                      })()}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </DataTableShell>
+            <AtlasTable size="small" rowKey="id" dataSource={visibleEntries} pagination={false} scroll={{ x: 1050 }}
+              columns={[
+                { key: "time", title: "Waktu", width: 170, render: (_, entry) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date(entry.createdAt)) },
+                { key: "actor", title: "Pengguna", width: 190, render: (_, entry) => <><strong>{entry.actorName ?? "Sistem"}</strong><Typography.Text className="d-block" type="secondary">{entry.actorEmail ?? "Proses otomatis"}</Typography.Text></> },
+                { key: "action", title: "Aktivitas", width: 220, render: (_, entry) => { const status = httpStatus(entry.details); return <Space direction="vertical" size={4}><Tag>{actionLabels[entry.action] ?? entry.action}</Tag>{status && <Tag color={status.color}>HTTP {status.code}, {status.label}</Tag>}</Space>; } },
+                { key: "entity", title: "Objek", width: 200, render: (_, entry) => <><strong>{entityLabels[entry.entityType] ?? entry.entityType}</strong><Typography.Text className="d-block" type="secondary" style={{ overflowWrap: "anywhere" }}>{entry.entityId ?? "—"}</Typography.Text></> },
+                { key: "details", title: "Rincian", width: 350, render: (_, entry) => <AuditDetails entry={entry} /> },
+              ]} />
           ) : (
-            <div className="empty-result py-5">
-              <div className="empty-illustration">
-                <i className="bi bi-journal-text" />
-              </div>
-              <h3>Belum ada aktivitas tercatat</h3>
-              <p>
-                Audit Trails mencatat aktivitas penggunaan aplikasi, analisis,
-                perubahan jaringan, booking, dan akun. Aktivitas sebelum
-                pencatatan diaktifkan tidak tersedia di sini.
-              </p>
-            </div>
+            <div className="audit-empty"><Typography.Title level={5}>Belum ada aktivitas tercatat</Typography.Title><Typography.Paragraph type="secondary">Audit Trails mencatat aktivitas penggunaan aplikasi, analisis, perubahan jaringan, booking, dan akun. Aktivitas sebelum pencatatan diaktifkan tidak tersedia di sini.</Typography.Paragraph></div>
           )}
           <TablePagination
             label="aktivitas"
@@ -324,15 +220,10 @@ export function AuditTrailsPage() {
             pageSize={auditPageSize}
             total={entries.length}
           />
-          <div className="card-footer text-secondary small">
-            Menampilkan maksimum 250 aktivitas terbaru sesuai jenis dan pencarian.
-          </div>
-        </section>
+          <Typography.Text type="secondary">Menampilkan maksimum 250 aktivitas terbaru sesuai jenis dan pencarian.</Typography.Text>
+        </Card>
       ) : (
-        <div className="alert alert-warning">
-          <i className="bi bi-lock me-2" />
-          Halaman ini hanya tersedia untuk ADMIN.
-        </div>
+        <Alert type="warning" showIcon message="Halaman ini hanya tersedia untuk ADMIN." />
       )}
     </>
   );

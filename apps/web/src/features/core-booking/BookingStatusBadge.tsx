@@ -1,4 +1,5 @@
 import type { Booking } from "../../lib/api";
+import { Tag } from "antd";
 
 export type BookingDisplayStatus = Booking["status"] | "Needs Verification";
 
@@ -8,12 +9,7 @@ export function bookingDisplayStatus(booking: Pick<Booking, "status" | "pathRequ
 }
 
 export function BookingStatusBadge({ status }: { status: BookingDisplayStatus }) {
-  return (
-    <span className={`status-pill ${bookingStatusClass(status)}`}>
-      <i aria-hidden="true" className={`bi ${bookingStatusIcon(status)}`} />
-      {bookingStatusLabel(status)}
-    </span>
-  );
+  return <Tag className="booking-status-tag" color={bookingStatusColor(status)} icon={<i aria-hidden="true" className={`bi ${bookingStatusIcon(status)}`} />}>{bookingStatusLabel(status)}</Tag>;
 }
 
 export function bookingStatusLabel(status: BookingDisplayStatus) {
@@ -29,16 +25,16 @@ export function bookingStatusLabel(status: BookingDisplayStatus) {
   }[status];
 }
 
-function bookingStatusClass(status: BookingDisplayStatus) {
+function bookingStatusColor(status: BookingDisplayStatus) {
   return {
-    "Pending Approval": "is-pending",
-    Booked: "is-booked",
-    Used: "is-booked",
-    "Waiting List": "is-waiting",
-    "Needs Verification": "is-pending",
-    Rejected: "is-rejected",
-    Released: "is-released",
-    Expired: "is-released",
+    "Pending Approval": "processing",
+    Booked: "success",
+    Used: "success",
+    "Waiting List": "warning",
+    "Needs Verification": "processing",
+    Rejected: "error",
+    Released: "default",
+    Expired: "default",
   }[status];
 }
 

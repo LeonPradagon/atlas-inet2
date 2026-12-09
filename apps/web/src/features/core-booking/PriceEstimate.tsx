@@ -1,6 +1,8 @@
+import { AtlasTable } from "../../components/AtlasTable";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import ExcelJS from "exceljs";
 import { useState } from "react";
+import { Alert, Button, Card, Col, Input, InputNumber, Row, Select, Spin, Tag, Typography } from "antd";
 import { notify } from "../../components/Snackbar";
 import { PageHeader } from "../../components/PageHeader";
 import { api, type Booking } from "../../lib/api";
@@ -97,25 +99,44 @@ export function PriceEstimate({ pricesQuery, allowBookingLink = false, hasChange
     }
   };
 
-  return (
-      <section className="card panel-card procurement-card">
-        <div className="card-header procurement-card-header">
-          <div><span className="pricing-eyebrow">KALKULASI & KELUARAN</span><h3>Kalkulator harga jaringan</h3><p>Masukkan jumlah core, panjang kabel dalam kilometer, atau kuantitas material; biaya dihitung dari tarif tersimpan.</p></div>
-          <button className="btn btn-outline-primary atlas-secondary-action" disabled={!procurementLines.some((line) => line.quantity > 0) || pricesQuery.isPending || pricesQuery.isError || (allowBookingLink && bookingsQuery.isPending)} onClick={() => void exportProcurement()} type="button"><i aria-hidden="true" className="bi bi-file-earmark-spreadsheet atlas-secondary-action-icon" />Unduh XLSX</button>
-        </div>
-        <div className="card-body procurement-card-body">
-          {hasChanges && <div className="alert alert-warning py-2">Simpan perubahan harga terlebih dahulu. Kalkulasi memakai tarif yang sudah tersimpan.</div>}
-          <div className="row g-3 mb-4">
-            <div className="col-md-6"><label className="form-label" htmlFor="procurement-reference">Referensi procurement</label><input className="form-control" id="procurement-reference" maxLength={100} onChange={(event) => setProcurementReference(event.target.value)} placeholder="Nama proyek atau nomor dokumen" value={procurementReference} /></div>
-          {allowBookingLink && <div className="col-md-6"><label className="form-label" htmlFor="procurement-booking">Tautkan booking core (opsional)</label><select className="form-select" id="procurement-booking" onChange={(event) => setProcurementBookingId(event.target.value)} value={procurementBookingId}><option value="">Isi kuantitas core manual</option>{bookingsQuery.data?.filter((booking) => !["Rejected", "Released", "Expired"].includes(booking.status)).map((booking) => <option key={booking.id} value={booking.id}>{booking.id}, {booking.customer}, {bookingCoreAllocationCount(booking)} alokasi core, {booking.status}</option>)}</select><div className="form-text">Jika dipilih, kuantitas tarif bersatuan core mengikuti total alokasi core pada booking.</div></div>}
-          </div>
-          {allowBookingLink && bookingsQuery.isError && <p role="status">Daftar booking gagal dimuat. Kuantitas tetap bisa diisi manual.</p>}
-          {pricesQuery.isPending ? <p role="status">Memuat tarif…</p> : pricesQuery.isError ? <div className="alert alert-danger">Tarif gagal dimuat.</div> : <div className="table-responsive procurement-table-wrap"><table className="table align-middle procurement-table"><thead><tr><th>Item</th><th>Kuantitas</th><th>Satuan</th><th>Harga satuan</th><th>Spesifikasi / beamwidth</th><th>Status harga</th><th>Subtotal</th></tr></thead><tbody>{procurementLines.map((line) => <tr key={`${line.index}-${line.item.name}`}><td><strong>{line.item.name}</strong></td><td>{line.linkedCoreQuantity !== undefined ? <span className="procurement-linked-quantity">{line.quantity.toLocaleString("id-ID")} <i className="bi bi-link-45deg" title="Dari booking core" /></span> : <input aria-label={`Kuantitas ${line.item.name}`} className="form-control procurement-quantity" min="0" onChange={(event) => setProcurementQuantities((current) => ({ ...current, [line.index]: event.target.value }))} step={line.item.unit.trim().toLowerCase() === "km" ? "0.001" : "0.01"} type="number" value={procurementQuantities[line.index] ?? ""} />}</td><td><span className="pricing-unit-badge">{line.item.unit}</span></td><td className="text-nowrap">{formatRupiah(Math.round(line.item.price * 100))}</td><td><input aria-label={`Spesifikasi ${line.item.name}`} className="form-control procurement-specification" maxLength={120} onChange={(event) => setProcurementSpecifications((current) => ({ ...current, [line.index]: event.target.value }))} placeholder={/beamwidth/iu.test(line.item.name) ? "Contoh: 18 GHz, beamwidth 3°" : "Catatan opsional"} value={line.specification} /></td><td>{line.item.price > 0 ? <span className="procurement-price-status is-set">Tersedia</span> : <span className="procurement-price-status">Belum diatur</span>}</td><td className="text-nowrap fw-semibold">{formatRupiah(line.subtotalCents)}</td></tr>)}{!procurementLines.length && <tr><td className="text-muted py-4 text-center" colSpan={7}>Belum ada tarif di Manajemen Harga.</td></tr>}</tbody><tfoot><tr><th colSpan={6} className="text-end">Total estimasi</th><th className="text-nowrap">{formatRupiah(totalProcurementCents)}</th></tr></tfoot></table></div>}
-          {procurementLines.some((line) => line.quantity > 0 && line.item.price <= 0) && <div className="alert alert-warning mt-3 mb-0 py-2">Ada item berkuantitas yang harganya belum diatur. Total sementara belum mencakup biaya item tersebut.</div>}
-          <div className="procurement-note"><i className="bi bi-info-circle" /><span>{allowBookingLink && "Kuantitas core dapat diambil dari booking. "}Gunakan satuan yang tertera untuk tiap item.</span></div>
-        </div>
-      </section>
-  );
+  return <Card className="panel-card procurement-card" title={<>
+    <Typography.Text type="secondary">KALKULASI & KELUARAN</Typography.Text>
+    <Typography.Title level={4}>Kalkulator harga jaringan</Typography.Title>
+    <Typography.Paragraph type="secondary">Masukkan jumlah core, panjang kabel dalam kilometer, atau kuantitas material; biaya dihitung dari tarif tersimpan.</Typography.Paragraph>
+  </>} extra={<Button disabled={!procurementLines.some(line => line.quantity > 0) || pricesQuery.isPending || pricesQuery.isError || (allowBookingLink && bookingsQuery.isPending)} onClick={() => void exportProcurement()}>Unduh XLSX</Button>}>
+    {hasChanges && <Alert className="mb-3" type="warning" showIcon message="Simpan perubahan harga terlebih dahulu. Kalkulasi memakai tarif yang sudah tersimpan." />}
+    <Row gutter={[16, 12]} className="mb-3">
+      <Col xs={24} md={allowBookingLink ? 12 : 24}>
+        <label className="form-label" htmlFor="procurement-reference">Referensi procurement</label>
+        <Input id="procurement-reference" maxLength={100} onChange={event => setProcurementReference(event.target.value)} placeholder="Nama proyek atau nomor dokumen" value={procurementReference} />
+      </Col>
+      {allowBookingLink && <Col xs={24} md={12}>
+        <label className="form-label" htmlFor="procurement-booking">Tautkan booking core (opsional)</label>
+        <Select id="procurement-booking" className="w-100" value={procurementBookingId || undefined} placeholder="Isi kuantitas core manual" onChange={setProcurementBookingId} allowClear
+          options={bookingsQuery.data?.filter(booking => !["Rejected", "Released", "Expired"].includes(booking.status)).map(booking => ({
+            value: booking.id, label: `${booking.id}, ${booking.customer}, ${bookingCoreAllocationCount(booking)} alokasi core, ${booking.status}`,
+          }))} />
+        <Typography.Text type="secondary">Jika dipilih, kuantitas tarif bersatuan core mengikuti total alokasi core pada booking.</Typography.Text>
+      </Col>}
+    </Row>
+    {allowBookingLink && bookingsQuery.isError && <Alert className="mb-3" type="warning" showIcon message="Daftar booking gagal dimuat. Kuantitas tetap bisa diisi manual." />}
+    {pricesQuery.isPending ? <div className="pricing-loading"><Spin tip="Memuat tarif…" /></div> : pricesQuery.isError ? <Alert type="error" showIcon message="Tarif gagal dimuat." /> : <>
+      <Typography.Text className="d-md-none" type="secondary">Geser tabel untuk melihat spesifikasi dan subtotal.</Typography.Text>
+      <AtlasTable className="procurement-table" size="small" rowKey={line => `${line.index}-${line.item.id ?? line.item.name}`} dataSource={procurementLines} pagination={false} scroll={{ x: 950 }}
+        locale={{ emptyText: "Belum ada tarif di Manajemen Harga." }} columns={[
+          { key: "item", title: "Item", width: 170, render: (_, line) => <strong>{line.item.name}</strong> },
+          { key: "quantity", title: "Kuantitas", width: 145, render: (_, line) => line.linkedCoreQuantity !== undefined ? <Tag color="blue">{line.quantity.toLocaleString("id-ID")} · dari booking</Tag> :
+            <InputNumber aria-label={`Kuantitas ${line.item.name}`} className="w-100" min={0} step={line.item.unit.trim().toLowerCase() === "km" ? 0.001 : 0.01} value={procurementQuantities[line.index] == null || procurementQuantities[line.index] === "" ? undefined : Number(procurementQuantities[line.index])} onChange={value => setProcurementQuantities(current => ({ ...current, [line.index]: value == null ? "" : String(value) }))} /> },
+          { key: "unit", title: "Satuan", width: 90, render: (_, line) => line.item.unit },
+          { key: "unit-price", title: "Harga satuan", width: 150, render: (_, line) => <Typography.Text>{formatRupiah(Math.round(line.item.price * 100))}</Typography.Text> },
+          { key: "specification", title: "Spesifikasi / beamwidth", width: 210, render: (_, line) => <Input aria-label={`Spesifikasi ${line.item.name}`} maxLength={120} onChange={event => setProcurementSpecifications(current => ({ ...current, [line.index]: event.target.value }))} placeholder={/beamwidth/iu.test(line.item.name) ? "Contoh: 18 GHz, beamwidth 3°" : "Catatan opsional"} value={line.specification} /> },
+          { key: "price-status", title: "Status harga", width: 125, render: (_, line) => <Tag color={line.item.price > 0 ? "success" : "default"}>{line.item.price > 0 ? "Tersedia" : "Belum diatur"}</Tag> },
+          { key: "subtotal", title: "Subtotal", width: 160, render: (_, line) => <Typography.Text strong>{formatRupiah(line.subtotalCents)}</Typography.Text> },
+        ]} summary={() => <AtlasTable.Summary fixed><AtlasTable.Summary.Row><AtlasTable.Summary.Cell index={0} colSpan={6} align="right"><strong>Total estimasi</strong></AtlasTable.Summary.Cell><AtlasTable.Summary.Cell index={6}><strong>{formatRupiah(totalProcurementCents)}</strong></AtlasTable.Summary.Cell></AtlasTable.Summary.Row></AtlasTable.Summary>} />
+    </>}
+    {procurementLines.some(line => line.quantity > 0 && line.item.price <= 0) && <Alert className="mt-3" type="warning" showIcon message="Ada item berkuantitas yang harganya belum diatur. Total sementara belum mencakup biaya item tersebut." />}
+    <Typography.Paragraph className="mt-3 mb-0" type="secondary">{allowBookingLink && "Kuantitas core dapat diambil dari booking. "}Gunakan satuan yang tertera untuk tiap item.</Typography.Paragraph>
+  </Card>;
 }
 
 export function PriceEstimatePage() {

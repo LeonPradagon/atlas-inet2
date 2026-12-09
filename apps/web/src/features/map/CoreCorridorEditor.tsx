@@ -1,4 +1,5 @@
 import { cableAssetLabel } from "./assetDetailTitle";
+import { Alert, Button, Checkbox, InputNumber, Select, Tag, Typography } from "antd";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -55,11 +56,10 @@ function SpanCorePicker({ cores, config, value, available, onChange }: {
     {value.length > 1 && (
       <div className="map-core-options mb-2" role="group" aria-label="Jalur pada ruas ini">
         {value.map((number, index) => (
-          <button key={index} type="button" aria-pressed={activeLane === index}
-            className={`btn btn-sm ${activeLane === index ? "btn-primary" : "btn-outline-secondary"}`}
+          <Button key={index} size="small" type={activeLane === index ? "primary" : "default"} aria-pressed={activeLane === index}
             onClick={() => { setLane(index); setTube(undefined); }}>
             Jalur {index + 1}{number ? ` · ${coreReference(number, config).label}` : ""}
-          </button>
+          </Button>
         ))}
       </div>
     )}
@@ -352,7 +352,7 @@ function CorridorMap({ inventory, points, route, plan, nearby, onPoint, onCable,
       {hoverLabel.count > 1 ? `${hoverLabel.count} kabel di sini · Klik untuk memilih` : readableAssetName(hoverName)}
     </div>}
     <div className="core-corridor-floating" role="group" aria-label="Pindahkan titik pada peta">
-      {(["A", "B"] as const).map(side => <button key={side} type="button" className="btn btn-sm btn-light"
+      {(["A", "B"] as const).map(side => <Button key={side} size="small" className="core-corridor-point-button"
         aria-pressed={placing === side} disabled={!ready || pending}
         onClick={() => { setPlacing(side); setHint(`Klik ikon perangkat untuk menempatkan ${side}.`); }}
         onPointerDown={event => {
@@ -374,7 +374,7 @@ function CorridorMap({ inventory, points, route, plan, nearby, onPoint, onCable,
           snap(side, event.clientX - box.left, event.clientY - box.top);
         }}>
         <strong>{side}</strong> {side === "A" ? "Titik awal" : "Titik akhir"}
-      </button>)}
+      </Button>)}
     </div>
     {drag && <span aria-hidden="true" className="core-corridor-drag-label"
       style={{ left: drag.x, top: drag.y }}>{drag.side}</span>}
@@ -545,82 +545,61 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
     <aside className="map-core-controls" aria-label="Pengaturan ruas">
       <h4 className="h6">Pilih ruas core</h4>
       <p className="small">Pilih A dan B pada kabel yang ingin dihubungkan.</p>
-      {query.isPending && <p role="status">Memuat titik kabel…</p>}
-      {query.isError && <p role="alert">Titik kabel gagal dimuat. <button type="button" className="btn btn-sm btn-link" onClick={() => void query.refetch()}>Coba lagi</button></p>}
+      {query.isPending && <Typography.Text type="secondary" role="status">Memuat titik kabel…</Typography.Text>}
+      {query.isError && <Alert className="mb-3" type="error" showIcon message="Titik kabel gagal dimuat." action={<Button size="small" onClick={() => void query.refetch()}>Coba lagi</Button>} />}
       <fieldset disabled={save.isPending}>
         <label className="form-label d-block">Kabel asal
-          <select className="form-select" value={originId} onChange={event => {
-            const id = event.target.value;
+          <Select className="w-100" value={originId} onChange={id => {
             const name = near.find(cable => cable.id === id)?.name ?? cableAssetLabel(inventory);
             setOriginId(id); setOriginName(name); setFrom(""); setTo(""); setRouteId(""); reset();
             setDestinationId(id); setDestinationName(name);
             setOverlap([]); setHoveredCable(undefined);
-          }}>
-            <option value={inventory.id}>{readableAssetName(cableAssetLabel(inventory))}</option>
-            {originId !== inventory.id && !near.some(cable => cable.id === originId) &&
-              <option value={originId}>{readableAssetName(originName)}</option>}
-            {near.filter(cable => cable.id !== inventory.id).map(cable => <option key={cable.id} value={cable.id}>
-              {readableAssetName(cable.name)}
-            </option>)}
-          </select>
+          }} options={[{ value: inventory.id, label: readableAssetName(cableAssetLabel(inventory)) },
+            ...(originId !== inventory.id && !near.some(cable => cable.id === originId) ? [{ value: originId, label: readableAssetName(originName) }] : []),
+            ...near.filter(cable => cable.id !== inventory.id).map(cable => ({ value: cable.id, label: readableAssetName(cable.name) }))]} />
         </label>
         <label className="form-label d-block">Titik awal
-          <select className="form-select" value={from} onChange={event => setPoint("from", event.target.value)}>
-            <option value="">Pilih titik awal di peta</option>
-            {originPoints.map(point => <option key={point.key} value={point.key} disabled={destinationId === originId && point.key === to}>{pointLabel(point)}</option>)}
-          </select>
+          <Select className="w-100" value={from || undefined} placeholder="Pilih titik awal di peta" onChange={value => setPoint("from", value)} options={originPoints.map(point => ({ value: point.key, label: pointLabel(point), disabled: destinationId === originId && point.key === to }))} />
         </label>
         <label className="form-label d-block">Kabel tujuan
-          <select className="form-select" value={destinationId} onChange={event => selectCable(event.target.value)}>
-            <option value={inventory.id}>{readableAssetName(cableAssetLabel(inventory))}{originId === inventory.id ? " · Kabel asal" : ""}</option>
-            {destinationId !== inventory.id && !near.some(cable => cable.id === destinationId) &&
-              <option value={destinationId}>{readableAssetName(destinationName)}</option>}
-            {near.filter(cable => cable.id !== inventory.id).map(cable => <option key={cable.id} value={cable.id}>
-              {readableAssetName(cable.name)}
-            </option>)}
-          </select>
+          <Select className="w-100" value={destinationId} onChange={selectCable} options={[{ value: inventory.id, label: `${readableAssetName(cableAssetLabel(inventory))}${originId === inventory.id ? " · Kabel asal" : ""}` },
+            ...(destinationId !== inventory.id && !near.some(cable => cable.id === destinationId) ? [{ value: destinationId, label: readableAssetName(destinationName) }] : []),
+            ...near.filter(cable => cable.id !== inventory.id).map(cable => ({ value: cable.id, label: readableAssetName(cable.name) }))]} />
         </label>
         {overlap.length > 1 && <div className="d-grid gap-1 mb-2">
           <strong className="small">Pilih kabel yang bertumpuk ({overlap.length})</strong>
-          {overlap.map(id => <button key={id} type="button" className="btn btn-sm btn-outline-secondary"
+          {overlap.map(id => <Button key={id} size="small"
             onMouseEnter={() => setHoveredCable(id)} onMouseLeave={() => setHoveredCable(undefined)}
             onFocus={() => setHoveredCable(id)} onBlur={() => setHoveredCable(undefined)}
             onClick={() => { selectCable(id); setOverlap([]); setHoveredCable(undefined); }}>
             {readableAssetName(near.find(cable => cable.id === id)?.name ?? cableAssetLabel(inventory))}
-          </button>)}
+          </Button>)}
         </div>}
         <label className="form-label d-block">Titik akhir
-          <select className="form-select" value={to} onChange={event => setPoint("to", event.target.value)}>
-            <option value="">Pilih titik akhir di peta</option>
-            {destinationPoints.map(point => <option key={point.key} value={point.key} disabled={destinationId === originId && point.key === from}>{pointLabel(point)}</option>)}
-          </select>
+          <Select className="w-100" value={to || undefined} placeholder="Pilih titik akhir di peta" onChange={value => setPoint("to", value)} options={destinationPoints.map(point => ({ value: point.key, label: pointLabel(point), disabled: destinationId === originId && point.key === from }))} />
         </label>
         <label className="form-label d-block">Kebutuhan jalur core
-          <input className="form-control" type="number" min={1} max={Math.max(1, inventory.totalCores)} value={lanes}
-            onChange={event => { setLanes(Math.max(1, Math.min(inventory.totalCores, Math.floor(Number(event.target.value)) || 1))); reset(); }} />
+          <InputNumber className="w-100" min={1} max={Math.max(1, inventory.totalCores)} precision={0} value={lanes}
+            onChange={value => { setLanes(Math.max(1, Math.min(inventory.totalCores, Math.floor(Number(value)) || 1))); reset(); }} />
         </label>
       </fieldset>
-      {destinationId !== originId && destination.isError && <p role="alert">Gagal memuat titik tujuan. <button type="button" className="btn btn-link btn-sm" onClick={() => void destination.refetch()}>Coba lagi</button></p>}
-      {pathQuery.isFetching && start && end && <p role="status">Mencari rute…</p>}
-      {pathQuery.isError && <p role="alert">{pathQuery.error.message} <button type="button" className="btn btn-link btn-sm" onClick={() => void pathQuery.refetch()}>Coba lagi</button></p>}
-      {pathQuery.isSuccess && !plan && <div className="alert alert-warning py-2 small" role="status">
-        <strong>Tidak ditemukan rute yang bisa ditelusuri.</strong>
-        {originId === destinationId
-          ? <p className="mb-0">Pilih dua posisi berbeda pada kabel ini.</p>
-          : <p className="mb-0">ATLAS belum menemukan rangkaian perangkat yang bisa menjadi titik temu dari {readableAssetName(originName)} ke {readableAssetName(destinationName)}. Garis yang berdekatan atau bersilangan saja belum cukup.</p>}
-      </div>}
+      {destinationId !== originId && destination.isError && <Alert className="my-2" type="error" showIcon message="Gagal memuat titik tujuan." action={<Button size="small" onClick={() => void destination.refetch()}>Coba lagi</Button>} />}
+      {pathQuery.isFetching && start && end && <Typography.Text type="secondary" role="status">Mencari rute…</Typography.Text>}
+      {pathQuery.isError && <Alert className="my-2" type="error" showIcon message={pathQuery.error.message} action={<Button size="small" onClick={() => void pathQuery.refetch()}>Coba lagi</Button>} />}
+      {pathQuery.isSuccess && !plan && <Alert className="my-2" type="warning" showIcon message="Tidak ditemukan rute yang bisa ditelusuri." description={
+        originId === destinationId
+          ? "Pilih dua posisi berbeda pada kabel ini."
+          : `ATLAS belum menemukan rangkaian perangkat yang bisa menjadi titik temu dari ${readableAssetName(originName)} ke ${readableAssetName(destinationName)}. Garis yang berdekatan atau bersilangan saja belum cukup.`
+      } />}
       {start && end && start.id === end.id && <p className="small">Titik A dan B berada di lokasi yang sama. Geser salah satu titik untuk membentuk ruas.</p>}
       {(pathQuery.data?.length ?? 0) > 1 && <label className="d-block mb-3">Rute
-        <select className="form-select" value={plan?.id ?? ""} onChange={event => { setRouteId(event.target.value); reset(); }}>
-          {pathQuery.data?.map(option => <option key={option.id} value={option.id}>
-            {option.spans.flatMap((span, index) => option.spans[index + 1] &&
+        <Select className="w-100" value={plan?.id ?? ""} onChange={value => { setRouteId(value); reset(); }}
+          options={pathQuery.data?.map(option => ({ value: option.id, label: `${option.spans.flatMap((span, index) => option.spans[index + 1] &&
               option.spans[index + 1].cableId !== span.cableId ? [readableAssetName(span.to.name)] : []).join(" → ") ||
-              readableAssetName(option.cables[0]?.name)} · {option.spans.reduce((sum, span) => sum + Math.abs(span.to.meters - span.from.meters), 0).toFixed(0)} m
-          </option>)}
-        </select>
+              readableAssetName(option.cables[0]?.name)} · ${option.spans.reduce((sum, span) => sum + Math.abs(span.to.meters - span.from.meters), 0).toFixed(0)} m` }))} />
       </label>}
       {spans.length > 0 && <p className="fw-semibold">{spans.length} ruas · {junctions.length} titik sambung · {spans.length * lanes} alokasi</p>}
-      <button type="button" className="btn btn-outline-secondary" disabled={save.isPending} onClick={onCancel}>Kembali ke penelusuran</button>
+      <Button disabled={save.isPending} onClick={onCancel}>Kembali ke penelusuran</Button>
     </aside>
     <section className="map-core-review" aria-label="Pratinjau sambungan ruas">
       <h5 className="h6">Pratinjau sambungan</h5>
@@ -648,8 +627,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
               {junctions[index] && <section className="core-corridor-junction">
                 <h6 className="mb-1">{junctionLabel(junctions[index].point, index + 1)} · {readableAssetName(junctions[index].point.name)}</h6>
                 <p className="small text-body-secondary mb-1">{terminationLabels[junctions[index].point.terminationStatus]}</p>
-                {junctions[index].pairs.some(pair => !pair.existing) &&
-                  <span className="badge text-bg-warning mb-1">Sambungan baru</span>}
+                {junctions[index].pairs.some(pair => !pair.existing) && <Tag color="warning">Sambungan baru</Tag>}
                 {junctions[index].pairs.map(({ incoming, outgoing, existing, old }, lane) => <div key={lane} className="small">
                   Jalur {lane + 1} · {label(incoming, cableId)} → {label(outgoing, spans[index + 1].cableId)} · {existing ? "Sudah tercatat" : incoming && outgoing ? "Siap dicatat" : "Pilih core masuk dan keluar"}
                   {old.map((item, oldIndex) => <p className="mb-1" key={oldIndex}>
@@ -658,18 +636,17 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
                   </p>)}
                 </div>)}
                 {junctions[index].pairs.some(pair => !pair.incoming || !pair.outgoing) &&
-                  <button type="button" className="btn btn-sm btn-outline-secondary mt-1" onClick={() => {
+                  <Button size="small" className="mt-1" onClick={() => {
                     const missing = junctions[index].pairs.find(pair => !pair.incoming || !pair.outgoing);
                     const panel = spanControls.current.get(missing?.incoming ? index + 1 : index);
                     panel?.scrollIntoView({ block: "nearest" });
                     panel?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
-                  }}>Atur {junctionLabel(junctions[index].point, index + 1)}</button>}
+                  }}>Atur {junctionLabel(junctions[index].point, index + 1)}</Button>}
               </section>}
             </li>)}
           </ol>
           {replaceGroups.length > 0 && <label className="form-check-label small">
-            <input type="checkbox" className="form-check-input me-2" checked={confirmed}
-              onChange={event => setConfirmed(event.target.checked)} />Saya setuju mengganti catatan lama yang ditampilkan.
+            <Checkbox checked={confirmed} onChange={event => setConfirmed(event.target.checked)}>Saya setuju mengganti catatan lama yang ditampilkan.</Checkbox>
           </label>}
         </fieldset>
         {admin && !save.isPending && <div className="small mt-2" role="status">
@@ -679,24 +656,23 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
             : tooLarge ? "Pilih rute yang lebih pendek atau kurangi jumlah jalur core."
             : incompleteSpans.length ? <>
               Lengkapi pilihan core di ruas {incompleteSpans.map(index => index + 1).join(", ")}.{" "}
-              <button type="button" className="btn btn-link btn-sm p-0"
+              <Button type="link" size="small"
                 onClick={() => {
                   const controls = spanControls.current.get(incompleteSpans[0]);
                   controls?.scrollIntoView({ block: "center" });
                   controls?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
-                }}>Ke ruas {incompleteSpans[0] + 1}</button>
+                }}>Ke ruas {incompleteSpans[0] + 1}</Button>
             </> : awaitingReplacement ? "Centang persetujuan penggantian catatan lama di atas."
             : reviewRevision === undefined ? "Tinjau dan pilih core untuk setiap ruas." : null}
         </div>}
-        {admin && <button type="button" className="btn btn-primary d-block mt-2" disabled={!complete ||
+        {admin && <Button type="primary" className="mt-2" disabled={!complete ||
           reviewRevision === undefined || awaitingReplacement || save.isPending || stale || query.isFetching || pathQuery.isFetching}
-          onClick={() => save.mutate()}>{save.isPending ? "Menyimpan…" : "Simpan rute core"}</button>}
+          loading={save.isPending} onClick={() => save.mutate()}>Simpan rute core</Button>}
         {!admin && <p className="small text-body-secondary mb-0">Hanya admin yang dapat menyimpan sambungan beberapa ruas.</p>}
       </>}
-      {(save.isError || conflict) && <p className="small text-danger mt-2 mb-0" role="alert">
-        {conflict ? "Data kabel berubah. Tinjau ulang pilihan." : save.error?.message}
-        {stale && <button type="button" className="btn btn-sm btn-link" onClick={() => { reset(); void Promise.all([query.refetch(), pathQuery.refetch()]); }}>Muat ulang</button>}
-      </p>}
+      {(save.isError || conflict) && <Alert className="mt-2 mb-0" type="error" showIcon
+        message={conflict ? "Data kabel berubah. Tinjau ulang pilihan." : save.error?.message}
+        action={stale && <Button type="link" size="small" onClick={() => { reset(); void Promise.all([query.refetch(), pathQuery.refetch()]); }}>Muat ulang</Button>} />}
     </section>
   </section>;
 }

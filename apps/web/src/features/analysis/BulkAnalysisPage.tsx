@@ -4,6 +4,7 @@ import { formatDistance } from "../../lib/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ExcelJS from "exceljs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Button, Checkbox, Input, Select, Spin } from "antd";
 import { DataTable, type DataTableColumn } from "../../components/DataTable";
 import { PageHeader } from "../../components/PageHeader";
 import { TablePagination } from "../../components/TablePagination";
@@ -456,16 +457,15 @@ export function BulkAnalysisPage() {
       header: "Lokasi",
       render: (row) => (
         <>
-          <button
-            className="btn btn-link p-0 text-start"
+          <Button
+            type="link"
             onClick={(event) => {
               event.stopPropagation();
               selectResultRow(row.row);
             }}
-            type="button"
           >
             {row.address}
-          </button>
+          </Button>
           <small className="d-block">
             {row.latitude ?? "—"}, {row.longitude ?? "—"}
           </small>
@@ -545,7 +545,7 @@ export function BulkAnalysisPage() {
           >
             {draft && (
               <label className="d-flex align-items-center gap-2">
-                <input className="form-check-input" type="checkbox"
+                <Checkbox
                   disabled={!surveys.isSuccess || !surveys.data.some((survey) => survey.history_id === jobQuery.data?.historyId && survey.row_number === row.row && survey.status === "VERIFIED")}
                   checked={bookingSelection.jobId === jobId && Boolean(bookingSelection.rows[row.row])}
                   onChange={(event) => {
@@ -579,14 +579,13 @@ export function BulkAnalysisPage() {
             {(row.result?.expansionAvailable ||
               (row.result?.terminations?.points.length === 0 &&
                 row.result.terminations.searchRadiusMeters === 1000)) && (
-              <button
-                className="btn btn-outline-primary btn-sm"
+              <Button
+                size="small"
                 disabled={expanding !== null}
                 onClick={() => void expand(row)}
-                type="button"
               >
                 {expanding === row.row ? "Mencari…" : "Cari hingga 2 km"}
-              </button>
+              </Button>
             )}
           </div>
         );
@@ -598,14 +597,12 @@ export function BulkAnalysisPage() {
     <>
       <PageHeader
         action={
-          <button
-            className="btn btn-outline-primary atlas-secondary-action"
+          <Button
             onClick={downloadTemplate}
-            type="button"
           >
             <i aria-hidden="true" className="bi bi-download atlas-secondary-action-icon" />
             Unduh template
-          </button>
+          </Button>
         }
         subtitle="Cari jaringan terdekat: 500 m → 1 km. Perluasan ke 2 km memerlukan persetujuan per lokasi."
         title="Analisis massal"
@@ -679,14 +676,13 @@ export function BulkAnalysisPage() {
                 </span>
               )}
             </div>
-            <button
-              className="btn btn-outline-primary atlas-secondary-action bulk-upload-button"
+            <Button
+              className="bulk-upload-button"
               disabled={loading}
               onClick={() => input.current?.click()}
-              type="button"
             >
               {selectedFile ? "Pilih file lain" : "Pilih file Excel"}
-            </button>
+            </Button>
             <span className="bulk-upload-drop-hint">
               atau seret file ke sini
             </span>
@@ -698,10 +694,7 @@ export function BulkAnalysisPage() {
           >
             {loading && (
               <>
-                <span
-                  aria-hidden="true"
-                  className="spinner-border spinner-border-sm"
-                />
+                <Spin size="small" />
                 <span>
                   Mengunggah {selectedFile?.name ?? "file"} dan memulai
                   analisis…
@@ -728,17 +721,16 @@ export function BulkAnalysisPage() {
                       {job.processed} dari {job.total} lokasi
                     </span>
                     {job.failed > 0 && (
-                      <button
-                        className="bulk-job-review-link"
+                      <Button
+                        type="link"
                         onClick={showRowsNeedingReview}
-                        type="button"
                       >
                         {job.failed} perlu diperiksa
                         <i
                           aria-hidden="true"
                           className="bi bi-arrow-right-short"
                         />
-                      </button>
+                      </Button>
                     )}
                   </>
                 ) : (
@@ -746,16 +738,14 @@ export function BulkAnalysisPage() {
                 )}
               </div>
               <div className="bulk-job-actions">
-                <button
-                  className="btn btn-outline-secondary"
+                <Button
                   onClick={clearCurrentJob}
-                  type="button"
                 >
                   Bersihkan tampilan
-                </button>
+                </Button>
                 {activeJob && (
-                  <button
-                    className="btn btn-outline-danger"
+                  <Button
+                    danger
                     onClick={() =>
                       void api(
                         "/analysis/bulk/jobs/" + jobId + "/cancel",
@@ -768,21 +758,19 @@ export function BulkAnalysisPage() {
                         )
                         .catch((e) => setError(e.message))
                     }
-                    type="button"
                   >
                     Batalkan pekerjaan
-                  </button>
+                  </Button>
                 )}
                 {job && !activeJob && (
-                  <button
-                    className="btn btn-success"
+                  <Button
+                    type="primary"
                     onClick={() =>
                       void download().catch((e) => setError(e.message))
                     }
-                    type="button"
                   >
                     Unduh hasil Excel
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -790,9 +778,7 @@ export function BulkAnalysisPage() {
         </div>
       </section>
       {(error || jobQuery.isError || pageQuery.isError) && (
-        <div className="alert alert-danger" role="alert">
-          {error || jobQuery.error?.message || pageQuery.error?.message}
-        </div>
+        <Alert showIcon type="error" message={error || jobQuery.error?.message || pageQuery.error?.message} />
       )}
       {jobId && (
         <section
@@ -813,8 +799,7 @@ export function BulkAnalysisPage() {
             )}
             <div className="row g-2 mb-3">
               <div className="col-md">
-                <input
-                  className="form-control"
+                <Input
                   onChange={(e) => {
                     setSearch(e.target.value);
                     setPage(1);
@@ -824,34 +809,31 @@ export function BulkAnalysisPage() {
                 />
               </div>
               <div className="col-md-4">
-                <select
+                <Select
                   aria-label="Filter status"
-                  className="form-select"
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value);
+                  className="bulk-result-status-filter"
+                  onChange={(value) => {
+                    setStatusFilter(value);
                     setPage(1);
                   }}
                   value={statusFilter}
-                >
-                  <option value="">Semua status</option>
-                  <option value="OK">Jaringan dan rute ditemukan</option>
-                  <option value="NETWORK_NOT_FOUND">
-                    Jaringan belum ditemukan
-                  </option>
-                  <option value="ROUTING_UNAVAILABLE">
-                    Rute belum tersedia
-                  </option>
-                  <option value="ERROR">Perlu diperiksa</option>
-                  <option value="PROCESSING">Diproses</option>
-                  <option value="QUEUED">Menunggu</option>
-                </select>
+                  options={[
+                    { value: "", label: "Semua status" },
+                    { value: "OK", label: "Jaringan dan rute ditemukan" },
+                    { value: "NETWORK_NOT_FOUND", label: "Jaringan belum ditemukan" },
+                    { value: "ROUTING_UNAVAILABLE", label: "Rute belum tersedia" },
+                    { value: "ERROR", label: "Perlu diperiksa" },
+                    { value: "PROCESSING", label: "Diproses" },
+                    { value: "QUEUED", label: "Menunggu" },
+                  ]}
+                />
               </div>
             </div>
             {bookingDrafts.length > 0 && (
               <div className="px-3 pb-3">
-                <button className="btn btn-outline-primary" type="button" onClick={() => prepareAnalysisBookings(bookingDrafts)}>
+                <Button onClick={() => prepareAnalysisBookings(bookingDrafts)}>
                   Siapkan booking ({bookingDrafts.length})
-                </button>
+                </Button>
               </div>
             )}
             {selectedRow && (
@@ -859,9 +841,7 @@ export function BulkAnalysisPage() {
                 <span>
                   Lokasi dipilih: <strong>{selectedRow.address}</strong>
                 </span>
-                <button
-                  className="btn btn-outline-primary"
-                  type="button"
+                <Button
                   onClick={() => {
                     selectedDetail.current?.scrollIntoView({
                       behavior: "smooth",
@@ -871,7 +851,7 @@ export function BulkAnalysisPage() {
                   }}
                 >
                   Lihat detail lokasi
-                </button>
+                </Button>
               </div>
             )}
             <DataTable
@@ -929,10 +909,7 @@ export function BulkAnalysisPage() {
         </section>
       )}
       {!jobId && (
-        <div className="alert alert-info">
-          Unggah lokasi untuk mencari jaringan yang sudah ada. Hasil tersimpan
-          di riwayat analisis.
-        </div>
+        <Alert type="info" showIcon message="Unggah lokasi untuk mencari jaringan yang sudah ada. Hasil tersimpan di riwayat analisis." />
       )}
     </>
   );

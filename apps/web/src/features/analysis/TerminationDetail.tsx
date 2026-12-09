@@ -1,3 +1,4 @@
+import { Collapse } from "antd";
 import { formatDistance } from "../../lib/format";
 import { DetailTable } from "../../components/DetailTable";
 
@@ -80,17 +81,17 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
         </p>
       )}
       {data.points.length > 0 && (
-        <details>
-          <summary className="fw-semibold py-2">
-            Lihat {data.points.length} terminasi ditemukan
-          </summary>
-          {data.points.map((point) => (
-            <details className="border-top py-2" key={point.id}>
-              <summary>
-                <b>{point.name}</b>, {point.type},{" "}
-                {Math.round(point.distance)} m
-              </summary>
-              <DetailTable
+        <Collapse
+          ghost
+          items={[{
+            key: "terminations",
+            label: `Lihat ${data.points.length} terminasi ditemukan`,
+            children: <Collapse
+              items={data.points.map((point) => ({
+                key: point.id,
+                label: <><b>{point.name}</b>, {point.type}, {Math.round(point.distance)} m</>,
+                children: <>
+                  <DetailTable
                 className="mt-2"
                 label={`Detail ${point.name}`}
                 rows={[
@@ -110,18 +111,14 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
                       ]
                     : []),
                 ]}
-              />
-              {point.cables.length === 0 && (
-                <small>
-                  Belum ada kabel tercatat atau kandidat dalam 20 m.
-                </small>
-              )}
-              {uniqueTerminationCables(point.cables).map((cable) => (
-                <div className="border rounded p-2 mt-2 small" key={cable.id}>
-                  <b className="d-block mb-1">{cable.name}</b>
-                  <DetailTable
-                    label={`Detail ${cable.name}`}
-                    rows={[
+                  />
+                  {point.cables.length === 0 && <small>Belum ada kabel tercatat atau kandidat dalam 20 m.</small>}
+                  {uniqueTerminationCables(point.cables).map((cable) => (
+                    <div className="border rounded p-2 mt-2 small" key={cable.id}>
+                      <b className="d-block mb-1">{cable.name}</b>
+                      <DetailTable
+                        label={`Detail ${cable.name}`}
+                        rows={[
                       {
                         label: "Relasi",
                         value: cable.recorded
@@ -161,13 +158,15 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
                           ? `${cable.end.name} (${formatDistance(cable.end.distanceMeters)})`
                           : "Belum diketahui",
                       },
-                    ]}
-                  />
-                </div>
-              ))}
-            </details>
-          ))}
-        </details>
+                        ]}
+                      />
+                    </div>
+                  ))}
+                </>,
+              }))}
+            />,
+          }]}
+        />
       )}
     </section>
   );

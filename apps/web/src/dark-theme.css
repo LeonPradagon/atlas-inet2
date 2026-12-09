@@ -97,18 +97,18 @@
 }
 
 [data-bs-theme="dark"] {
-  --bs-body-bg: #101827;
+  --bs-body-bg: #132239;
   --bs-body-color: #dce5f2;
   --bs-secondary-color: #a5b3c8;
-  --bs-secondary-bg: #243247;
-  --bs-tertiary-bg: #1d2a3d;
-  --bs-border-color: #334155;
+  --bs-secondary-bg: #243d60;
+  --bs-tertiary-bg: #233c5b;
+  --bs-border-color: #3e5678;
   --bs-heading-color: #edf2fa;
   --bs-link-color: #9aafff;
   --bs-link-hover-color: #c2ceff;
   --bs-primary-text-emphasis: #b2c1ff;
-  --atlas-surface: #182336;
-  --atlas-raised: #213047;
+  --atlas-surface: #1b304c;
+  --atlas-raised: #223b5c;
   --atlas-muted: #a5b3c8;
   color: var(--bs-body-color);
   color-scheme: dark;
@@ -562,4 +562,19 @@
   .app-header .header-corporate-logo {
     display: none;
   }
+}
+
+[data-bs-theme="dark"] .map-icon-filter-trigger.ant-btn {
+  color: var(--bs-body-color);
+  background: var(--bs-secondary-bg);
+  border-color: var(--bs-border-color);
+}
+
+[data-bs-theme="dark"] .map-icon-filter-trigger b,
+[data-bs-theme="dark"] .map-icon-filter-list label {
+  color: var(--bs-body-color);
+}
+
+[data-bs-theme="dark"] .map-icon-filter-list label + label {
+  border-color: var(--bs-border-color);
 }

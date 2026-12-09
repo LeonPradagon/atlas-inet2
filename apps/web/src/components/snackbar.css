@@ -30,12 +30,11 @@
   flex-shrink: 0;
   border-radius: 50%;
 }
-.atlas-snackbar .atlas-snackbar-close .btn-close {
-  padding: 0;
+.atlas-snackbar .atlas-snackbar-close .bi {
   font-size: 12px;
   pointer-events: none;
 }
-.atlas-snackbar .atlas-snackbar-close:is(:hover, :focus-visible) .btn-close {
+.atlas-snackbar .atlas-snackbar-close:is(:hover, :focus-visible) .bi {
   opacity: 1;
 }
 .atlas-snackbar button:not(.atlas-snackbar-close){color:var(--bs-primary-text-emphasis);font-size:14px;font-weight:600;white-space:nowrap}

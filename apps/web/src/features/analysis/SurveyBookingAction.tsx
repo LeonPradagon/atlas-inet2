@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { Button, Space, Spin } from "antd";
+import { Link } from "@tanstack/react-router";
 import { api } from "../../lib/api";
 import { prepareAnalysisBookings, type AnalysisBookingDraft } from "../core-booking/analysisBookingDraft";
 
@@ -27,7 +29,7 @@ export function useSurveyStatus(source?: SurveySource) {
 
 export function AnalysisSurveyStatus({ source }: { source: SurveySource }) {
   const { survey, isPending, isError } = useSurveyStatus(source);
-  return <span>{isPending ? "Memuat…" : isError ? "Gagal dimuat" : survey ? labels[survey.status] ?? survey.status : "Belum diajukan"}</span>;
+  return isPending ? <Space><Spin size="small" />Memuat…</Space> : <span>{isError ? "Gagal dimuat" : survey ? labels[survey.status] ?? survey.status : "Belum diajukan"}</span>;
 }
 
 export function SurveyBookingAction({ draft }: { draft: AnalysisBookingDraft }) {
@@ -41,12 +43,12 @@ export function SurveyBookingAction({ draft }: { draft: AnalysisBookingDraft }) 
     : "Booking dapat disiapkan setelah hasil survei terverifikasi.";
   return (
     <div className="my-3">
-      <button className="btn btn-outline-primary atlas-secondary-action" type="button" disabled={!verified}
+      <Button className="atlas-secondary-action" disabled={!verified}
         onClick={() => { if (verified) prepareAnalysisBookings([draft]); }}>
         Siapkan booking
-      </button>
+      </Button>
       {!verified && <small className="d-block text-body-secondary mt-1">{reason}</small>}
-      {survey && <a className="d-block small mt-1" href="/survei-verifikasi">Lihat survei</a>}
+      {survey && <Link className="d-block small mt-1" to="/survei-verifikasi">Lihat survei</Link>}
     </div>
   );
 }
