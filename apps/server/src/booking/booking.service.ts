@@ -552,8 +552,8 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
         request.proposed_allocations AS "proposedAllocations",request.route_key AS "routeKey",start_node.name AS "startName",
         end_node.name AS "endName",request.planned_splices AS "plannedSplices",request.span_core_counts AS "spanCoreCounts",
         request.price_snapshot AS "priceSnapshot",
-        (SELECT COALESCE(jsonb_object_agg(cable.id,COALESCE(cable.attributes->'__tubeConfig',template.value))
-          FILTER (WHERE COALESCE(cable.attributes->'__tubeConfig',template.value) IS NOT NULL),'{}'::jsonb)
+        (SELECT COALESCE(jsonb_object_agg(cable.id,cable.attributes->'__tubeConfig')
+          FILTER (WHERE cable.attributes->'__tubeConfig' IS NOT NULL),'{}'::jsonb)
           FROM network_assets cable WHERE request.route_cable_ids ? cable.id) AS "tubeConfigs",
         EXISTS(SELECT 1 FROM network_assets cable WHERE request.route_cable_ids ? cable.id
           AND cable.attributes->'__coreUsageVerification'->>'reviewRequired'='true') AS "connectionReviewRequired",
@@ -576,7 +576,6 @@ export class BookingService implements OnModuleInit, OnModuleDestroy {
       FROM booking_core_path_requests request
       JOIN network_assets start_node ON start_node.id=request.start_node_id
       JOIN network_assets end_node ON end_node.id=request.end_node_id
-      LEFT JOIN app_settings template ON template.key='tube_config'
     `);
     const pathByBooking = new Map(pathRequests.map((request) => [request.bookingId, request]));
     const { rows: wholeCableAllocations } = isAdmin

@@ -339,7 +339,7 @@ export class AtlasController {
       });
     }
     if (
-      !["all", "verified", "unverified", "available", "unavailable"].includes(
+      !["all", "available", "unavailable"].includes(
         cableStatus
       )
     ) {
@@ -561,21 +561,21 @@ export class AtlasController {
   }
 
   @Get("assets/:id/cores/:coreNumber/trace")
-  async coreTrace(@Req() req: IncomingMessage, @Param("id") id: string, @Param("coreNumber") coreNumber: string) {
+  @ApiQuery({ name: "circuitId", required: false, type: String })
+  @ApiQuery({ name: "startSide", required: false, enum: ["A","B"] })
+  @ApiQuery({ name: "upstream", required: false, enum: ["true"] })
+  @ApiQuery({ name: "odpPort", required: false, type: String })
+  async coreTrace(@Req() req: IncomingMessage, @Param("id") id: string, @Param("coreNumber") coreNumber: string,
+    @Query("circuitId") circuitId?: string, @Query("startSide") startSide?: string,
+    @Query("upstream") upstream?: string, @Query("odpPort") odpPort?: string) {
     await this.auth.requireUser(req);
-    return this.atlas.traceCore(id, Number(coreNumber));
+    return this.atlas.traceCore(id, Number(coreNumber), circuitId, startSide, upstream === "true", odpPort);
   }
 
   @Get("settings/tube-template")
   async tubeTemplate(@Req() req: IncomingMessage) {
     await this.auth.requireUser(req);
     return this.atlas.getTubeTemplate();
-  }
-
-  @Patch("settings/tube-template")
-  async setTubeTemplate(@Req() req: IncomingMessage, @Body() body: Record<string, unknown>) {
-    const user = await this.auth.requireAdmin(req);
-    return this.atlas.configureGlobalTubeTemplate(body, user.id);
   }
 
   @Patch("assets/:id/cores/tubes")
@@ -636,15 +636,113 @@ export class AtlasController {
       revisions: { type: "object", additionalProperties: { type: "integer" } },
       cores: { type: "array", items: { type: "array", items: { type: "integer" } } },
       replaceGroups: { type: "array", items: { type: "string", format: "uuid" } },
+      closureActions: { type: "array", items: { type: "array", items: {
+        type: "string", enum: ["splice", "pass-through", "cut", "divert", "repair"],
+      } } },
+      downstreamId: { type: "string" },
+      portActions: {
+        type: "object", required: ["junctions", "end"],
+        properties: {
+          junctions: { type: "array", items: { type: "array", items: { type: "object", nullable: true } } },
+          end: { type: "array", items: { type: "object", nullable: true } },
+        },
+        description: "Satu tindakan per jalur. kind: terminate, spare, wholesale atau dedicated. Gunakan port, outputPort dan circuitId untuk Wholesale. Kapasitas yang telah diperiksa diisi melalui capacity dan outputCapacity jika spesifikasi perangkat kosong.",
+      },
     },
   } })
   @ApiCreatedResponse({ schema: { type: "object", properties: {
-    saved: { type: "boolean" }, allocations: { type: "integer" }, splices: { type: "integer" },
+    saved: { type: "boolean" }, allocations: { type: "integer" }, splices: { type: "integer" }, cuts: { type: "integer" },
   } } })
   async saveCoreCorridor(@Req() req: IncomingMessage, @Param("id") id: string, @Body() body: unknown) {
     const user = await this.auth.requireUser(req);
     if (user.role !== "ADMIN") throw new ForbiddenException("Hanya admin yang dapat menyimpan sambungan beberapa ruas.");
     return this.atlas.saveCoreCorridor(id, user.id, body);
+  }
+
+  @Get("wholesale/circuits")
+  @ApiOperation({ summary: "Daftar Circuit ID Wholesale dan jalur core yang tercatat lintas kabel" })
+  async listWholesaleCircuits(@Req() req: IncomingMessage) {
+    await this.auth.requireUser(req);
+    return this.atlas.listWholesaleCircuits();
+  }
+
+  @Get("assets/:id/cores/:core/olt-uplink")
+  @ApiOperation({ summary: "Baca jalur hulu FTTH dan keluaran PON yang tercatat" })
+  async getOltUplink(@Req() req: IncomingMessage, @Param("id") id: string, @Param("core") core: string) {
+    await this.auth.requireUser(req);
+    return this.atlas.getOltUplink(id, Number(core));
+  }
+
+  @Put("assets/:id/cores/:core/olt-uplink")
+  @ApiOperation({ summary: "Simpan pasangan OLT/PON, splitter, dan port OTB untuk satu core FTTH" })
+  @ApiBody({ schema: { type: "object",
+    required: ["olt","pon","splitter","ratio","output","otbId","pointKey","otbPort","expectedRevision"],
+    properties: { olt: { type:"string" }, pon: { type:"string" }, splitter: { type:"string" },
+      ratio: { type:"integer" }, output: { type:"integer" }, otbId: { type:"string" }, pointKey: { type:"string" },
+      otbPort: { type:"string" }, capacity: { type:"integer" }, expectedRevision: { type:"integer" }, confirmReplace: { type:"boolean" } },
+  } })
+  async saveOltUplink(@Req() req: IncomingMessage, @Param("id") id: string, @Param("core") core: string, @Body() body: unknown) {
+    const user = await this.auth.requireUser(req);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Hanya admin yang dapat menyimpan jalur hulu FTTH.");
+    return this.atlas.saveOltUplink(id, Number(core), user.id, body);
+  }
+
+  @Get("assets/:id/cores/odc-splitters/:odcId")
+  @ApiOperation({ summary: "Baca splitter ODC, core feeder, dan kandidat distribusi serta ODP" })
+  async getOdcSplitters(@Req() req: IncomingMessage, @Param("id") id: string, @Param("odcId") odcId: string) {
+    await this.auth.requireUser(req);
+    return this.atlas.getOdcSplitters(id, odcId);
+  }
+
+  @Put("assets/:id/cores/odc-splitters/:odcId")
+  @ApiOperation({ summary: "Simpan konfigurasi splitter untuk satu kabel feeder pada ODC" })
+  @ApiBody({ schema: {
+    type: "object", required: ["revision", "splitters"],
+    properties: {
+      revision: { type: "integer" }, replace: { type: "boolean" },
+      splitters: { type: "array", items: { type: "object", required: ["number", "ratio", "feederCore", "outputs"],
+        properties: {
+          number: { type: "integer" }, ratio: { type: "integer", enum: [2, 4, 8, 16, 32, 64] }, feederCore: { type: "integer" },
+          outputs: { type: "array", items: { type: "object", required: ["port", "cableId", "core", "odpId"],
+            properties: { port: { type: "integer" }, cableId: { type: "string" }, core: { type: "integer" }, odpId: { type: "string" } },
+          } },
+        },
+      } },
+    },
+  } })
+  async saveOdcSplitters(@Req() req: IncomingMessage, @Param("id") id: string, @Param("odcId") odcId: string, @Body() body: unknown) {
+    const user = await this.auth.requireUser(req);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Hanya admin yang dapat menyimpan splitter ODC.");
+    return this.atlas.saveOdcSplitters(id, odcId, user.id, body);
+  }
+
+  @Get("assets/:id/cores/odp-splitters/:odpId")
+  @ApiOperation({ summary: "Baca konfigurasi splitter ODP, kandidat input dan kabel drop" })
+  async getOdpSplitters(@Req() req: IncomingMessage, @Param("id") id: string, @Param("odpId") odpId: string) {
+    await this.auth.requireUser(req);
+    return this.atlas.getOdpSplitters(id, odpId);
+  }
+
+  @Put("assets/:id/cores/odp-splitters/:odpId")
+  @ApiOperation({ summary: "Simpan splitter dan port pelanggan pada satu input kabel ODP" })
+  @ApiBody({ schema: {
+    type: "object", required: ["revision", "splitters"], properties: {
+      revision: { type: "integer" }, replace: { type: "boolean" },
+      splitters: { type: "array", items: { type: "object", required: ["number", "ratio", "inputCore", "ports"], properties: {
+        number: { type: "integer" }, ratio: { type: "integer", enum: [2, 4, 8, 16, 32, 64] }, inputCore: { type: "integer" },
+        inputRemark: { type: "string" }, ports: { type: "array", items: { type: "object", required: ["port"], properties: {
+          port: { type: "integer" }, dropAssetId: { type: "string" }, dropReference: { type: "string" },
+          customerId: { type: "string" }, usage: { type: "string", enum: ["Used", "Idle"] },
+          connectivity: { type: "string", enum: ["Connected", "Spliced", "Pass-through", "Terminated", "Disconnected", "Pending Splice"] },
+          remark: { type: "string" },
+        } } },
+      } } },
+    },
+  } })
+  async saveOdpSplitters(@Req() req: IncomingMessage, @Param("id") id: string, @Param("odpId") odpId: string, @Body() body: unknown) {
+    const user = await this.auth.requireUser(req);
+    if (user.role !== "ADMIN") throw new ForbiddenException("Hanya admin yang dapat menyimpan splitter ODP.");
+    return this.atlas.saveOdpSplitters(id, odpId, user.id, body);
   }
 
   @Get("assets/:id/cores/route-nodes")
@@ -824,6 +922,31 @@ export class AtlasController {
       body.status,
       user.id
     );
+  }
+
+  @Get("assets/:id/mancore-usage")
+  @ApiOperation({ summary: "Baca pemakaian ATLAS dan status KMZ per baris Mancore" })
+  async getMancoreUsage(@Req() req: IncomingMessage, @Param("id") id: string) {
+    await this.auth.requireUser(req);
+    return this.imports.getMancoreUsage(id);
+  }
+
+  @Patch("assets/:id/mancore-usage/:index")
+  @ApiOperation({ summary: "Catat pemakaian Mancore di ATLAS" })
+  @ApiBody({ schema: {
+    type: "object", required: ["status", "expectedStatus"],
+    properties: {
+      status: { type: "string", enum: ["Used", "Idle"] },
+      expectedStatus: { type: "string", enum: ["Used", "Idle"] },
+      section: { type: "string" },
+    },
+  } })
+  async setMancoreUsage(
+    @Req() req: IncomingMessage, @Param("id") id: string, @Param("index") index: string,
+    @Body() body: { status?: string; expectedStatus?: string; section?: string }
+  ) {
+    const user = await this.auth.requireUser(req);
+    return this.imports.setMancoreUsage(id, Number(index), body?.status, body?.expectedStatus, user.id, body?.section);
   }
 
   @Post("assets/import")

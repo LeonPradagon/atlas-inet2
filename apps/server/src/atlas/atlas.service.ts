@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { type CoreEditOptions, configureGlobalTubes, configureTubes, inventory, markInspected, readTubeConfig, tubeColors, tubeReference } from "./tube-inventory";
+import { type CoreEditOptions, configureTubes, inventory, markInspected, mancoreTubeConfig, readTubeConfig, tubeReference } from "./tube-inventory";
 import { buildCoreTrace, type TraceCoreNode } from "./core-trace";
+import { traceSplitterConnections } from "./trace-splitters";
+import { mancorePortRecord, measuredSpliceLoss } from "./core-port";
+import { listWholesaleCircuits } from "./wholesale-circuits";
 import { getCoreCorridor, planCoreCorridor, saveCoreCorridor } from "./core-corridor";
+import { getOdcSplitters, saveOdcSplitters } from "./odc-splitters";
+import { getOdpSplitters, saveOdpSplitters } from "./odp-splitters";
+import { getOltUplink, readOltUplink, saveOltUplink, uplinkAssetKey } from "./olt-uplinks";
 import {
   BadRequestException,
   ConflictException,
@@ -831,7 +837,19 @@ export class AtlasService {
       count(c.id) FILTER (WHERE c.status='Used')::int AS "usedCores",
       count(c.id) FILTER (WHERE c.status='Booked')::int AS "bookedCores",
       count(c.id) FILTER (WHERE c.status='Available')::int AS "idleCores",
-      GeometryType(a.geometry) AS "geometryType",NULL::jsonb AS geometry,a.attributes,a.created_at AS "createdAt"
+      GeometryType(a.geometry) AS "geometryType",NULL::jsonb AS geometry,
+      CASE WHEN $2::text IS NOT NULL AND a.asset_type='asset' THEN a.attributes || jsonb_build_object(
+        '__atlasClosureActions', COALESCE((SELECT jsonb_agg(action ORDER BY action->>'id') FROM (
+          SELECT DISTINCT ON (e.connection_group_id) jsonb_build_object(
+            'id',e.connection_group_id,'action',e.closure_action,
+            'cable', cable.name,'core',core.core_number,'side',e.side,'direction',e.route_physical_side,
+            'peerCable',peer_cable.name,'peerCore',peer.core_number
+          ) AS action FROM network_core_end_connections e
+          JOIN network_cores core ON core.id=e.core_id JOIN network_assets cable ON cable.id=core.asset_id
+          LEFT JOIN network_cores peer ON peer.id=e.peer_core_id LEFT JOIN network_assets peer_cable ON peer_cable.id=peer.asset_id
+          WHERE e.node_asset_id=a.id AND e.closure_action IS NOT NULL
+          ORDER BY e.connection_group_id,e.id
+        ) closure_actions),'[]'::jsonb)) ELSE a.attributes END AS attributes,a.created_at AS "createdAt"
       FROM network_assets a LEFT JOIN network_core_booking_status c ON c.asset_id=a.id
       WHERE ($2::text IS NULL OR a.id=$2)
         AND ($1='' OR a.name ILIKE '%'||$1||'%' OR a.area ILIKE '%'||$1||'%')
@@ -945,10 +963,8 @@ export class AtlasService {
         WHEN upper(concat_ws(' ',a.cable_type,a.name,a.attributes->>'routeType')) LIKE '%SUB-DISTRIBUSI%' OR upper(concat_ws(' ',a.cable_type,a.name,a.attributes->>'routeType')) LIKE '%SUB DISTRIBUSI%' OR upper(concat_ws(' ',a.cable_type,a.name,a.attributes->>'routeType')) LIKE '%BRENCH%' THEN 'sub-distribusi'
         WHEN upper(concat_ws(' ',a.cable_type,a.name,a.attributes->>'routeType')) LIKE '%DISTRIBUSI%' OR position('DST_' in upper(concat_ws(' ',a.cable_type,a.name,a.attributes->>'routeType')))>0 OR position('DTB_' in upper(concat_ws(' ',a.cable_type,a.name,a.attributes->>'routeType')))>0 THEN 'distribusi'
         ELSE 'lainnya' END=$7)
-      AND ($8='all' OR ($8='verified' AND (a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true'))
-        OR ($8='unverified' AND NOT (a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true'))
-        OR ($8='available' AND (a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true') AND EXISTS(SELECT 1 FROM network_core_booking_status c WHERE c.asset_id=a.id AND c.status='Available'))
-        OR ($8='unavailable' AND (a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true') AND NOT EXISTS(SELECT 1 FROM network_core_booking_status c WHERE c.asset_id=a.id AND c.status='Available')))
+      AND ($8='all' OR ($8='available' AND EXISTS(SELECT 1 FROM network_core_booking_status c WHERE c.asset_id=a.id AND c.status='Available'))
+        OR ($8='unavailable' AND NOT EXISTS(SELECT 1 FROM network_core_booking_status c WHERE c.asset_id=a.id AND c.status='Available')))
       AND ($9='all' OR CASE
         WHEN upper(concat_ws(' ',a.attributes->>'assetKind',a.name)) LIKE '%ODC%' THEN 'odc'
         WHEN upper(concat_ws(' ',a.attributes->>'assetKind',a.name)) LIKE '%ODP%' THEN 'odp'
@@ -984,7 +1000,7 @@ export class AtlasService {
           count(c.id) FILTER (WHERE c.status='Used')::int AS "usedCores",
           count(c.id) FILTER (WHERE c.status='Booked')::int AS "bookedCores",
           count(c.id) FILTER (WHERE c.status='Available')::int AS "idleCores",
-          GeometryType(a.geometry) AS "geometryType",NULL::jsonb AS geometry,a.attributes,a.created_at AS "createdAt"
+          GeometryType(a.geometry) AS "geometryType",NULL::jsonb AS geometry,a.attributes - '__mancore' AS attributes,a.created_at AS "createdAt"
         FROM page p JOIN network_assets a ON a.id=p.id LEFT JOIN network_core_booking_status c ON c.asset_id=a.id
         GROUP BY a.id ORDER BY a.name,a.id`,
         [
@@ -1342,12 +1358,13 @@ export class AtlasService {
       ? `jsonb_strip_nulls(jsonb_build_object(
           'name',a.attributes->'name','folderPath',a.attributes->'folderPath',
           'ID_Aset',a.attributes->'ID_Aset','ID Aset',a.attributes->'ID Aset',
+          '__mancoreSummary',a.attributes->'__mancoreSummary',
           '__kmlStyle',a.attributes->'__kmlStyle','Spesifikasi',a.attributes->'Spesifikasi',
           'Splitter',a.attributes->'Splitter','Tipe Perangkat',a.attributes->'Tipe Perangkat',
           'assetKind',a.attributes->'assetKind','routeType',a.attributes->'routeType',
           'lineColor',a.attributes->'lineColor','source',a.attributes->'source'
         ))`
-      : "a.attributes";
+      : "(a.attributes - '__mancore')";
     const assetColumns = mapOnly
       ? `a.id,a.name,a.asset_type AS "assetType",a.source,a.cable_type AS "cableType",
         a.total_cores AS "totalCores",
@@ -1357,7 +1374,7 @@ export class AtlasService {
         a.installation,a.road_side AS side,a.pole,a.pole_height AS "poleHeight",a.odc,a.odp,a.total_cores AS "totalCores",
         ${coreColumns}
         ST_AsGeoJSON(CASE WHEN $5::float8 > 0 THEN ST_SimplifyPreserveTopology(a.geometry,$5::float8) ELSE a.geometry END,6)::json AS geometry,
-        GeometryType(a.geometry) AS "geometryType",a.attributes,a.created_at AS "createdAt"`;
+        GeometryType(a.geometry) AS "geometryType",${mapAttributes} AS attributes,a.created_at AS "createdAt"`;
     const coreJoin = geometryOnly ? "" : "LEFT JOIN network_core_booking_status c ON c.asset_id=a.id";
     const grouping = geometryOnly ? "" : "GROUP BY a.id";
     const { rows } = await this.db.query<AssetRecord>(
@@ -2003,7 +2020,7 @@ export class AtlasService {
           'nodeAssetId',COALESCE(ea.node_asset_id,nea.node_asset_id),'nodeAssetName',COALESCE(na.name,ena.name),
           'nodeAssetType',na.attributes->>'Tipe Perangkat','longitude',ST_X(na.geometry)::float8,'latitude',ST_Y(na.geometry)::float8,
           'verificationStatus',nea.verification_status,'endpointSource',nea.source,'endpointNote',nea.note,
-          'connectionType',ea.connection_type,'peerSegmentId',pa.asset_id,'peerSegmentName',pas.name,
+          'connectionType',ea.connection_type,'closureAction',ea.closure_action,'peerSegmentId',pa.asset_id,'peerSegmentName',pas.name,
           'peerCoreNumber',pa.core_number,'peerSide',ea.peer_side,'peerRouteMeasureM',ea.peer_route_measure_m,'peerRoutePhysicalSide',ea.peer_route_physical_side,
           'connectionGroupId',ea.connection_group_id,'portReference',ea.port_reference,
           'connectionVerificationStatus',ea.verification_status,'connectionSource',ea.source,'connectionNote',ea.note
@@ -2012,7 +2029,7 @@ export class AtlasService {
           'nodeAssetId',COALESCE(eb.node_asset_id,neb.node_asset_id),'nodeAssetName',COALESCE(nb.name,enb.name),
           'nodeAssetType',nb.attributes->>'Tipe Perangkat','longitude',ST_X(nb.geometry)::float8,'latitude',ST_Y(nb.geometry)::float8,
           'verificationStatus',neb.verification_status,'endpointSource',neb.source,'endpointNote',neb.note,
-          'connectionType',eb.connection_type,'peerSegmentId',pb.asset_id,'peerSegmentName',pbs.name,
+          'connectionType',eb.connection_type,'closureAction',eb.closure_action,'peerSegmentId',pb.asset_id,'peerSegmentName',pbs.name,
           'peerCoreNumber',pb.core_number,'peerSide',eb.peer_side,'peerRouteMeasureM',eb.peer_route_measure_m,'peerRoutePhysicalSide',eb.peer_route_physical_side,
           'connectionGroupId',eb.connection_group_id,'portReference',eb.port_reference,
           'connectionVerificationStatus',eb.verification_status,'connectionSource',eb.source,'connectionNote',eb.note
@@ -2022,7 +2039,7 @@ export class AtlasService {
             'id',middle.id,'nodeAssetId',middle.node_asset_id,'nodeAssetName',middleNode.name,
             'nodeAssetType',middleNode.attributes->>'Tipe Perangkat','routeMeasureM',middle.route_measure_m,
             'routePhysicalSide',middle.route_physical_side,
-            'connectionType',middle.connection_type,'peerSegmentId',middlePeer.asset_id,
+            'connectionType',middle.connection_type,'closureAction',middle.closure_action,'peerSegmentId',middlePeer.asset_id,
             'peerSegmentName',middlePeerAsset.name,'peerCoreNumber',middlePeer.core_number,
             'peerSide',middle.peer_side,'peerRouteMeasureM',middle.peer_route_measure_m,
             'peerRoutePhysicalSide',middle.peer_route_physical_side,
@@ -2075,14 +2092,15 @@ export class AtlasService {
     });
   }
 
-  async traceCore(assetId: string, coreNumber: number) {
+  async traceCore(assetId: string, coreNumber: number, circuitId?: string, startSide?: string, upstream = false, odpPort?: string) {
     if (!Number.isInteger(coreNumber) || coreNumber < 1) throw new BadRequestException("Nomor core tidak valid.");
+    if ((startSide && startSide !== "A" && startSide !== "B") || (circuitId && circuitId.length > 100)) {
+      throw new BadRequestException("Pilihan penelusuran core tidak valid.");
+    }
     return this.db.transaction(async client => {
-      const { rows: globalRows } = await client.query("SELECT value FROM app_settings WHERE key='tube_config'");
-      const globalConfig = globalRows[0]?.value;
       const loadCore = async (segmentId: string, number: number): Promise<TraceCoreNode | null> => {
         const { rows } = await client.query(`SELECT a.id AS "assetId",COALESCE(NULLIF(NULLIF(btrim(a.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(a.attributes->>'ID Aset'),''),'-'),a.name) AS "assetName",a.total_cores AS "totalCores",
-          a.core_revision AS revision,a.attributes,ST_Length(a.geometry::geography) AS "lengthMeters",
+          a.core_revision AS revision,a.attributes,a.name AS "mapName",a.source,ST_Length(a.geometry::geography) AS "lengthMeters",
           ST_AsGeoJSON(a.geometry)::json AS geometry,c.id AS "coreId",c.core_number AS "coreNumber",
           COALESCE(s.status,c.status,'Available') AS status,
           COALESCE((SELECT jsonb_agg(jsonb_build_object('side',endpoint.side,'assetId',endpoint.node_asset_id,
@@ -2092,8 +2110,10 @@ export class AtlasService {
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id',e.id,'connectionGroupId',e.connection_group_id,'side',e.side,
             'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,
-            'connectionType',e.connection_type,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
-            'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),'portReference',e.port_reference,
+            'connectionType',e.connection_type,'closureAction',e.closure_action,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
+            'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),'portReference',e.port_reference,'portPatch',e.port_patch,
+            'closureMancore',CASE WHEN a.attributes->'__mancore'->>'kind'='wholesale' THEN n.attributes->'__mancore' END,
+            'peerAttributes',CASE WHEN a.attributes->'__mancore'->>'kind'='wholesale' THEN pa.attributes END,
             'verificationStatus',e.verification_status,'peerAssetId',p.asset_id,'peerAssetName',COALESCE(NULLIF(NULLIF(btrim(pa.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(pa.attributes->>'ID Aset'),''),'-'),pa.name),
             'peerCoreId',p.id,'peerCoreNumber',p.core_number,'peerSide',e.peer_side,
             'peerRouteMeasureM',e.peer_route_measure_m,'peerRoutePhysicalSide',e.peer_route_physical_side,
@@ -2115,23 +2135,92 @@ export class AtlasService {
           WHERE a.id=$1 AND a.asset_type='segment' AND c.core_number=$2`, [segmentId, number]);
         const asset = rows[0];
         if (!asset) return null;
-        const config = asset.attributes?.__tubeConfig ?? globalConfig ?? readTubeConfig({});
+        const config = readTubeConfig(asset.attributes ?? {});
+        const mancore = mancorePortRecord(asset.attributes ?? {},config,number);
+        const physical = (asset.connections as (TraceCoreNode["connections"][number] & {
+          closureMancore?: unknown; peerAttributes?: Record<string, unknown>;
+        })[]).map(({ closureMancore, peerAttributes, ...edge }) => {
+          if (!closureMancore || !peerAttributes || !edge.peerCoreNumber || !mancore?.segment) return edge;
+          const peerConfig = readTubeConfig(peerAttributes);
+          const peer = mancorePortRecord(peerAttributes, peerConfig, edge.peerCoreNumber);
+          if (!peer?.segment) return edge;
+          const spliceLoss = measuredSpliceLoss({ __mancore: closureMancore },
+            { segment: mancore.segment, number, config },
+            { segment: peer.segment, number: edge.peerCoreNumber, config: peerConfig },
+            mancore.circuitId ?? circuitId);
+          return { ...edge, spliceLoss };
+        });
+        const patchedCircuit = [...new Set(physical.flatMap(connection => connection.portPatch?.circuitId ? [connection.portPatch.circuitId] : []))];
+        const ftth = asset.attributes?.__mancore?.kind === "ftth";
+        const uplink = ftth ? await readOltUplink(client, uplinkAssetKey(segmentId, asset.attributes), number) : null;
+        const imported = (Array.isArray(asset.attributes?.__mancoreImportedEdges) ? asset.attributes.__mancoreImportedEdges : []) as
+          (TraceCoreNode["connections"][number] & { number: number })[];
+        const candidates = imported.filter(edge => edge.number === number);
+        const { rows: blocked } = candidates.length ? await client.query<{ id: string }>(`
+          SELECT edge.id FROM jsonb_to_recordset($1::jsonb) AS edge(
+            id text,side text,"nodeAssetId" text,"routePhysicalSide" text,"peerAssetId" text,"peerCoreNumber" integer,
+            "peerSide" text,"peerRoutePhysicalSide" text)
+          WHERE EXISTS (SELECT 1 FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id
+            WHERE ((c.id=$2 AND e.side=edge.side AND (e.side<>'R' OR
+              (e.node_asset_id=edge."nodeAssetId" AND (e.route_physical_side IS NULL OR e.route_physical_side=edge."routePhysicalSide"))))
+              OR (c.asset_id=edge."peerAssetId" AND c.core_number=edge."peerCoreNumber" AND e.side=edge."peerSide" AND
+                (e.side<>'R' OR (e.node_asset_id=edge."nodeAssetId" AND
+                  (e.route_physical_side IS NULL OR e.route_physical_side=edge."peerRoutePhysicalSide"))))))`,
+          [JSON.stringify(candidates),asset.coreId]) : {rows:[]};
+        const blockedIds = new Set(blocked.map(edge => edge.id));
+        const uplinkConnection = uplink ? [{
+          id: `olt:${segmentId}:${number}`, side: uplink.side, connectionType: "device_port" as const,
+          nodeAssetId: uplink.otbKey, nodeAssetName: `${uplink.otbName} · Port ${uplink.otbPort} → ${uplink.splitter} / ${uplink.output} → ${uplink.olt} / PON ${uplink.pon}`,
+          portReference: uplink.otbPort, verificationStatus: "confirmed", reciprocalRecorded: true,
+        }] : [];
         return { ...asset, config, ...tubeReference(number, config),
-          connections: asset.connections } as TraceCoreNode;
+          circuitId: mancore?.circuitId ?? (patchedCircuit.length === 1 ? patchedCircuit[0] : undefined),
+          origin: ftth ? mancore?.reference : undefined,
+          mancoreKind: asset.attributes?.__mancore?.kind,
+          uplink,
+          wholesale: asset.attributes?.__mancore?.kind === "wholesale" ?
+            {nodeA:mancore?.nodeA,nodeB:mancore?.nodeB,otbA:mancore?.otbA,otbB:mancore?.otbB} : undefined,
+          attenuation: mancore?.attenuation,
+          connections: [...physical.filter(edge => !uplink || edge.side !== uplink.side || edge.connectionType !== "device_port"),
+            ...candidates.filter(edge => !blockedIds.has(edge.id) && edge.side !== uplink?.side),
+            ...uplinkConnection,...await traceSplitterConnections(client,asset.coreId,upstream)] } as TraceCoreNode;
       };
       const root = await loadCore(assetId, coreNumber);
       if (!root) throw new NotFoundException("Core pada kabel tidak ditemukan.");
-      return buildCoreTrace(root, loadCore, { states: 100, hops: 20 });
+      if (upstream && root.wholesale) throw new BadRequestException("Trace balik ini khusus jalur FTTH.");
+      const odpPorts = upstream ? (await traceSplitterConnections(client,root.coreId,false,true))
+        .filter(edge => edge.splitter?.kind === "odp" && edge.splitter.port != null) : [];
+      const selectedPort = odpPorts.find(edge => edge.id === odpPort);
+      if (odpPort && !selectedPort) throw new BadRequestException("Port ODP tidak tercatat pada core ini.");
+      const { rows: [asset] } = await client.query("SELECT attributes FROM network_assets WHERE id=$1",[assetId]);
+      const { rows: coreRows } = await client.query<{ number: number; circuitIds: string[] }>(`
+        SELECT c.core_number AS number, COALESCE(array_agg(DISTINCT e.port_patch->>'circuitId')
+          FILTER (WHERE e.port_patch ? 'circuitId'),'{}') AS "circuitIds"
+        FROM network_cores c LEFT JOIN network_core_end_connections e ON e.core_id=c.id
+        WHERE c.asset_id=$1 GROUP BY c.core_number ORDER BY c.core_number
+      `,[assetId]);
+      const config = readTubeConfig(asset.attributes ?? {});
+      const circuits = coreRows.flatMap(row => {
+        const kmz = mancorePortRecord(asset.attributes,config,row.number)?.circuitId;
+        return [...new Set([...(kmz ? [kmz] : []),...row.circuitIds])].map(id => ({id,coreNumber:row.number}));
+      });
+      const activeCircuit = circuitId?.trim() || root.circuitId;
+      if (activeCircuit && !circuits.some(item => item.coreNumber === coreNumber && item.id.toUpperCase() === activeCircuit.toUpperCase())) {
+        throw new BadRequestException("Circuit tidak tercatat pada core yang dipilih.");
+      }
+      const result = await buildCoreTrace(root,loadCore,{states:100,hops:20},
+        {circuitId:activeCircuit,startSide:startSide as "A" | "B" | undefined,upstream,odpPort:selectedPort});
+      return { ...result,circuitId:activeCircuit ?? null,circuits,
+        odpPorts: odpPorts.map(edge => ({ id: edge.id, name: edge.nodeAssetName, splitter: edge.splitter!.number, port: edge.splitter!.port })) };
     });
   }
 
-  async getTubeTemplate() {
-    const { rows } = await this.db.query("SELECT value FROM app_settings WHERE key='tube_config'");
-    return rows[0]?.value ?? { coresPerTube: 12, colors: tubeColors, confirmed: false };
+  getTubeTemplate() {
+    return mancoreTubeConfig;
   }
 
-  async configureGlobalTubeTemplate(input: Record<string, unknown>, userId: string) {
-    return configureGlobalTubes(this.db, input, userId);
+  listWholesaleCircuits() {
+    return this.db.transaction(listWholesaleCircuits);
   }
 
   async configureCoreTubes(assetId: string, input: Record<string, unknown>, userId: string) {
@@ -2193,6 +2282,30 @@ export class AtlasService {
 
   saveCoreCorridor(assetId: string, actorId: string, body: unknown) {
     return this.db.transaction(client => saveCoreCorridor(client, assetId, actorId, body));
+  }
+
+  getOdcSplitters(feederId: string, odcId: string) {
+    return this.db.transaction(client => getOdcSplitters(client, feederId, odcId));
+  }
+
+  saveOdcSplitters(feederId: string, odcId: string, actorId: string, body: unknown) {
+    return this.db.transaction(client => saveOdcSplitters(client, feederId, odcId, actorId, body));
+  }
+
+  getOdpSplitters(cableId: string, odpId: string) {
+    return this.db.transaction(client => getOdpSplitters(client, cableId, odpId));
+  }
+
+  getOltUplink(assetId: string, coreNumber: number) {
+    return this.db.transaction(client => getOltUplink(client, assetId, coreNumber));
+  }
+
+  saveOltUplink(assetId: string, coreNumber: number, actorId: string, body: unknown) {
+    return this.db.transaction(client => saveOltUplink(client, assetId, coreNumber, actorId, body));
+  }
+
+  saveOdpSplitters(cableId: string, odpId: string, actorId: string, body: unknown) {
+    return this.db.transaction(client => saveOdpSplitters(client, cableId, odpId, actorId, body));
   }
 
   async listCoreRouteNodes(assetId: string) {
@@ -2344,12 +2457,10 @@ export class AtlasService {
         existing.peer_side AS "existingPeerSide",existing.connection_group_id AS "connectionGroupId",
         connectedCore.asset_id AS "connectedSegmentId",connectedCore.core_number AS "connectedCoreNumber",
         existing.peer_side AS "connectedSide",existing.peer_route_measure_m AS "connectedRouteMeasureM",
-        COALESCE((SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=peerPosition.segment_id),
-          (SELECT value FROM app_settings WHERE key='tube_config')) AS "peerConfig",
+        (SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=peerPosition.segment_id) AS "peerConfig",
         (SELECT core_revision FROM network_assets WHERE id=peerPosition.segment_id) AS "peerRevision",
         (SELECT COALESCE(NULLIF(NULLIF(btrim(attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(attributes->>'ID Aset'),''),'-'),name) FROM network_assets WHERE id=connectedCore.asset_id) AS "connectedSegmentName",
-        COALESCE((SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=connectedCore.asset_id),
-          (SELECT value FROM app_settings WHERE key='tube_config')) AS "connectedConfig",
+        (SELECT attributes->'__tubeConfig' FROM network_assets WHERE id=connectedCore.asset_id) AS "connectedConfig",
         COALESCE((SELECT jsonb_agg(booking) FROM (
           SELECT b.id AS "bookingId",b.customer,bs.status FROM booking_core_sections bs JOIN bookings b ON b.id=bs.booking_id
             WHERE bs.core_id IN (peerCore.id,connectedCore.id) AND bs.status IN ('Booked','Used')

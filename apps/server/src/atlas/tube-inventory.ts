@@ -5,6 +5,7 @@ import type { Database } from "../database/database";
 
 export const tubeColors = ["Biru", "Oranye", "Hijau", "Cokelat", "Abu-abu", "Putih", "Merah", "Hitam", "Kuning", "Ungu", "Merah muda", "Toska"];
 export type TubeConfig = { coresPerTube: number; colors: string[]; confirmed: boolean };
+export const mancoreTubeConfig: TubeConfig = { coresPerTube: 12, colors: tubeColors, confirmed: true };
 export type CoreEditOptions = {
   expectedRevision?: number;
   finalize?: boolean;
@@ -20,7 +21,7 @@ export function readTubeConfig(attributes: Record<string, unknown>): TubeConfig 
       Array.isArray(saved.colors) && saved.colors.length && saved.colors.every(color => typeof color === "string" && color.trim())) {
     return saved;
   }
-  return { coresPerTube: 12, colors: tubeColors, confirmed: false };
+  return mancoreTubeConfig;
 }
 
 export function tubeReference(coreNumber: number, config: TubeConfig) {
@@ -36,22 +37,20 @@ export function tubeReference(coreNumber: number, config: TubeConfig) {
 }
 
 export async function inventory(client: PoolClient, assetId: string) {
-  const { rows: globalRows } = await client.query("SELECT value FROM app_settings WHERE key='tube_config'");
-  const globalConfig = (globalRows[0]?.value ?? { coresPerTube: 12, colors: tubeColors, confirmed: false }) as TubeConfig;
   const { rows } = await client.query(
     `SELECT id,name,total_cores AS "totalCores",attributes,core_revision AS revision,
       ST_AsGeoJSON(geometry)::json AS geometry,ST_Length(geometry::geography) AS "lengthMeters"
      FROM network_assets WHERE id=$1 AND asset_type='segment' FOR SHARE`, [assetId]);
   const asset = rows[0];
   if (!asset) throw new NotFoundException("Kabel tidak ditemukan.");
-  const config = (asset.attributes?.__tubeConfig as TubeConfig | undefined) ?? globalConfig;
+  const config = readTubeConfig(asset.attributes ?? {});
   const { rows: cores } = await client.query(
     `SELECT c.id,c.core_number AS "coreNumber",s.status,c.status AS "inventoryStatus",
       COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'id',e.id,'side',e.side,'nodeAssetId',e.node_asset_id,'nodeAssetName',n.name,
         'longitude',ST_X(n.geometry),'latitude',ST_Y(n.geometry),
-        'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,
-        'connectionType',e.connection_type,'portReference',e.port_reference,
+        'routeMeasureM',e.route_measure_m,'routePhysicalSide',e.route_physical_side,'closureAction',e.closure_action,
+        'connectionType',e.connection_type,'portReference',e.port_reference,'portPatch',e.port_patch,
         'connectionGroupId',e.connection_group_id,'verificationStatus',e.verification_status,
         'peerSegmentId',p.asset_id,'peerSegmentName',COALESCE(NULLIF(NULLIF(btrim(pa.attributes->>'ID_Aset'),''),'-'),NULLIF(NULLIF(btrim(pa.attributes->>'ID Aset'),''),'-'),pa.name),'peerCoreNumber',p.core_number,
         'peerSide',e.peer_side,'peerRouteMeasureM',e.peer_route_measure_m,
@@ -112,23 +111,6 @@ export async function configureTubes(db: Database, assetId: string, input: Recor
     await audit(client, userId, "CABLE_TUBES_CONFIGURED", "ASSET", assetId, config);
     return { saved: true };
   });
-}
-
-export async function configureGlobalTubes(db: Database, input: Record<string, unknown>, userId: string) {
-  const colors = input.colors;
-  const coresPerTube = Number(input.coresPerTube);
-  if (!Number.isInteger(coresPerTube) || coresPerTube < 1 || coresPerTube > 144 ||
-      !Array.isArray(colors) || !colors.length || colors.length > 144 ||
-      colors.some(color => typeof color !== "string" || !color.trim() || color.length > 40) ||
-      new Set(colors.map(color => color.trim().toLowerCase())).size !== colors.length ||
-      input.confirmed !== true) throw new BadRequestException("Periksa susunan tube global.");
-  const config = { coresPerTube, colors: colors.map(color => color.trim()), confirmed: true };
-  await db.transaction(async client => {
-    await client.query(`INSERT INTO app_settings(key,value) VALUES('tube_config',$1::jsonb)
-      ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`, [JSON.stringify(config)]);
-    await audit(client, userId, "GLOBAL_TUBE_CONFIGURED", "SETTING", "tube_config", config);
-  });
-  return config;
 }
 
 export async function markInspected(db: Database, assetId: string, input: { coreNumbers?: number[]; expectedRevision?: number }, userId: string) {
