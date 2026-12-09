@@ -5,7 +5,9 @@ export type CoreConnection = {
   longitude?: number; latitude?: number; routeMeasureM?: number | null;
   routePhysicalSide?: "toward_A" | "toward_B" | null;
   connectionType: "termination" | "device_port" | "splice";
+  closureAction?: string | null;
   portReference?: string | null; connectionGroupId?: string; verificationStatus?: string;
+  portPatch?: { kind: "terminate" | "spare" | "wholesale" | "dedicated"; port: string; outputPort?: string; circuitId?: string } | null;
   peerSegmentId?: string; peerSegmentName?: string; peerCoreNumber?: number;
   peerSide?: "A" | "B" | "R"; peerRouteMeasureM?: number;
   peerRoutePhysicalSide?: "toward_A" | "toward_B" | null; peerReference?: string;
