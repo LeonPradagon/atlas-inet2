@@ -1,6 +1,5 @@
 import { notify } from "../../components/Snackbar";
 import { CableInventoryPanel } from "./CableInventoryPanel";
-import { GlobalTubeTemplate } from "./GlobalTubeTemplate";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type {
@@ -27,6 +26,9 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TablePagination } from "../../components/TablePagination";
 import { DetailTable } from "../../components/DetailTable";
+import { MancoreDialog, type MancoreFilter, type MancoreUsage } from "./MancoreDialog";
+import { CoreSegmentMap } from "./CoreSegmentMap";
+import { WholesaleCircuitList, type CircuitTrack } from "./WholesaleCircuitList";
 import { PageHeader } from "../../components/PageHeader";
 import {
   api,
@@ -46,6 +48,7 @@ import {
   cableLengthMeters,
   legendStyle,
   loadNetworkMapIcons,
+  networkDeviceIconSize,
 } from "./networkMap";
 import { registerSatelliteTiles } from "./satelliteTiles";
 import { assetDetailTitle } from "./assetDetailTitle";
@@ -650,7 +653,7 @@ function networkAssetKind(asset: NetworkAsset) {
 }
 function sortCables(a: NetworkAsset, b: NetworkAsset) {
   const priority = (asset: NetworkAsset) =>
-    isCoreUsageVerified(asset) ? (asset.idleCores > 0 ? 0 : 1) : 2;
+    asset.idleCores > 0 ? 0 : 1;
   return priority(a) - priority(b) || a.name.localeCompare(b.name, "id-ID");
 }
 function SegmentCoreSummary({
@@ -666,7 +669,6 @@ function SegmentCoreSummary({
   if (!asset.totalCores) {
     return <small className="segment-core-empty">Core belum diisi</small>;
   }
-  const verified = isCoreUsageVerified(asset);
   return (
     <span
       className={`segment-core-summary${inline ? " segment-core-summary-inline" : ""}`}
@@ -678,37 +680,10 @@ function SegmentCoreSummary({
       <span className="core-booked">
         {asset.bookedCores.toLocaleString("id-ID")} dibooking
       </span>
-      {verified && (
-        <span className="core-available">
+      <span className="core-available">
           {asset.idleCores.toLocaleString("id-ID")} tersedia
         </span>
-      )}
     </span>
-  );
-}
-function isCoreUsageVerified(asset: NetworkAsset) {
-  const verification = asset.attributes?.__coreUsageVerification;
-    if (verification && typeof verification === "object" &&
-        (verification as Record<string, unknown>).reviewRequired === true) return false;
-  return (
-    asset.source === "managed" ||
-    (verification &&
-      typeof verification === "object" &&
-      (verification as Record<string, unknown>).verified === true) ||
-    asset.attributes?.__coreUsageVerified === true
-  );
-}
-function VerificationStatus({ asset }: { asset: NetworkAsset }) {
-  if (asset.assetType !== "segment") {
-    return null;
-  }
-  const verified = isCoreUsageVerified(asset);
-  return (
-    <small
-      className={`segment-verification-status ms-2 ${verified ? "text-success" : "text-warning"}`}
-    >
-      {verified ? "Kapasitas Terverifikasi" : "Kapasitas Belum Terverifikasi"}
-    </small>
   );
 }
 type SurveyMapRecord = {
@@ -790,7 +765,38 @@ function createSurveyMapPopup(
 function isMapMarkerClickTarget(target: EventTarget | null) {
   return target instanceof Element && target.closest(".maplibregl-marker") !== null;
 }
+function CableMancoreSummary({ id, total, booked }: { id: string; total: number; booked: number }) {
+  const query = useQuery({
+    queryKey: ["mancore-usage", id],
+    queryFn: ({ signal }) => api<MancoreUsage[]>(`/assets/${encodeURIComponent(id)}/mancore-usage`, { signal }),
+  });
+  const cores = new Map<string, Set<string>>();
+  for (const row of query.data ?? []) {
+    if (!row.atlasStatus) continue;
+    const key = JSON.stringify([row.tube,row.core]);
+    const status = cores.get(key) ?? new Set<string>();
+    status.add(row.atlasStatus);
+    cores.set(key,status);
+  }
+  const statuses = [...cores.values()];
+  const idle = statuses.filter(status => status.size === 1 && status.has("Idle")).length;
+  const used = statuses.filter(status => status.size === 1 && status.has("Used")).length;
+  const mixed = statuses.filter(status => status.size > 1).length;
+  return <>
+    <section aria-label="Ringkasan pemakaian Mancore" className="segment-capacity-summary">
+      <div className="capacity-stat"><span>Total kabel</span><b>{total}<small>core</small></b></div>
+      <div className="capacity-stat is-used"><span>Terpakai</span><b>{query.data ? used : "—"}<small>core</small></b></div>
+      <div className="capacity-stat has-bookings"><span>Dibooking</span><b>{booked}<small>core</small></b></div>
+      <div className="capacity-stat is-available"><span>Idle</span><b>{query.data ? idle : "—"}<small>core</small></b></div>
+    </section>
+    {mixed > 0 && <p className="small mb-1">{mixed} core dengan status berbeda per ruas.</p>}
+    {query.isError && <p className="small" role="alert">Pemakaian Mancore gagal dimuat.</p>}
+  </>;
+}
+
 export function MapPage() {
+  const [wholesaleList, setWholesaleList] = useState(false);
+  const [wholesaleTrace, setWholesaleTrace] = useState<{ circuit: string; track: CircuitTrack }>();
   const proposalSurveys = useQuery({
     queryKey: ["surveys"],
     queryFn: () =>
@@ -1089,6 +1095,7 @@ export function MapPage() {
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
   const [assetPopup, setAssetPopup] = useState<NetworkAsset | null>(null);
+  const [mancoreView, setMancoreView] = useState<{ id: string; filter: MancoreFilter }>();
   const [assetChoices, setAssetChoices] = useState<NetworkAsset[] | null>(null);
   const [assetChoiceSearch, setAssetChoiceSearch] = useState("");
   const visibleAssetChoices = assetChoices?.filter((asset) => {
@@ -1348,6 +1355,8 @@ export function MapPage() {
   ]);
   const selectedSegment =
     cableDetail && selectedAsset?.assetType === "segment" ? selectedAsset : undefined;
+  const hasCableMancore = selectedSegment?.source === "kml" &&
+    ["ftth","wholesale"].includes(String((selectedSegment.attributes?.__mancore as { kind?: string } | undefined)?.kind));
   const activeCableTab = cableTab && cableTab.id === selectedSegment?.id
     ? cableTab.tab
     : linkedCableId && linkedCableId === selectedSegment?.id && !returnBookingId ? "details" : "tube";
@@ -1572,13 +1581,9 @@ export function MapPage() {
     item.assetType === "segment" &&
     (cableFamilyFilter === "all" || cableFamily(item) === cableFamilyFilter) &&
     (cableStatusFilter === "all" ||
-      (cableStatusFilter === "verified" && isCoreUsageVerified(item)) ||
-      (cableStatusFilter === "unverified" && !isCoreUsageVerified(item)) ||
       (cableStatusFilter === "available" &&
-        isCoreUsageVerified(item) &&
         item.idleCores > 0) ||
       (cableStatusFilter === "unavailable" &&
-        isCoreUsageVerified(item) &&
         item.idleCores <= 0));
   const filteredSegments = networkSegments
     .filter(
@@ -1947,30 +1952,7 @@ export function MapPage() {
             ["image", ["get", "fallbackIconImageId"]],
             ["image", ["get", "atlasIconId"]],
           ],
-          "icon-size": [
-            "case",
-            ["all", ["has", "iconImageId"], ["!=", ["get", "iconImageId"], ""]],
-            ["get", "legendIconScale"],
-            ["all", ["has", "atlasIconId"], ["!=", ["get", "atlasIconId"], ""]],
-            [
-              "match",
-              ["get", "iconCategory"],
-              "POLE",
-              0.62,
-              "OLT",
-              0.8,
-              "ODC",
-              0.8,
-              "ODP",
-              0.8,
-              0.8,
-            ],
-            [
-              "min",
-              ["max", ["*", ["coalesce", ["get", "iconScale"], 1], 0.9], 0.9],
-              1,
-            ],
-          ],
+          "icon-size": networkDeviceIconSize,
           "icon-anchor": ["get", "iconAnchor"],
           "icon-offset": ["get", "iconOffset"],
           "icon-allow-overlap": true,
@@ -2631,6 +2613,7 @@ export function MapPage() {
         folderPaths: string[];
         firstId?: string;
         importId: string;
+        mancore?: { matched: number; issues: { assetId: string; code: string }[] };
       };
     }[] = [];
     const errors: string[] = [];
@@ -2646,6 +2629,7 @@ export function MapPage() {
             folderPaths: string[];
             firstId?: string;
             importId: string;
+            mancore?: { matched: number; issues: { assetId: string; code: string }[] };
           }>("/assets/import", { method: "POST", data: form });
           imported.push({ file, response });
           packageIds = [...new Set([...packageIds, response.importId])];
@@ -2731,7 +2715,21 @@ export function MapPage() {
         setFileError(`${message} ${errors.join(", ")}`);
         notify(message, "error");
       } else {
-        notify(`${imported.length} file jaringan berhasil diimpor.`);
+        const summaries = imported.flatMap(({ response }) => response.mancore ? [response.mancore] : []);
+        const matched = summaries.reduce((count, item) => count + item.matched, 0);
+        const issues = summaries.flatMap(item => item.issues);
+        notify(`${imported.length} file jaringan berhasil diimpor.${matched ? ` Mancore terbaca untuk ${matched} aset.` : ""}`);
+        if (issues.length) {
+          const labels: Record<string, string> = {
+            duplicate_asset_id: "ID Aset duplikat",
+            broken_all_link: "tautan Semua Core putus",
+            broken_idle_link: "tautan Idle Core putus",
+            invalid_all_table: "tabel Semua Core tidak valid",
+            idle_count_mismatch: "angka Idle berbeda dari tabel",
+          };
+          const examples = issues.slice(0, 3).map(issue => `${issue.assetId}: ${labels[issue.code] ?? issue.code}`);
+          setFileError(`${issues.length} catatan impor Mancore. ${examples.join(" · ")}`);
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "File tidak dapat dibaca.";
@@ -3080,6 +3078,14 @@ export function MapPage() {
         subtitle="Jelajahi aset, impor data jaringan, dan rencanakan jalur kabel mengikuti jalan."
         title="Peta jaringan"
       />
+      <button type="button" className="btn btn-outline-primary mb-3" onClick={() => setWholesaleList(true)}>
+        Circuit List Wholesale
+      </button>
+      {wholesaleList && !wholesaleTrace && <WholesaleCircuitList onClose={() => setWholesaleList(false)}
+        onTrace={(circuit, track) => setWholesaleTrace({ circuit, track })} />}
+      {wholesaleTrace && <CoreSegmentMap assetId={wholesaleTrace.track.assetId} initialCore={wholesaleTrace.track.coreNumber}
+        initialCircuit={wholesaleTrace.circuit} initialSide={wholesaleTrace.track.startSide}
+        admin={user?.role === "ADMIN"} onClose={() => setWholesaleTrace(undefined)} />}
       <div className="map-layout">
         <section
           aria-busy={
@@ -3820,6 +3826,12 @@ export function MapPage() {
                   entry[1] !== null &&
                   (assetPopup.source === "kml" || entry[1] !== "")
               );
+              const mancore = attributes.__mancoreSummary as { total: number; idle: number } | undefined;
+              const assetCode = String(attributes.ID_Aset ?? attributes["ID Aset"] ?? assetDetailTitle(assetPopup));
+              const popupFields = mancore
+                ? [["Jumlah Core", mancore.total], ["Idle Core", mancore.idle], ...fields.filter(([label]) =>
+                    !/^(jumlah|idle)[\s_-]*core$/iu.test(label.trim()))] as Array<[string, unknown]>
+                : fields;
               return (
                 <div
                   aria-label="Detail aset"
@@ -3850,12 +3862,25 @@ export function MapPage() {
                   <DetailTable
                     className="map-asset-popup-table"
                     label="Atribut detail aset"
-                    rows={fields.map(([label, value], index) => ({
+                    rows={popupFields.map(([label, value], index) => ({
                       key: String(index),
                       label,
-                      value: String(value),
+                      value: mancore && (label === "Jumlah Core" || label === "Idle Core") ? (
+                        <span className="d-inline-flex flex-wrap align-items-center gap-2">
+                          {String(value)}
+                          <button type="button" className="btn btn-link btn-sm p-0"
+                            aria-label={label === "Idle Core" ? "Lihat detail Idle Core" : "Lihat detail Semua Core"}
+                            onClick={() => setMancoreView({ id: assetPopup.id, filter: label === "Idle Core" ? "idle" : "all" })}>
+                            Lihat detail
+                          </button>
+                        </span>
+                      ) : String(value),
                     }))}
                   />
+                  {mancoreView?.id === assetPopup.id && mancore && (
+                    <MancoreDialog id={assetPopup.id} assetCode={assetCode} initialFilter={mancoreView.filter}
+                      cable={assetPopup.assetType === "segment"} admin={user?.role === "ADMIN"} onClose={() => setMancoreView(undefined)} />
+                  )}
                   {assetPopup.source === "kml" &&
                     assetPopup.assetType === "segment" && (
                       <div className="border-top small mt-3 pt-2">
@@ -3893,7 +3918,6 @@ export function MapPage() {
               bukti sambungan.
             </div>
           )}
-        <GlobalTubeTemplate admin={user?.role === "ADMIN"} />
         <aside className="map-sidebar">
           <div className="map-tools">
             <div className="map-search">
@@ -3977,8 +4001,6 @@ export function MapPage() {
                       value={cableStatusFilter}
                     >
                       <option value="all">Semua status</option>
-                      <option value="verified">Terverifikasi</option>
-                      <option value="unverified">Belum terverifikasi</option>
                       <option value="available">Tersedia</option>
                       <option value="unavailable">Tidak tersedia</option>
                     </select>
@@ -4264,7 +4286,6 @@ export function MapPage() {
                         <span className="segment-name" title={assetDetailTitle(segment)}>
                           {assetDetailTitle(segment)}
                         </span>
-                        <VerificationStatus asset={segment} />
                       </b>
                       <small>{segment.area || "Segmen jaringan"}</small>
                       <SegmentCoreSummary asset={segment} />
@@ -4313,7 +4334,6 @@ export function MapPage() {
                               >
                                 {assetDetailTitle(segment)}
                               </span>
-                              <VerificationStatus asset={segment} />
                             </b>
                             <small>
                               {segment.attributes?.routeType === "FEEDER"
@@ -4341,7 +4361,6 @@ export function MapPage() {
                         <span className="segment-name" title={assetDetailTitle(line)}>
                           {assetDetailTitle(line)}
                         </span>
-                        <VerificationStatus asset={line} />
                       </span>
                       <small>
                         {line.assetType === "segment"
@@ -4408,9 +4427,6 @@ export function MapPage() {
             {selectedAsset && (
               <div className="segment-detail-heading">
                 <h3>{selectedName}</h3>
-                {selectedSegment && (
-                  <VerificationStatus asset={selectedSegment} />
-                )}
               </div>
             )}
             {selectedSegment ? (
@@ -4419,7 +4435,10 @@ export function MapPage() {
                   {selectedSegment.area || "Area belum dicantumkan"},{" "}
                   {selectedSegment.cableType || "Jenis kabel belum dicantumkan"}
                 </p>
-                <section
+                {hasCableMancore
+                  ? <CableMancoreSummary id={selectedSegment.id} total={selectedSegment.totalCores}
+                      booked={selectedSegment.bookedCores} />
+                  : <section
                   aria-label="Ringkasan kapasitas kabel"
                   className="segment-capacity-summary"
                 >
@@ -4445,19 +4464,15 @@ export function MapPage() {
                     </b>
                   </div>
                   <div
-                    className={`capacity-stat ${isCoreUsageVerified(selectedSegment) ? "is-available" : "is-unverified"}`}
+                    className="capacity-stat is-available"
                   >
                     <span>Tersedia</span>
-                    {isCoreUsageVerified(selectedSegment) ? (
-                      <b>
+                    <b>
                         {selectedSegment.idleCores}
                         <small>core</small>
                       </b>
-                    ) : (
-                      <b className="capacity-unverified">Belum diverifikasi</b>
-                    )}
                   </div>
-                </section>
+                </section>}
                 <div className="map-cable-tabs mb-2" role="tablist" aria-label="Detail kabel">
                   {(["tube", "details"] as const).map((tab) => (
                     <button
@@ -4478,7 +4493,7 @@ export function MapPage() {
                       tabIndex={activeCableTab === tab ? 0 : -1}
                       type="button"
                     >
-                      {tab === "tube" ? "Tube & Core" : "Detail kabel"}
+                      {tab === "tube" ? "Mancore" : "Detail kabel"}
                     </button>
                   ))}
                 </div>
