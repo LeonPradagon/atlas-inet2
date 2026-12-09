@@ -1,9 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
-import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import ExcelJS from "exceljs";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { readKmzMancore } from "./kmz-mancore";
+import { matchKmzDirectInput, type KmzDirectInputCandidate, kmzBackboneReference, matchKmzBackboneInput, type BackboneInputCandidate, type KmzOutputBranch, kmzFeederReference, matchKmzMancoreTopology, matchKmzBranchTap, matchKmzSplitterOutputs,
+  type SplitterEvidenceCable, type SplitterInputCandidate } from "./kmz-mancore-topology";
 import JSZip from "jszip";
 import { Database } from "../database/database";
+import { audit } from "../database/audit";
+import { importMancoreUsage, mancoreUsageRows, readMancoreSections, resolveMancoreUsageRows } from "./mancore-usage";
+import { matchesMancoreCore } from "../atlas/core-port";
+import { readTubeConfig } from "../atlas/tube-inventory";
 
 type KmlGeometry =
   | { type: "Point"; coordinates: number[] }
@@ -493,7 +500,8 @@ function relativeArchiveIconPath(kmlDirectory: string, href: string) {
 export function parseKml(
   xml: string,
   file: string,
-  resolveIcon?: (href: string) => string | undefined
+  resolveIcon?: (href: string) => string | undefined,
+  reportMancore?: (result: { matched: number; issues: ReturnType<typeof readKmzMancore>["issues"] }) => void
 ): NetworkFeature[] {
   if (XMLValidator.validate(xml) !== true) {
     throw new BadRequestException({ message: "Isi KML tidak valid." });
@@ -524,7 +532,26 @@ export function parseKml(
   }
 
   const features: NetworkFeature[] = [];
-  for (const [index, entry] of placemarks(document).entries()) {
+  const entries = placemarks(document);
+  const metadata = entries.map(({ node, folders }) => {
+    const values = new Map(descendants(node, "Data").flatMap(data => {
+      if (!data || typeof data !== "object") return [];
+      const name = String((data as Record<string, unknown>)["@_name"] ?? "");
+      return [[name, text(data, "value")] as const];
+    }));
+    const balloon = descendants(node, "BalloonStyle")[0];
+    return {
+      id: String((node as Record<string, unknown>)["@_id"] ?? ""),
+      assetId: values.get("ID_Aset") || values.get("ID Aset"),
+      idle: values.get("Idle_Core") ?? values.get("Idle Core"),
+      balloon: text(balloon, "text") ?? text(node, "description") ?? "",
+      inMancoreFolder: folders.some(folder => folder.trim().toUpperCase() === "MANCORE"),
+    };
+  });
+  const mancore = readKmzMancore(metadata);
+  reportMancore?.({ matched: mancore.tables.size, issues: mancore.issues });
+  for (const [index, entry] of entries.entries()) {
+    if (mancore.details.has(metadata[index])) continue;
     const placemark = entry.node;
     const parts = geometries(placemark);
     if (!parts.length) {
@@ -608,6 +635,11 @@ export function parseKml(
         (part.type === "GeometryCollection" &&
           part.geometries.some((item) => item.type === "LineString"))
     );
+    const mancoreTable = mancore.tables.get(metadata[index]);
+    if (mancoreTable) {
+      properties.__mancore = mancoreTable;
+      properties.__mancoreSummary = { total: mancoreTable.total, idle: mancoreTable.idle };
+    }
     features.push({
       assetType: hasLine ? "segment" : "asset",
       fields: featureFields(properties),
@@ -656,6 +688,324 @@ const countFtthFolders = (features: NetworkFeature[]) =>
 @Injectable()
 export class NetworkImportService {
   constructor(@Inject(Database) private readonly db: Database) {}
+
+  async getMancoreUsage(assetId: string) {
+    const { rows: [asset] } = await this.db.query<{ attributes: Record<string, unknown>; asset_type: string }>(
+      "SELECT attributes, asset_type FROM network_assets WHERE id=$1 AND source='kml'", [assetId]
+    );
+    if (!asset) throw new NotFoundException("Aset KMZ tidak ditemukan.");
+    const entries = await resolveMancoreUsageRows(this.db, asset.attributes, asset.asset_type);
+    const { rows } = await this.db.query<{
+      core_key: string; initial_status: string; kmz_status: string; atlas_status: string;
+    }>("SELECT * FROM mancore_usage WHERE core_key=ANY($1::text[])", [entries.flatMap(row => row.key ? [row.key] : [])]);
+    const byKey = new Map(rows.map(row => [row.core_key, row]));
+    const sections = await readMancoreSections(this.db, [...byKey.keys()]);
+    const ftth = (asset.attributes.__mancore as { kind?: string } | undefined)?.kind === "ftth" && asset.asset_type === "segment";
+    const { rows: notes } = ftth ? await this.db.query<{ number: number; remark: string }>(`
+      SELECT core.core_number AS number, CASE
+        WHEN e.closure_action='cut' THEN 'Core diputus · ' || node.name ||
+          CASE e.route_physical_side WHEN 'toward_A' THEN ' · sisi A' WHEN 'toward_B' THEN ' · sisi B' ELSE '' END
+        ELSE CASE e.side WHEN 'R' THEN 'Tap ke ' ELSE 'Tap dari ' END ||
+          COALESCE(NULLIF(peer.attributes->>'ID_Aset',''),NULLIF(peer.attributes->>'ID Aset',''),peer.name) ||
+          ' · Core ' || peer_core.core_number || ' · ' || node.name END AS remark
+      FROM network_core_end_connections e JOIN network_cores core ON core.id=e.core_id
+      JOIN network_assets node ON node.id=e.node_asset_id
+      LEFT JOIN network_cores peer_core ON peer_core.id=e.peer_core_id
+      LEFT JOIN network_assets peer ON peer.id=peer_core.asset_id
+      WHERE core.asset_id=$1 AND e.closure_action IN ('tap','tap-cut','cut')
+      ORDER BY e.id`, [assetId]) : { rows: [] };
+    const config = readTubeConfig(asset.attributes);
+    const importedMatches = asset.attributes.__mancoreMatches as Record<number,{ state: string; span?: string }> | undefined;
+    const ftthTable = ftth ? asset.attributes.__mancore as { headers: string[]; rows: string[][] } : undefined;
+    const odcColumn = ftthTable?.headers.findIndex(header => header.trim().toUpperCase() === "ODC ID") ?? -1;
+    const targets = ftthTable?.rows.map(row => row[odcColumn]?.trim().toUpperCase()) ?? [];
+    const targetIds = [...new Set(targets.filter(id => id && id !== "-"))];
+    const { rows: locations } = targetIds.length ? await this.db.query<{ code: string; meters: number | null; coordinates: [number, number]; appearance: NonNullable<SplitterInputCandidate["odcAppearance"]> }>(`
+      SELECT upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset'))) AS code,
+        CASE WHEN ST_IsSimple(c.geometry) AND ST_DWithin(c.geometry::geography,n.geometry::geography,5)
+          THEN round(ST_LineLocatePoint(c.geometry,n.geometry)*ST_Length(c.geometry::geography)) END AS meters,
+        jsonb_build_array(ST_X(n.geometry), ST_Y(n.geometry)) AS coordinates,
+        jsonb_build_object('name',n.name,'totalCores',n.total_cores,'attributes',
+          n.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS appearance
+      FROM network_assets c JOIN network_assets n
+        ON n.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+      WHERE c.id=$1 AND GeometryType(c.geometry)='LINESTRING' AND GeometryType(n.geometry)='POINT'
+        AND upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset')))=ANY($2::text[])`,
+    [assetId,targetIds]) : { rows: [] };
+    const uniqueTargets = targetIds.filter(id => locations.filter(location => location.code === id).length === 1);
+    const { rows: outputCables } = uniqueTargets.length ? await this.db.query<SplitterEvidenceCable>(`
+      SELECT upper(btrim(COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset'))) AS code,
+        upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset'))) AS odc,
+        d.attributes->'__mancore' AS "table",
+        ST_AsGeoJSON(d.geometry)::jsonb AS geometry,
+        jsonb_build_object('name',d.name,'totalCores',d.total_cores,'attributes',
+          d.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS appearance,
+        CASE WHEN ST_IsSimple(d.geometry) AND measures.odc <> measures.tap AND
+          (ST_DWithin(d.geometry::geography,ST_StartPoint(c.geometry)::geography,5) <>
+           ST_DWithin(d.geometry::geography,ST_EndPoint(c.geometry)::geography,5))
+          THEN ST_AsGeoJSON(ST_LineSubstring(d.geometry,LEAST(measures.odc,measures.tap),
+            GREATEST(measures.odc,measures.tap)))::jsonb END AS "tapGeometry",
+        ARRAY(SELECT jsonb_build_array(ST_X(endpoint.point),ST_Y(endpoint.point))
+          FROM (VALUES (ST_StartPoint(c.geometry)),(ST_EndPoint(c.geometry))) AS endpoint(point)
+          WHERE ST_DWithin(d.geometry::geography,endpoint.point::geography,5)) AS "tapEnds",
+        ARRAY(SELECT jsonb_build_object('names',ARRAY[p.name,p.odp,p.attributes->>'Name Old',p.attributes->>'Name_Old',
+          p.attributes->>'ID Aset',p.attributes->>'ID_Aset'],
+          'coordinates',jsonb_build_array(ST_X(p.geometry),ST_Y(p.geometry)),
+          'nearSelected',ST_DWithin(c.geometry::geography,p.geometry::geography,5),
+          'nearCable',ST_DWithin(d.geometry::geography,p.geometry::geography,10),
+          'appearance',jsonb_build_object('name',p.name,'totalCores',p.total_cores,'attributes',
+            p.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges'))
+          FROM network_assets p WHERE p.attributes->>'__atlasImportId'=d.attributes->>'__atlasImportId'
+          AND GeometryType(p.geometry)='POINT'
+          AND concat_ws(' ',p.name,p.odp,p.attributes->>'Perangkat',p.attributes->>'folderPath') ILIKE '%ODP%'
+          AND lower(COALESCE(p.attributes->>'styleUrl','')) <> '#s_mancore_hidden') AS destinations
+      FROM network_assets c
+      JOIN network_assets n ON n.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId' AND GeometryType(n.geometry)='POINT'
+      JOIN network_assets d ON d.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND d.asset_type='segment' AND d.attributes->'__mancore'->>'kind'='ftth'
+      CROSS JOIN LATERAL (SELECT ST_LineLocatePoint(d.geometry,n.geometry) AS odc,
+        ST_LineLocatePoint(d.geometry,CASE WHEN ST_DWithin(d.geometry::geography,ST_StartPoint(c.geometry)::geography,5)
+          THEN ST_StartPoint(c.geometry) ELSE ST_EndPoint(c.geometry) END) AS tap
+        WHERE GeometryType(d.geometry)='LINESTRING') measures
+      WHERE c.id=$1 AND upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset')))=ANY($2::text[])
+        AND GeometryType(d.geometry)='LINESTRING'
+        AND ST_DWithin(d.geometry::geography,n.geometry::geography,5)
+        AND (ST_DWithin(ST_StartPoint(d.geometry)::geography,n.geometry::geography,5) <>
+             ST_DWithin(ST_EndPoint(d.geometry)::geography,n.geometry::geography,5))
+        AND NULLIF(btrim(COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset')),'') NOT IN ('-')`,
+    [assetId,uniqueTargets]) : { rows: [] };
+    const outputIds = [...new Set(outputCables.map(cable => cable.code))];
+    const { rows: outputBranches } = outputIds.length ? await this.db.query<KmzOutputBranch>(`
+      SELECT upper(btrim(COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset'))) AS parent,
+        upper(btrim(COALESCE(b.attributes->>'ID_Aset',b.attributes->>'ID Aset'))) AS code,
+        COALESCE(b.attributes->>'Name_Old',b.attributes->>'Name Old',b.name) AS name,
+        b.attributes->'__mancore' AS "table", ST_AsGeoJSON(b.geometry)::jsonb AS geometry,
+        jsonb_build_object('name',b.name,'totalCores',b.total_cores,'attributes',
+          b.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS appearance,
+        ARRAY(SELECT jsonb_build_array(ST_X(endpoint.point),ST_Y(endpoint.point))
+          FROM (VALUES (ST_StartPoint(b.geometry)),(ST_EndPoint(b.geometry))) AS endpoint(point)
+          WHERE ST_DWithin(d.geometry::geography,endpoint.point::geography,5)) AS "tapEnds",
+        ARRAY(SELECT jsonb_build_object(
+          'names',ARRAY[p.name,p.odp,p.attributes->>'Name Old',p.attributes->>'Name_Old'],
+          'coordinates',jsonb_build_array(ST_X(p.geometry),ST_Y(p.geometry)),
+          'nearSelected',true,
+          'appearance',jsonb_build_object('name',p.name,'totalCores',p.total_cores,'attributes',
+            p.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges'))
+          FROM network_assets p WHERE p.attributes->>'__atlasImportId'=b.attributes->>'__atlasImportId'
+          AND GeometryType(p.geometry)='POINT'
+          AND concat_ws(' ',p.name,p.odp,p.attributes->>'Perangkat',p.attributes->>'folderPath') ILIKE '%ODP%'
+          AND lower(COALESCE(p.attributes->>'styleUrl','')) <> '#s_mancore_hidden'
+          AND ST_DWithin(b.geometry::geography,p.geometry::geography,5)) AS destinations
+      FROM network_assets c
+      JOIN network_assets d ON d.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND GeometryType(d.geometry)='LINESTRING'
+      JOIN network_assets b ON b.id<>d.id AND b.attributes->>'__atlasImportId'=d.attributes->>'__atlasImportId'
+        AND GeometryType(b.geometry)='LINESTRING' AND b.attributes->'__mancore'->>'kind'='ftth'
+      WHERE c.id=$1 AND upper(btrim(COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset')))=ANY($2::text[])
+        AND NULLIF(btrim(COALESCE(b.attributes->>'ID_Aset',b.attributes->>'ID Aset')),'') NOT IN ('-')
+        AND (b.attributes->'__mancore'->'rows')::text ILIKE '%tap dari%'
+    `, [assetId, outputIds]) : { rows: [] };
+    const remarkColumn = ftthTable?.headers.findIndex(header => header.trim().toUpperCase() === "REMARK") ?? -1;
+    const refs = ftthTable?.rows.flatMap(row => {
+      const ref = kmzFeederReference(row[remarkColumn]?.trim().toUpperCase());
+      return ref ? [ref] : [];
+    }) ?? [];
+    const { rows: inputCandidates } = refs.length && uniqueTargets.length ? await this.db.query<SplitterInputCandidate>(`
+      SELECT j.attributes->>'ID_Aset' AS closure,
+        COALESCE(j.attributes->>'Name_Old',j.attributes->>'Name Old',j.name) AS "closureName",
+        d.attributes->>'ID_Aset' AS cable, COALESCE(d.attributes->>'Name_Old',d.attributes->>'Name Old',d.name) AS "cableName",
+        upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset'))) AS odc,
+        d.attributes->'__mancore' AS "feederTable", n.attributes->'__mancore' AS "odcTable",
+        jsonb_build_array(ST_X(j.geometry),ST_Y(j.geometry)) AS "closureCoordinates",
+        jsonb_build_array(ST_X(n.geometry),ST_Y(n.geometry)) AS "odcCoordinates",
+        ST_AsGeoJSON(d.geometry)::jsonb AS "feederGeometry",
+        jsonb_build_object('name',d.name,'totalCores',d.total_cores,'attributes',d.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS "feederAppearance",
+        jsonb_build_object('name',j.name,'totalCores',j.total_cores,'attributes',j.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS "closureAppearance",
+        jsonb_build_object('name',n.name,'totalCores',n.total_cores,'attributes',n.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS "odcAppearance",
+        ST_Distance(c.geometry::geography,j.geometry::geography) AS "backboneGap",
+        LEAST(ST_Distance(ST_StartPoint(c.geometry)::geography,j.geometry::geography),
+          ST_Distance(ST_EndPoint(c.geometry)::geography,j.geometry::geography)) AS "backboneEndGap",
+        LEAST(dist.ja,dist.jb) AS "feederGap", LEAST(dist.na,dist.nb) AS "odcGap"
+      FROM network_assets c
+      JOIN network_assets j ON j.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND GeometryType(j.geometry)='POINT'
+        AND upper(btrim(COALESCE(j.attributes->>'Name_Old',j.attributes->>'Name Old',j.name)))=ANY($2::text[])
+      JOIN network_assets n ON n.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND GeometryType(n.geometry)='POINT' AND n.attributes->'__mancore'->>'kind'='ftth'
+        AND upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset')))=ANY($3::text[])
+      JOIN network_assets d ON d.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND d.id<>c.id AND d.asset_type='segment' AND GeometryType(d.geometry)='LINESTRING'
+        AND d.attributes->'__mancore'->>'kind'='ftth'
+        AND upper(btrim(COALESCE(d.attributes->>'Name_Old',d.attributes->>'Name Old',d.name)))=ANY($4::text[])
+      CROSS JOIN LATERAL (SELECT
+        ST_Distance(ST_StartPoint(d.geometry)::geography,j.geometry::geography) AS ja,
+        ST_Distance(ST_EndPoint(d.geometry)::geography,j.geometry::geography) AS jb,
+        ST_Distance(ST_StartPoint(d.geometry)::geography,n.geometry::geography) AS na,
+        ST_Distance(ST_EndPoint(d.geometry)::geography,n.geometry::geography) AS nb) dist
+      WHERE c.id=$1 AND GeometryType(c.geometry)='LINESTRING'
+        AND NULLIF(btrim(d.attributes->>'ID_Aset'),'') IS NOT NULL
+        AND abs(dist.ja-dist.jb)>0.1 AND abs(dist.na-dist.nb)>0.1
+        AND (dist.ja<dist.jb)<>(dist.na<dist.nb)`,
+    [assetId,[...new Set(refs.map(ref=>ref.closure))],uniqueTargets,[...new Set(refs.map(ref=>ref.feeder))]]) : { rows: [] };
+    const backboneNames = [...new Set(ftthTable?.rows.flatMap(row => {
+      const name = kmzBackboneReference(row[remarkColumn]);
+      return name ? [name] : [];
+    }) ?? [])];
+    const { rows: backboneCandidates } = backboneNames.length && uniqueTargets.length
+      ? await this.db.query<BackboneInputCandidate>(`
+        SELECT COALESCE(c.attributes->>'ID_Aset',c.attributes->>'ID Aset') AS source,
+          COALESCE(d.attributes->>'Name_Old',d.attributes->>'Name Old',d.name) AS name,
+          COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset') AS cable,
+          upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset'))) AS odc,
+          d.attributes->'__mancore' AS "table", n.attributes->'__mancore' AS "odcTable",
+          ST_AsGeoJSON(ST_LineSubstring(d.geometry, LEAST(entry.measure, target.measure),
+            GREATEST(entry.measure, target.measure)))::jsonb AS geometry,
+          jsonb_build_object('name',d.name,'totalCores',d.total_cores,'attributes',
+            d.attributes - '__mancore' - '__mancoreMatches' - '__mancoreImportedEdges') AS appearance,
+          jsonb_build_array(ST_X(entry.point), ST_Y(entry.point)) AS entry,
+          entry.gap, ST_Distance(d.geometry::geography,n.geometry::geography) AS "odcGap"
+        FROM network_assets c
+        JOIN network_assets d ON d.id<>c.id AND d.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+          AND GeometryType(d.geometry)='LINESTRING' AND d.attributes->'__mancore'->>'kind'='ftth'
+        JOIN network_assets n ON n.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+          AND GeometryType(n.geometry)='POINT' AND n.attributes->'__mancore'->>'kind'='ftth'
+        CROSS JOIN LATERAL (
+          SELECT q.point, ST_Distance(d.geometry::geography,q.point::geography) AS gap,
+            ST_LineLocatePoint(d.geometry,q.point) AS measure, count(*) OVER () AS candidates
+          FROM (VALUES (ST_StartPoint(c.geometry)),(ST_EndPoint(c.geometry))) AS q(point)
+          WHERE ST_DWithin(d.geometry::geography,q.point::geography,10)
+        ) entry
+        CROSS JOIN LATERAL (SELECT ST_LineLocatePoint(d.geometry,n.geometry) AS measure) target
+        WHERE c.id=$1 AND GeometryType(c.geometry)='LINESTRING' AND ST_IsSimple(d.geometry)
+          AND upper(btrim(COALESCE(d.attributes->>'Name_Old',d.attributes->>'Name Old',d.name)))=ANY($2::text[])
+          AND upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset')))=ANY($3::text[])
+          AND entry.candidates=1 AND entry.measure<>target.measure
+          AND ST_DWithin(d.geometry::geography,n.geometry::geography,10)
+      `, [assetId, backboneNames, uniqueTargets]) : { rows: [] };
+    const { rows: directCandidates } = uniqueTargets.length ? await this.db.query<KmzDirectInputCandidate>(`
+      SELECT upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset'))) AS odc,
+        n.attributes->'__mancore' AS "odcTable",
+        upper(btrim(COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset'))) AS cable,
+        COALESCE(d.attributes->>'Name_Old',d.attributes->>'Name Old',d.name) AS "cableName",
+        d.attributes->'__mancore' AS "cableTable",
+        ARRAY(SELECT jsonb_build_object('name',COALESCE(j.attributes->>'Name_Old',j.attributes->>'Name Old',j.name),
+          'table',j.attributes->'__mancore')
+          FROM network_assets j WHERE j.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+          AND GeometryType(j.geometry)='POINT' AND j.attributes->'__mancore'->>'kind'='ftth'
+          AND (j.attributes->'__mancore'->'rows')::text ILIKE '%splice di%') AS closures,
+        ST_Distance(d.geometry::geography,n.geometry::geography) AS "geometryGap",
+        LEAST(ST_Distance(ST_StartPoint(d.geometry)::geography,n.geometry::geography),
+          ST_Distance(ST_EndPoint(d.geometry)::geography,n.geometry::geography)) AS "endGap"
+      FROM network_assets c
+      JOIN network_assets n ON n.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND GeometryType(n.geometry)='POINT' AND n.attributes->'__mancore'->>'kind'='ftth'
+      JOIN network_assets d ON d.attributes->>'__atlasImportId'=c.attributes->>'__atlasImportId'
+        AND GeometryType(d.geometry)='LINESTRING' AND d.attributes->'__mancore'->>'kind'='ftth'
+      WHERE c.id=$1 AND upper(btrim(COALESCE(n.attributes->>'ID_Aset',n.attributes->>'ID Aset')))=ANY($2::text[])
+        AND NULLIF(btrim(COALESCE(d.attributes->>'ID_Aset',d.attributes->>'ID Aset')),'') NOT IN ('-')
+        AND ST_DWithin(d.geometry::geography,n.geometry::geography,10)
+    `, [assetId, uniqueTargets]) : { rows: [] };
+    return entries.flatMap(({ key, index, status, tube, core, span }) => {
+      const saved = key ? byKey.get(key) : undefined;
+      const resolvedSpan = span ?? importedMatches?.[index]?.span;
+      const target = targets[index];
+      const candidates = target && target !== "-" ? locations.filter(location => location.code === target) : [];
+      const locationHint = resolvedSpan ? undefined
+        : candidates.length > 1 ? `Ada beberapa aset untuk tujuan ODC ${target}`
+        : candidates[0]?.meters != null ? `ODC ${target} dekat jalur pada ±${candidates[0].meters} m dari ujung A. Batas ruas belum tercatat.`
+        : candidates.length === 1 ? `ODC ${target} ditemukan di KMZ. Jalur dari core ini ke ODC belum lengkap.`
+        : target && target !== "-" ? `ODC ${target} tercatat di Mancore. Aset tujuan belum ditemukan di paket ini.`
+        : undefined;
+      const tap = ftthTable && matchKmzBranchTap(ftthTable, ftthTable.rows[index], outputCables,
+        String(asset.attributes.Name_Old ?? asset.attributes["Name Old"] ?? ""));
+      const parent = tap?.state === "matched" ? outputCables.find(cable => cable.code === tap.parent && cable.odc === target) : undefined;
+      const parentRows = parent?.table.rows.filter(cells => {
+        const fields = new Map(parent.table.headers.map((header, i) => [header.trim().toUpperCase(), cells[i]?.trim().toUpperCase()]));
+        return fields.get("ODP 1") === (tap?.state === "matched" ? tap.odp : undefined) &&
+          Number.parseInt(fields.get("TUBE") ?? "", 10) === (tap?.state === "matched" ? tap.parentTube : undefined) &&
+          Number.parseInt(fields.get("CORE") ?? "", 10) === (tap?.state === "matched" ? tap.parentCore : undefined);
+      }) ?? [];
+      const sourceTable = parent && parentRows.length === 1 ? parent.table : ftthTable;
+      const sourceRow = parent && parentRows.length === 1 ? parentRows[0] : ftthTable?.rows[index];
+      const evidence = sourceTable && sourceRow && candidates.length === 1
+        ? matchKmzSplitterOutputs(sourceTable, sourceRow, outputCables, inputCandidates,
+          String(asset.attributes.Name_Old ?? asset.attributes["Name Old"] ?? ""), outputBranches,
+          parent && parentRows.length === 1 ? parent.code
+            : String(asset.attributes.ID_Aset ?? asset.attributes["ID Aset"] ?? "").trim().toUpperCase())
+        : undefined;
+      const backboneInput = evidence && ftthTable &&
+        matchKmzBackboneInput(ftthTable, ftthTable.rows[index], backboneCandidates);
+      const directInput = evidence && sourceTable && sourceRow &&
+        matchKmzDirectInput(sourceTable, sourceRow, evidence.splitter, directCandidates);
+      const row = {
+        index,
+        tapEvidence: tap?.state === "matched" && candidates.length === 1 ? {
+          ...tap, odc: { code: target, coordinates: candidates[0].coordinates, appearance: candidates[0].appearance },
+        } : tap,
+        tube,
+        core,
+        span: resolvedSpan,
+        locationHint: tap ? tap.state === "matched"
+          ? tap.tap ? "Tap ke kabel distribusi cocok dari KMZ." : tap.positionAmbiguous
+            ? "Pasangan core cocok. Ada beberapa kandidat posisi tap." : "Pasangan core cocok. Posisi tap belum pasti."
+          : tap.state === "ambiguous" ? "Ada beberapa kandidat pasangan tap." : "Pasangan tap belum diketahui."
+          : evidence?.input.state === "matched" ? "Jalur ke ODC lewat feeder cocok dari Mancore KMZ."
+          : backboneInput?.state === "matched" ? "Jalur ke ODC lewat backbone induk cocok dari Mancore KMZ."
+          : backboneInput?.state === "ambiguous" ? "Ada beberapa kandidat backbone induk dari KMZ."
+          : importedMatches?.[index]?.state === "ambiguous" ? "Ada beberapa kandidat pasangan atau ruas dari KMZ." : locationHint,
+        splitterEvidence: evidence ? {
+          ...evidence,
+          backboneInput,
+          directInput,
+          odcLocation: { coordinates: candidates[0].coordinates, appearance: candidates[0].appearance },
+        } : undefined,
+        remarks: notes.filter(note => matchesMancoreCore({ tube, core }, config, note.number)).map(note => note.remark),
+        reviewRequired: !span && !importedMatches?.[index]?.span,
+        canEdit: Boolean(key),
+        initialStatus: saved?.initial_status ?? status,
+        kmzStatus: saved?.kmz_status ?? status,
+        atlasStatus: saved?.atlas_status ?? status,
+      };
+      const parts = sections.filter(part => part.core_key === key);
+      return parts.length ? parts.map(part => ({ ...row, span: part.span_label, section: part.usage_key, locationHint: undefined,
+        startMeters: part.start_m, endMeters: part.end_m,
+        reviewRequired: false, atlasStatus: part.atlas_status, disconnected: part.disconnected })) : [row];
+    });
+  }
+
+  async setMancoreUsage(assetId: string, index: number, status: unknown, expectedStatus: unknown, actorId: string, section?: unknown) {
+    if (!Number.isInteger(index) || index < 0 || (status !== "Used" && status !== "Idle") ||
+      (section !== undefined && (typeof section !== "string" || section.length > 1024))) {
+      throw new BadRequestException("Baris dan status Mancore tidak valid.");
+    }
+    await this.db.transaction(async client => {
+      const { rows: [asset] } = await client.query<{ attributes: Record<string, unknown>; asset_type: string }>(
+        "SELECT attributes, asset_type FROM network_assets WHERE id=$1 AND source='kml' FOR SHARE", [assetId]
+      );
+      if (!asset) throw new NotFoundException("Aset KMZ tidak ditemukan.");
+      const entry = (await resolveMancoreUsageRows(client, asset.attributes, asset.asset_type))[index];
+      if (!entry?.key) throw new ConflictException("Identitas core atau ruas perlu ditinjau.");
+      await client.query(
+        `INSERT INTO mancore_usage(core_key,initial_status,kmz_status,atlas_status)
+         VALUES($1,$2,$2,$2) ON CONFLICT(core_key) DO NOTHING`, [entry.key, entry.status]
+      );
+      await client.query("SELECT core_key FROM mancore_usage WHERE core_key=$1 FOR UPDATE", [entry.key]);
+      const sections = await readMancoreSections(client, [entry.key]);
+      const selected = sections.find(part => part.usage_key === section);
+      if (!selected && (section !== undefined || sections.length)) throw new ConflictException("Pilih ruas terbaru sebelum mencatat pemakaian.");
+      const key = selected?.usage_key ?? entry.key;
+      const { rows: [current] } = await client.query<{ atlas_status: string }>(
+        "SELECT atlas_status FROM mancore_usage WHERE core_key=$1 FOR UPDATE", [key]
+      );
+      if (current.atlas_status !== expectedStatus) throw new ConflictException("Status Mancore sudah berubah. Muat ulang sebelum menyimpan.");
+      if (current.atlas_status === status) return;
+      await client.query("UPDATE mancore_usage SET atlas_status=$2 WHERE core_key=$1", [key, status]);
+      await audit(client, actorId, "MANCORE_USAGE_CHANGED", "MANCORE", assetId, {
+        coreKey: key, previous: current.atlas_status, status,
+      });
+    });
+    return this.getMancoreUsage(assetId);
+  }
 
   async importNetwork(
     file: { originalname: string; buffer: Buffer },
@@ -739,19 +1089,41 @@ export class NetworkImportService {
       xml = file.buffer.toString("utf8");
     }
 
+    let mancoreReport = { matched: 0, issues: [] as ReturnType<typeof readKmzMancore>["issues"],
+      topology: undefined as Awaited<ReturnType<typeof matchKmzMancoreTopology>> | undefined };
     const features = parseKml(
       xml,
       file.originalname.replace(/\.(kml|kmz)$/iu, ""),
-      resolveKmzIcon
+      resolveKmzIcon,
+      result => { Object.assign(mancoreReport,result); }
     );
     const importId = randomUUID();
     const batchSize = 250;
     await this.db.transaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('atlas_kmz_import'))");
       if (replaceExistingKml) {
+        const { rows: mancoreAssets } = await client.query(
+          "SELECT 1 FROM network_assets WHERE source='kml' AND attributes ? '__mancore' LIMIT 1"
+        );
+        if (mancoreAssets.length) throw new ConflictException("Gunakan impor tambahan untuk mempertahankan aset dan catatan Mancore lama.");
         const { rows: mappings } = await client.query(`SELECT m.id FROM network_core_mappings m JOIN network_assets n ON n.id=m.node_asset_id JOIN network_cores a ON a.id=m.core_a_id JOIN network_assets ca ON ca.id=a.asset_id LEFT JOIN network_cores b ON b.id=m.core_b_id LEFT JOIN network_assets cb ON cb.id=b.asset_id WHERE n.source='kml' OR ca.source='kml' OR cb.source='kml' LIMIT 1`);
         if (mappings.length) throw new ConflictException({ message: "Data KMZ tidak dapat diganti karena masih memiliki catatan sambungan core. Tinjau dan hapus catatan terkait terlebih dahulu." });
         await client.query("DELETE FROM network_assets WHERE source='kml'");
         await client.query("DELETE FROM network_kml_icons");
+      }
+      const incomingUsage = features.flatMap(feature => mancoreUsageRows(feature.properties, feature.assetType));
+      if (incomingUsage.some(entry => entry.key || entry.pendingKey)) {
+        const assetCodes = [...new Set(features.flatMap(feature => {
+          const code = feature.properties.ID_Aset ?? feature.properties["ID Aset"];
+          return feature.properties.__mancore && typeof code === "string" ? [code.trim().toUpperCase()] : [];
+        }))];
+        const { rows: existing } = await client.query<{ attributes: Record<string, unknown>; asset_type: string }>(
+          `SELECT attributes, asset_type FROM network_assets
+           WHERE source='kml' AND attributes ? '__mancore'
+             AND upper(trim(coalesce(attributes->>'ID_Aset',attributes->>'ID Aset')))=ANY($1::text[])
+           ORDER BY created_at DESC, id DESC`, [assetCodes]
+        );
+        await importMancoreUsage(client, existing.flatMap(asset => mancoreUsageRows(asset.attributes, asset.asset_type)), true);
       }
       for (const icon of kmzIcons.values()) {
         await client.query(
@@ -801,6 +1173,8 @@ export class NetworkImportService {
           [payload]
         );
       }
+      await importMancoreUsage(client, incomingUsage);
+      if (mancoreReport.matched) mancoreReport.topology = await matchKmzMancoreTopology(client,importId);
       await client.query(
         `INSERT INTO audit_logs(actor_id,action,entity_type,entity_id,details)
         VALUES($1,'NETWORK_IMPORTED','NETWORK_IMPORT',$2,$3::jsonb)`,
@@ -813,6 +1187,7 @@ export class NetworkImportService {
             ftthFolderCount: countFtthFolders(features),
             importedCount: features.length,
             replacesExisting: replaceExistingKml,
+            mancore: mancoreReport,
             segmentCount: features.filter(
               (feature) => feature.assetType === "segment"
             ).length,
@@ -850,6 +1225,7 @@ export class NetworkImportService {
       ftthFolderCount: countFtthFolders(features),
       importedCount: features.length,
       importId,
+      mancore: mancoreReport,
       segmentCount: features.filter(
         (feature) => feature.assetType === "segment"
       ).length,
