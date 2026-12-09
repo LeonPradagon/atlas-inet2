@@ -1,8 +1,34 @@
+import type { SymbolLayerSpecification } from "maplibre-gl";
 import type { Feature, Geometry } from "geojson";
 import { type Map as MapLibreMap, Popup } from "maplibre-gl";
 import { api, type NetworkAsset } from "../../lib/api";
 import { kmzLegend } from "./kmzLegend";
 import { assetDetailTitle } from "./assetDetailTitle";
+
+export const networkDeviceIconSize: NonNullable<SymbolLayerSpecification["layout"]>["icon-size"] = [
+  "case",
+  ["all", ["has", "iconImageId"], ["!=", ["get", "iconImageId"], ""]],
+  ["get", "legendIconScale"],
+  ["all", ["has", "atlasIconId"], ["!=", ["get", "atlasIconId"], ""]],
+  [
+    "match",
+    ["get", "iconCategory"],
+    "POLE",
+    0.62,
+    "OLT",
+    0.8,
+    "ODC",
+    0.8,
+    "ODP",
+    0.8,
+    0.8,
+  ],
+  [
+    "min",
+    ["max", ["*", ["coalesce", ["get", "iconScale"], 1], 0.9], 0.9],
+    1,
+  ],
+];
 
 type MapAssetAppearance = Pick<NetworkAsset,
   "id" | "name" | "area" | "assetType" | "source" | "cableType" | "totalCores" |

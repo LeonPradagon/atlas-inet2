@@ -1,6 +1,7 @@
+// Urutan warna pada legend Mancore FTTH dan Wholesale.
 export const defaultTubeColors = ["Biru", "Oranye", "Hijau", "Cokelat", "Abu-abu", "Putih", "Merah", "Hitam", "Kuning", "Ungu", "Merah muda", "Toska"];
 export type TubeConfig = { coresPerTube: number; colors: string[]; confirmed: boolean };
-export const defaultTubeConfig: TubeConfig = { coresPerTube: 12, colors: defaultTubeColors, confirmed: false };
+export const defaultTubeConfig: TubeConfig = { coresPerTube: 12, colors: defaultTubeColors, confirmed: true };
 export function coreReference(number: number, config = defaultTubeConfig) {
   const index = Math.floor((number - 1) / config.coresPerTube);
   const group = Math.floor(index / config.colors.length) + 1;

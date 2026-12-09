@@ -7,6 +7,9 @@ import { api, ApiError, postJson } from "../../lib/api";
 import { coreReference, readableAssetName } from "../../lib/core-reference";
 import type { CableInventory } from "./cableInventoryTypes";
 import { Numbers, Tubes } from "./CoreNumberPicker";
+import { OdcSplitterEditor } from "./OdcSplitterEditor";
+import { OdpSplitterEditor } from "./OdpSplitterEditor";
+import { OltUplinkEditor } from "./OltUplinkEditor";
 import { clipLineByDistance } from "./traceGeometry";
 import { addAtlasMapIcons, addNetworkAssetLayers, assetFeatures, loadNetworkMapIcons } from "./networkMap";
 
@@ -14,6 +17,7 @@ type Point = {
   key: string; id: string; name: string; meters: number; longitude: number; latitude: number; required: boolean;
   terminationStatus: keyof typeof terminationLabels;
   attributes?: Record<string, unknown>; source?: "managed" | "kml" | "xlsx";
+  portDevice?: { kind: "OTB" | "ODC" | "POP"; capacity: number | null } | null;
 };
 const terminationLabels = {
   termination: "Terminasi",
@@ -24,16 +28,74 @@ const terminationLabels = {
 const junctionLabel = (point: Point, index: number) =>
   `${point.terminationStatus === "termination" ? "T" : "S"}${index}`;
 type Direction = "toward_A" | "toward_B";
+const closureLabels = {
+  splice: "Splice",
+  "pass-through": "Pass-through",
+  cut: "Cut",
+  divert: "Cut + alihkan",
+  repair: "Perbaikan FO Cut",
+  tap: "Tap FTTH tanpa closure",
+  "tap-cut": "Tap FTTH + cut hilir",
+  jumper: "Jumper FO Cut Wholesale",
+};
+type ClosureAction = keyof typeof closureLabels;
+const isClosurePoint = (point: Point) => [point.attributes?.Perangkat, point.attributes?.assetKind]
+  .some(value => typeof value === "string" && value.trim().toLowerCase() === "closure");
+type PortChoice = { kind: "terminate" | "spare" | "wholesale" | "dedicated"; port: string; outputPort?: string; circuitId?: string; capacity?: number; outputCapacity?: number };
+function portReference(value = "") {
+  const match = value.trim().match(/^(?:(.+?)\s*:\s*)?(\d+)$/u);
+  return match ? `${match[1] ? match[1].trim().toUpperCase().replace(/[ _]+/gu, "-") + ":" : ""}${Number(match[2])}` : value.trim();
+}
+
+function PortFields({ point, choice, onChange }: { point: Point; choice: PortChoice; onChange: (choice: PortChoice) => void }) {
+  const shared = choice.kind === "dedicated";
+  const patch = choice.kind === "wholesale";
+  const knownCapacity = point.portDevice?.capacity;
+  return <div className="d-flex flex-wrap gap-2 my-2">
+    <label className="form-label mb-0">{shared ? "Port ODC" : patch ? "Port masuk" : "Port terminasi"}
+      <input className="form-control form-control-sm" value={choice.port}
+        placeholder={point.portDevice?.kind === "POP" ? "OTB-1:5" : "Nomor port"}
+        onChange={event => onChange({ ...choice, port: event.target.value })} />
+    </label>
+    {!knownCapacity && <label className="form-label mb-0">{patch ? "Kapasitas port masuk" : "Kapasitas port perangkat"}
+      <input className="form-control form-control-sm" type="number" min={1} max={4096} value={choice.capacity ?? ""}
+        onChange={event => onChange({ ...choice, capacity: event.target.valueAsNumber || undefined })} />
+    </label>}
+    {patch && <>
+      <label className="form-label mb-0">Port keluar
+        <input className="form-control form-control-sm" value={choice.outputPort ?? ""}
+          placeholder={point.portDevice?.kind === "POP" ? "OTB-2:5" : "Nomor port"}
+          onChange={event => onChange({ ...choice, outputPort: event.target.value })} />
+      </label>
+      {!knownCapacity && <label className="form-label mb-0">Kapasitas port keluar
+        <input className="form-control form-control-sm" type="number" min={1} max={4096} value={choice.outputCapacity ?? ""}
+          onChange={event => onChange({ ...choice, outputCapacity: event.target.valueAsNumber || undefined })} />
+      </label>}
+      <label className="form-label mb-0">Circuit ID yang diteruskan
+        <input className="form-control form-control-sm" maxLength={100} value={choice.circuitId ?? ""}
+          onChange={event => onChange({ ...choice, circuitId: event.target.value })} />
+      </label>
+    </>}
+    {knownCapacity && <small className="w-100 text-body-secondary">Kapasitas perangkat {knownCapacity} port</small>}
+  </div>;
+}
 type Connection = {
   coreNumber: number; side: string; pointId: string; direction: Direction | null; groupId: string;
   type: string; peerName: string | null; peerNumber: number | null; peerId: string | null;
   confirmed: boolean; meters: number | null; peerSide: string | null; peerMeters: number | null; peerDirection: Direction | null;
+  closureAction?: ClosureAction | null;
+  portReference?: string | null;
+  portPatch?: PortChoice | null;
 };
 type Corridor = {
   revision: number; points: Point[]; cores: { number: number; available: boolean }[];
   allocations: { number: number; start: number; end: number }[]; records: Connection[];
 };
-type RouteCable = Corridor & { id: string; name: string; geometry: GeoJSON.LineString; config: CableInventory["config"] };
+type RouteCable = Corridor & {
+  id: string; name: string; geometry: GeoJSON.LineString; config: CableInventory["config"];
+  mancoreKind?: string;
+  portReferences?: { coreNumber: number; olt?: string; ratio?: string; pon?: string; otbType?: string; otbPort?: string }[];
+};
 type RouteSpan = { cableId: string; from: Point; to: Point };
 type RoutePlan = { id: string; cables: RouteCable[]; spans: RouteSpan[] };
 type NearbyCable = { id: string; name: string; attributes?: CableInventory["attributes"]; geometry: GeoJSON.LineString | null };
@@ -382,7 +444,8 @@ function CorridorMap({ inventory, points, route, plan, nearby, onPoint, onCable,
   </div>;
 }
 
-export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSaved, onOriginNameChange }: {
+export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onDirty, onSaved, onOriginNameChange }: {
+  coreNumber: number;
   inventory: CableInventory; admin: boolean; onCancel: () => void; onDirty: (dirty: boolean) => void;
   onSaved: () => Promise<void>;
   onOriginNameChange: (name?: string) => void;
@@ -398,6 +461,18 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
   const [lanes, setLanes] = useState(1);
   const [choices, setChoices] = useState<Record<number, number[]>>({});
   const [confirmed, setConfirmed] = useState(false);
+  const [closureMode, setClosureMode] = useState(false);
+  const [splitterMode, setSplitterMode] = useState(false);
+  const [splitterDirty, setSplitterDirty] = useState(false);
+  const [portMode, setPortMode] = useState(false);
+  const [portChoices, setPortChoices] = useState<Record<string, PortChoice | null>>({});
+  const [closureChoices, setClosureChoices] = useState<Record<string, ClosureAction>>({});
+  const [downstreamId, setDownstreamId] = useState("");
+  const downstream = useQuery({
+    queryKey: ["core-corridor", downstreamId],
+    queryFn: () => api<Corridor>(`/assets/${encodeURIComponent(downstreamId)}/cores/corridor`),
+    enabled: Boolean(downstreamId),
+  });
   const spanControls = useRef(new Map<number, HTMLElement>());
   const [reviewRevision, setReviewRevision] = useState<string>();
   const query = useQuery({
@@ -444,14 +519,37 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
   ], [originPoints, originId, destinationId, destinationPoints]);
   const mapPoints = useMemo(() => [...new Map([...points, ...route].map(point => [point.key, point])).values()], [points, route]);
   const numbers = Array.from({ length: lanes }, (_, index) => index);
-  const spanChoices = spans.map(({ index }) => numbers.map(lane => choices[index]?.[lane] ?? 0));
+  const spanChoices = spans.map(({ index }) => numbers.map(lane => choices[index]?.[lane] ??
+    (index === 0 && lane === 0 && originId === inventory.id ? coreNumber : 0)));
+  const actionOptions = spans.slice(0, -1).map((span, index): ClosureAction[] => {
+    const next = spans[index + 1];
+    const different = span.cableId !== next.cableId;
+    const both = (kind: string) => cableById.get(span.cableId)?.mancoreKind === kind && cableById.get(next.cableId)?.mancoreKind === kind;
+    if (isClosurePoint(span.to)) {
+      return different
+        ? ["splice", "divert", ...(both("wholesale") && !span.to.key.startsWith("R:") && !next.from.key.startsWith("R:") ? ["jumper" as const] : [])]
+        : ["splice", "pass-through", "cut", "repair"];
+    }
+    return different && both("ftth") && span.to.key.startsWith("R:") && !next.from.key.startsWith("R:") ? ["tap", "tap-cut"] : [];
+  });
+  const canRecordClosure = actionOptions.some(options => options.length > 0);
+  const editingClosure = closureMode && canRecordClosure;
+  const canRecordPorts = Boolean(spans.at(-1)?.to.portDevice || spans.slice(0, -1).some(span => span.to.portDevice));
+  const editingPorts = portMode && canRecordPorts;
+  const choosePort = (key: string, choice: PortChoice | null) => {
+    setPortChoices(previous => ({ ...previous, [key]: choice }));
+    setConfirmed(false);
+  };
+  const portComplete = (point: Point, choice: PortChoice) => Boolean(choice.port.trim() &&
+    (point.portDevice?.capacity || choice.capacity) && (choice.kind !== "wholesale" ||
+      (choice.outputPort?.trim() && choice.circuitId?.trim() && (point.portDevice?.capacity || choice.outputCapacity))));
   const validCore = (index: number, number: number) => {
     const { from, to, cableId } = spans[index];
     const data = cableById.get(cableId);
-    if (!data?.cores.some(core => core.number === number && core.available)) return false;
+    if (!data?.cores.some(core => core.number === number && (editingClosure || editingPorts || core.available))) return false;
     const low = Math.min(from.meters, to.meters);
     const high = Math.max(from.meters, to.meters);
-    return !data.allocations.some(item => item.number === number && item.start < high && low < item.end) &&
+    return (editingClosure || editingPorts || !data.allocations.some(item => item.number === number && item.start < high && low < item.end)) &&
       !data.records.some(item => item.coreNumber === number && item.side === "R" &&
         item.meters !== null && item.meters > low + 0.1 && item.meters < high - 0.1);
   };
@@ -473,39 +571,93 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
       const outgoing = spanChoices[index + 1][lane];
       const a = at(span, span.to, incoming, left);
       const b = at(next, next.from, outgoing, right);
-      const existing = a.length === 1 && b.length === 1 && a[0].groupId === b[0].groupId &&
+      const selected = closureChoices[`${index}:${lane}`];
+      const options = actionOptions[index];
+      const action = editingClosure ? (options.includes(selected) ? selected : options[0]) : undefined;
+      const cutsDownstream = action === "divert" || action === "tap-cut";
+      const portKey = `${index}:${lane}`;
+      const port = editingPorts && span.to.portDevice ? portChoices[portKey] === null ? undefined : portChoices[portKey] ?? {
+        kind: span.to.portDevice.kind === "ODC" ? "dedicated" : "wholesale", port: "",
+      } as PortChoice : undefined;
+      const skippedPort = Boolean(editingPorts && span.to.portDevice && !port);
+      const downstreamPoint = downstream.data?.points.find(point => point.id === span.to.id && /^[AB](?::|$)/u.test(point.key));
+      const downstreamRecords = !cutsDownstream ? [] : downstreamId
+        ? (downstream.data?.records ?? []).filter(record => record.pointId === span.to.id &&
+            record.side === downstreamPoint?.key[0] && record.coreNumber === incoming)
+        : left ? at(span, span.to, incoming, left === "toward_A" ? "toward_B" : "toward_A") : [];
+      const existing = action !== "cut" && a.length === 1 && b.length === 1 && a[0].groupId === b[0].groupId &&
+        (!port || (a[0].portPatch?.kind === port.kind && a[0].portPatch.port === portReference(port.port) &&
+          a[0].portPatch.outputPort === portReference(port.kind === "dedicated" ? port.port : port.outputPort) &&
+          a[0].portPatch.circuitId === (port.kind === "wholesale" ? port.circuitId?.trim() : undefined))) &&
         represents(a[0], span.to, next.from, next.cableId, outgoing, left, right) &&
         represents(b[0], next.from, span.to, span.cableId, incoming, right, left);
-      return { incoming, outgoing, existing, old: existing ? [] : [...a, ...b] };
+      const sameCore = span.cableId === next.cableId && incoming === outgoing && left && right && left !== right;
+      const valid = cutsDownstream ? span.cableId !== next.cableId && Boolean(downstreamId
+        ? downstreamPoint && downstream.data?.cores.some(core => core.number === incoming) : left)
+        : action === "jumper" ? incoming === outgoing
+        : !action || action === "splice" || action === "tap" || Boolean(sameCore);
+      const oldDownstream = downstreamRecords.length === 1 && downstreamRecords[0].closureAction === "cut" ? [] : downstreamRecords;
+      return { incoming, outgoing, existing, action, port, skippedPort, valid: valid &&
+        (!port || Boolean(!left && !right && span.cableId !== next.cableId && portComplete(span.to, port))),
+        old: [...(existing || skippedPort ? [] : [...a, ...b]), ...oldDownstream] };
     }) };
   });
-  const replaceGroups = [...new Set(junctions.flatMap(junction => junction.pairs.flatMap(pair => pair.old.map(item => item.groupId))))];
+  const lastSpan = spans.at(-1);
+  const endPorts = editingPorts && lastSpan?.to.portDevice ? numbers.map(lane => {
+    const point = lastSpan.to;
+    const portKey = `end:${lane}`;
+    const choice = portChoices[portKey] === null ? undefined : portChoices[portKey] ?? {
+      kind: point.portDevice?.kind === "ODC" ? "spare" : "terminate", port: "",
+    } as PortChoice;
+    const core = spanChoices.at(-1)?.[lane];
+    const old = (cableById.get(lastSpan.cableId)?.records ?? []).filter(record => record.coreNumber === core &&
+      record.pointId === point.id && record.side === point.key[0]);
+    const reference = cableById.get(lastSpan.cableId)?.portReferences?.find(item => item.coreNumber === core);
+    return { choice, reference, old: !choice || (old.length === 1 && old[0].type === "device_port" &&
+      old[0].portReference === portReference(choice.port) && old[0].portPatch?.kind === choice.kind) ? [] : old };
+  }) : [];
+  const replaceGroups = [...new Set([
+    ...junctions.flatMap(junction => junction.pairs.flatMap(pair => pair.old.map(item => item.groupId))),
+    ...endPorts.flatMap(endPort => endPort.old.map(item => item.groupId)),
+  ])];
   const revisions = Object.fromEntries(plan?.cables.map(cable => [cable.id, cable.revision]) ?? []);
+  const hasDivert = junctions.some(junction => junction.pairs.some(pair => pair.action === "divert" || pair.action === "tap-cut"));
   const fingerprint = JSON.stringify([plan?.id, revisions]);
   const conflict = reviewRevision !== undefined && reviewRevision !== fingerprint;
   const collision = spans.some(span => Math.abs(span.from.meters - span.to.meters) < 0.1);
   const tooLarge = spans.length > 128 || spans.length * lanes > 4096;
   const incompleteSpans = spanChoices.flatMap((span, index) =>
     new Set(span).size === span.length && span.every(number => validCore(index, number)) ? [] : [index]);
-  const complete = spanChoices.length > 0 && !collision && !tooLarge && incompleteSpans.length === 0;
+  const complete = spanChoices.length > 0 && !collision && !tooLarge && incompleteSpans.length === 0 &&
+    junctions.every(junction => junction.pairs.every(pair => pair.valid)) &&
+    endPorts.every(({ choice }) => !choice || Boolean(lastSpan && lastSpan.to.key[0] !== "R" && portComplete(lastSpan.to, choice))) &&
+    (!editingPorts || endPorts.some(entry => entry.choice) || junctions.some(junction => junction.pairs.some(pair => pair.port)));
   const awaitingReplacement = replaceGroups.length > 0 && !confirmed;
   const save = useMutation({
     mutationFn: () => api(`/assets/${originId}/cores/corridor`, postJson({
       from, to, destinationId, routeId: plan?.id, revisions, cores: spanChoices, replaceGroups,
+      ...(editingClosure ? { closureActions: junctions.map(junction => junction.pairs.map(pair => pair.action)) } : {}),
+      ...(editingPorts ? { portActions: {
+        junctions: junctions.map(junction => junction.pairs.map(pair => pair.port ?? null)),
+        end: numbers.map(lane => endPorts[lane]?.choice ?? null),
+      } } : {}),
+      ...(hasDivert && downstreamId && downstream.data ? {
+        downstreamId, revisions: { ...revisions, [downstreamId]: downstream.data.revision },
+      } : {}),
     })),
     onSuccess: onSaved,
     onError: () => setConfirmed(false),
   });
   const stale = conflict || (save.error instanceof ApiError && save.error.status === 409);
-  const dirty = Object.values(choices).some(row => row.some(Boolean));
+  const dirty = splitterDirty || Object.values(choices).some(row => row.some(Boolean));
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
-  const reset = () => { setChoices({}); setConfirmed(false); setReviewRevision(undefined); save.reset(); };
+  const reset = () => { setChoices({}); setClosureChoices({}); setPortChoices({}); setDownstreamId(""); setSplitterMode(false); setConfirmed(false); setReviewRevision(undefined); save.reset(); };
   const setPoint = (side: "from" | "to", value: string) => {
     if (side === "from") setFrom(value); else setTo(value);
     reset();
   };
   const pickPoint = (id: string, side?: "A" | "B") => {
-    if (save.isPending) return;
+    if (save.isPending || splitterDirty) return;
     const [cable, key] = id.split("|");
     if (side === "A") {
       if (cable === originId && !(cable === destinationId && key === to) && key !== from) setPoint("from", key);
@@ -519,6 +671,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
     if (cable === destinationId && from) setPoint("to", key);
   };
   const selectCable = (id: string) => {
+    if (splitterDirty) return;
     const name = near.find(cable => cable.id === id)?.name ?? (id === originId ? originName : cableAssetLabel(inventory));
     if (id === destinationId) return;
     setDestinationId(id);
@@ -547,7 +700,7 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
       <p className="small">Pilih A dan B pada kabel yang ingin dihubungkan.</p>
       {query.isPending && <Typography.Text type="secondary" role="status">Memuat titik kabel…</Typography.Text>}
       {query.isError && <Alert className="mb-3" type="error" showIcon message="Titik kabel gagal dimuat." action={<Button size="small" onClick={() => void query.refetch()}>Coba lagi</Button>} />}
-      <fieldset disabled={save.isPending}>
+      <fieldset disabled={save.isPending || splitterDirty}>
         <label className="form-label d-block">Kabel asal
           <Select className="w-100" value={originId} onChange={id => {
             const name = near.find(cable => cable.id === id)?.name ?? cableAssetLabel(inventory);
@@ -598,9 +751,26 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
               option.spans[index + 1].cableId !== span.cableId ? [readableAssetName(span.to.name)] : []).join(" → ") ||
               readableAssetName(option.cables[0]?.name)} · ${option.spans.reduce((sum, span) => sum + Math.abs(span.to.meters - span.from.meters), 0).toFixed(0)} m` }))} />
       </label>}
-      {spans.length > 0 && <p className="fw-semibold">{spans.length} ruas · {junctions.length} titik sambung · {spans.length * lanes} alokasi</p>}
+      {spans.length > 0 && <p className="fw-semibold">{spans.length} ruas · {junctions.length} titik sambung</p>}
+      {admin && end && (end.portDevice?.kind === "OTB" || end.portDevice?.kind === "POP" || end.portDevice?.kind === "ODC" ||
+        [end.attributes?.Perangkat,end.attributes?.assetKind].some(value =>
+          typeof value === "string" && ["ODP","FAT"].includes(value.trim().toUpperCase()))) && destinationId === originId && (
+        <Button className="d-block mb-2" disabled={splitterDirty}
+          onClick={() => setSplitterMode(value => !value)}>
+          {splitterMode ? "Kembali ke pratinjau ruas" : end.portDevice?.kind === "POP" || end.portDevice?.kind === "OTB"
+            ? "Catat jalur hulu FTTH" : `Sambung lewat splitter ${end.portDevice?.kind === "ODC" ? "ODC" : "ODP"}`}
+        </Button>
+      )}
       <Button disabled={save.isPending} onClick={onCancel}>Kembali ke penelusuran</Button>
     </aside>
+    {splitterMode && end ? end.portDevice?.kind === "POP" || end.portDevice?.kind === "OTB"
+      ? <OltUplinkEditor key={`${originId}:${end.key}:${coreNumber}`} cableId={originId} coreNumber={coreNumber}
+        point={{ ...end, portDevice: end.portDevice }} onDirty={setSplitterDirty} />
+      : end.portDevice?.kind === "ODC"
+      ? <OdcSplitterEditor key={`${originId}:${end.id}`} feederId={originId}
+        odcId={end.id} odcName={readableAssetName(end.name)} onDirty={setSplitterDirty} />
+      : <OdpSplitterEditor key={`${originId}:${end.id}`} cableId={originId}
+        odpId={end.id} odpName={readableAssetName(end.name)} onDirty={setSplitterDirty} /> :
     <section className="map-core-review" aria-label="Pratinjau sambungan ruas">
       <h5 className="h6">Pratinjau sambungan</h5>
       {!spans.length ? <p className="small mb-0">Pilih titik awal dan akhir untuk melihat rute.</p> : <>
@@ -608,6 +778,27 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
         {collision && <p className="small text-danger">Ada titik wajib yang bertumpuk. Periksa posisi aset sebelum melanjutkan.</p>}
         {tooLarge && <p className="small text-danger">Pilih rute yang lebih pendek atau kurangi jumlah jalur core.</p>}
         <fieldset disabled={save.isPending}>
+          {canRecordClosure && <label className="form-check-label mb-2">
+            <input type="checkbox" className="form-check-input me-2" checked={editingClosure}
+              onChange={event => { setClosureMode(event.target.checked); setPortMode(false); setConfirmed(false); }} />
+            Catat tindakan sambungan
+          </label>}
+          {canRecordPorts && <label className="form-check-label d-block mb-2">
+            <input type="checkbox" className="form-check-input me-2" checked={editingPorts}
+              onChange={event => { setPortMode(event.target.checked); setClosureMode(false); setConfirmed(false); }} />
+            Catat port OTB atau ODC
+          </label>}
+          {hasDivert && <label className="form-label d-block">Kabel hilir yang diputus
+            <select className="form-select form-select-sm" value={downstreamId} onChange={event => {
+              setDownstreamId(event.target.value);
+              setConfirmed(false);
+            }}>
+              <option value="">Sisi lanjutan dari kabel asal</option>
+              {near.filter(cable => !cableById.has(cable.id)).map(cable => (
+                <option key={cable.id} value={cable.id}>{readableAssetName(cable.name)}</option>
+              ))}
+            </select>
+          </label>}
           <ol className="map-core-timeline">
             {spans.map(({ index, from, to, cableId }) => <li key={`${from.key}:${to.key}`}>
               <strong>Ruas {index + 1} · {readableAssetName(cableById.get(cableId)?.name)}<br />{readableAssetName(from.name)} → {readableAssetName(to.name)}</strong>
@@ -627,9 +818,36 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
               {junctions[index] && <section className="core-corridor-junction">
                 <h6 className="mb-1">{junctionLabel(junctions[index].point, index + 1)} · {readableAssetName(junctions[index].point.name)}</h6>
                 <p className="small text-body-secondary mb-1">{terminationLabels[junctions[index].point.terminationStatus]}</p>
-                {junctions[index].pairs.some(pair => !pair.existing) && <Tag color="warning">Sambungan baru</Tag>}
-                {junctions[index].pairs.map(({ incoming, outgoing, existing, old }, lane) => <div key={lane} className="small">
-                  Jalur {lane + 1} · {label(incoming, cableId)} → {label(outgoing, spans[index + 1].cableId)} · {existing ? "Sudah tercatat" : incoming && outgoing ? "Siap dicatat" : "Pilih core masuk dan keluar"}
+                {junctions[index].pairs.some(pair => !pair.existing) &&
+                  <Tag color="warning">Sambungan baru</Tag>}
+                {junctions[index].pairs.map(({ incoming, outgoing, existing, old, action, port, skippedPort, valid }, lane) => <div key={lane} className="small">
+                  Jalur {lane + 1} · {label(incoming, cableId)} → {label(outgoing, spans[index + 1].cableId)} · {skippedPort ? "Port dilewati" : existing ? "Sudah tercatat" : incoming && outgoing ? "Siap dicatat" : "Pilih core masuk dan keluar"}
+                  {action && <label className="form-label d-block my-1">Tindakan jalur {lane + 1}
+                    <select className="form-select form-select-sm" value={action} onChange={event => {
+                      const value = event.target.value as ClosureAction;
+                      setClosureChoices(current => ({ ...current, [`${index}:${lane}`]: value }));
+                      setConfirmed(false);
+                    }}>
+                      {actionOptions[index].map(value => <option key={value} value={value}>{closureLabels[value]}</option>)}
+                    </select>
+                  </label>}
+                  {(action === "divert" || action === "tap-cut") && <div>Sisi hilir yang dipilih akan tercatat Idle + Disconnected.</div>}
+                  {(action === "tap" || action === "tap-cut") && <div>Remark tap dicatat pada kabel asal dan kabel cabang.</div>}
+                  {editingPorts && to.portDevice && <label className="form-check-label d-block mt-1">
+                    <input type="checkbox" className="form-check-input me-2" checked={Boolean(port)}
+                      onChange={event => choosePort(`${index}:${lane}`, event.target.checked
+                        ? { kind: to.portDevice?.kind === "ODC" ? "dedicated" : "wholesale", port: "" } : null)} />
+                    Catat patch untuk jalur {lane + 1}
+                  </label>}
+                  {port && <>
+                    <strong>{port.kind === "dedicated" ? "Patch dedicated tanpa splitter" : "Patch antar-port OTB"}</strong>
+                    <PortFields point={to} choice={port} onChange={choice => choosePort(`${index}:${lane}`, choice)} />
+                    {!valid && incoming && outgoing && <div className="text-danger">Lengkapi port dan pastikan kedua kabel berakhir di perangkat ini.</div>}
+                  </>}
+                  {!valid && action && <div className="text-danger">{action === "jumper" ? "Pilih nomor core yang sama di kedua kabel."
+                    : action === "divert" || action === "tap-cut"
+                    ? "Pilih kabel tujuan berbeda dan pastikan core hilir berada di titik sambung yang sama."
+                    : "Pilih core yang sama pada dua sisi kabel di closure."}</div>}
                   {old.map((item, oldIndex) => <p className="mb-1" key={oldIndex}>
                     {item.type === "termination" ? "Terminasi" : "Sambungan lama"} Core {item.coreNumber}
                     {item.peerName ? ` ke ${readableAssetName(item.peerName)} · Core ${item.peerNumber}` : ""} akan dilepas.
@@ -645,6 +863,28 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
               </section>}
             </li>)}
           </ol>
+          {lastSpan && endPorts.length > 0 && <section className="core-corridor-junction mb-2">
+            <h6>Port akhir · {readableAssetName(lastSpan.to.name)}</h6>
+            {endPorts.map(({ choice, old, reference }, lane) => <div className="small" key={lane}>
+              <label className="form-check-label d-block mt-1">
+                <input type="checkbox" className="form-check-input me-2" checked={Boolean(choice)}
+                  onChange={event => choosePort(`end:${lane}`, event.target.checked
+                    ? { kind: lastSpan.to.portDevice?.kind === "ODC" ? "spare" : "terminate", port: "" } : null)} />
+                Jalur {lane + 1} · {label(spanChoices.at(-1)?.[lane] ?? 0, lastSpan.cableId)} · {lastSpan.to.portDevice?.kind === "ODC" ? "Spare ODC · Idle + Terminated" : "Terminasi OTB"}
+              </label>
+              {choice?.kind === "terminate" && reference && (
+                <div className="text-body-secondary">
+                  {[reference.olt && `OLT ${reference.olt}`, reference.pon && `Port OLT/PON ${reference.pon}`,
+                    reference.ratio && `Rasio OLT ${reference.ratio}`, reference.otbType,
+                    reference.otbPort && `Port OTB KMZ ${reference.otbPort}`].filter(Boolean).join(" · ")}
+                </div>
+              )}
+              {choice && <PortFields point={lastSpan.to} choice={choice} onChange={value => choosePort(`end:${lane}`, value)} />}
+              {old.map(item => <p className="mb-1" key={item.groupId}>
+                Catatan lama{item.portReference ? ` pada port ${item.portReference}` : ""} akan dilepas.
+              </p>)}
+            </div>)}
+          </section>}
           {replaceGroups.length > 0 && <label className="form-check-label small">
             <Checkbox checked={confirmed} onChange={event => setConfirmed(event.target.checked)}>Saya setuju mengganti catatan lama yang ditampilkan.</Checkbox>
           </label>}
@@ -667,12 +907,12 @@ export function CoreCorridorEditor({ inventory, admin, onCancel, onDirty, onSave
         </div>}
         {admin && <Button type="primary" className="mt-2" disabled={!complete ||
           reviewRevision === undefined || awaitingReplacement || save.isPending || stale || query.isFetching || pathQuery.isFetching}
-          loading={save.isPending} onClick={() => save.mutate()}>Simpan rute core</Button>}
+          loading={save.isPending} onClick={() => save.mutate()}>{editingClosure ? "Simpan tindakan closure" : editingPorts ? "Simpan sambungan port" : "Simpan rute core"}</Button>}
         {!admin && <p className="small text-body-secondary mb-0">Hanya admin yang dapat menyimpan sambungan beberapa ruas.</p>}
       </>}
       {(save.isError || conflict) && <Alert className="mt-2 mb-0" type="error" showIcon
         message={conflict ? "Data kabel berubah. Tinjau ulang pilihan." : save.error?.message}
         action={stale && <Button type="link" size="small" onClick={() => { reset(); void Promise.all([query.refetch(), pathQuery.refetch()]); }}>Muat ulang</Button>} />}
-    </section>
+    </section>}
   </section>;
 }
