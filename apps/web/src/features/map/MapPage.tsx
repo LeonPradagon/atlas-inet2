@@ -3156,7 +3156,7 @@ export function MapPage() {
                     const folderOpen = expandedPackageFolders.has(item.id);
                     return <div className={`map-package-option ${selected ? "selected" : ""}`} key={item.id}>
                       <Checkbox aria-label={`Tampilkan ${item.name}`} checked={selected} onChange={() => toggleMapPackage(item.id)} />
-                      <Button className="map-package-option-button" onClick={() => {
+                      <Button type="text" className="map-package-option-button" onClick={() => {
                         if (!selectedImportIds.includes(item.id)) {
                           if (!selected) toggleMapPackage(item.id);
                           return;
@@ -3167,7 +3167,7 @@ export function MapPage() {
                         <span><b title={item.name}>{item.name}</b><small>{item.importedCount.toLocaleString("id-ID")} objek, {item.folderPaths.length.toLocaleString("id-ID")} folder KMZ</small></span>
                         {active && <Tag color="processing">AKTIF</Tag>}
                       </Button>
-                      {item.folderPaths.length > 0 && <Button className="map-package-folder-toggle" aria-label={`${folderOpen ? "Sembunyikan" : "Lihat"} ${item.folderPaths.length} folder KMZ`} title="Lihat folder KMZ" onClick={() => setExpandedPackageFolders(current => {
+                      {item.folderPaths.length > 0 && <Button type="text" className="map-package-folder-toggle" aria-expanded={folderOpen} aria-label={`${folderOpen ? "Sembunyikan" : "Lihat"} ${item.folderPaths.length} folder KMZ`} title="Lihat folder KMZ" onClick={() => setExpandedPackageFolders(current => {
                         const next = new Set(current);
                         if (folderOpen) next.delete(item.id); else next.add(item.id);
                         return next;

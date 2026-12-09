@@ -922,3 +922,31 @@ details:not([open]) > :not(summary) { display: none !important; }
     justify-content: flex-start;
   }
 }
+
+.map-package-menu .map-package-option {
+  transition: background-color 140ms ease;
+}
+
+.map-package-menu .map-package-option:is(:hover, :focus-within) {
+  background-color: var(--atlas-hover-surface);
+}
+
+.map-package-menu .map-package-option.selected:is(:hover, :focus-within) {
+  background-color: color-mix(in srgb, var(--atlas-selected-surface) 88%, var(--atlas-interaction-accent));
+}
+
+.map-package-menu .map-package-option-button.ant-btn:is(:hover, :active) {
+  color: inherit;
+  background: transparent;
+}
+
+.map-package-menu .map-package-folder-toggle.ant-btn:is(:hover, :active) {
+  color: var(--atlas-interaction-accent);
+  background: var(--bs-secondary-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-package-menu .map-package-option {
+    transition: none;
+  }
+}
