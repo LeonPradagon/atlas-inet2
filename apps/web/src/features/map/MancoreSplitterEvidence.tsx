@@ -5,7 +5,7 @@ import { MancoreFiberPair } from "./MancoreFiber";
 export type SplitterEvidence = {
   odc: string; name: string; splitter: string; ratio?: number;
   directInput?: { state: "ambiguous" | "incomplete" } | {
-    state: "matched"; kind: "termination" | "tap" | "feeder" | "splice"; closureName?: string; cable: string; tube: string; core: string; port: number; geometryGap: number;
+    state: "matched"; kind: "termination" | "tap" | "feeder" | "splice"; closureName?: string; cable: string; tube: string; core: string; port: number; geometryGap: number; tapCoordinates?: [number, number];
   };
   odcLocation?: { coordinates: [number, number]; appearance: MapAppearance };
   backboneInput?: { state: "ambiguous" | "incomplete" } | {
