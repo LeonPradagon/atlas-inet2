@@ -1120,9 +1120,11 @@ export function MapPage() {
       return;
     }
     const closeOnOutsidePointer = (event: PointerEvent) => {
+      const target = event.target;
       if (
-        event.target instanceof Node &&
-        popupElement.current?.contains(event.target)
+        target instanceof Node &&
+        (popupElement.current?.contains(target) ||
+          (target instanceof Element && target.closest(".core-segment-map-dialog")))
       ) {
         return;
       }
