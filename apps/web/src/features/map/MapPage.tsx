@@ -666,6 +666,12 @@ function SegmentCoreSummary({
   asset: NetworkAsset;
   inline?: boolean;
 }) {
+  const hasMancore = asset.assetType === "segment" && (
+    Boolean(asset.attributes?.__mancoreSummary) ||
+    ["ftth", "wholesale"].includes(String((asset.attributes?.__mancore as { kind?: string } | undefined)?.kind))
+  );
+  const usage = useCableMancoreUsage(asset.id, hasMancore);
+  const counts = usage.data ? countCableMancoreUsage(usage.data) : undefined;
   if (asset.assetType !== "segment") {
     return null;
   }
@@ -678,14 +684,15 @@ function SegmentCoreSummary({
     >
       <span>{asset.totalCores.toLocaleString("id-ID")} total</span>
       <span className="core-used">
-        {asset.usedCores.toLocaleString("id-ID")} terpakai
+        {(hasMancore ? counts?.used : asset.usedCores)?.toLocaleString("id-ID") ?? "—"} terpakai
       </span>
       <span className="core-booked">
         {asset.bookedCores.toLocaleString("id-ID")} dibooking
       </span>
       <span className="core-available">
-          {asset.idleCores.toLocaleString("id-ID")} tersedia
+          {(hasMancore ? counts?.idle : asset.idleCores)?.toLocaleString("id-ID") ?? "—"} {hasMancore ? "idle" : "tersedia"}
         </span>
+      {Boolean(counts?.mixed) && <span>{counts?.mixed} beda status per ruas</span>}
     </span>
   );
 }
@@ -768,13 +775,16 @@ function createSurveyMapPopup(
 function isMapMarkerClickTarget(target: EventTarget | null) {
   return target instanceof Element && target.closest(".maplibregl-marker") !== null;
 }
-function CableMancoreSummary({ id, total, booked }: { id: string; total: number; booked: number }) {
-  const query = useQuery({
+function useCableMancoreUsage(id: string, enabled = true) {
+  return useQuery({
     queryKey: ["mancore-usage", id],
     queryFn: ({ signal }) => api<MancoreUsage[]>(`/assets/${encodeURIComponent(id)}/mancore-usage`, { signal }),
+    enabled,
   });
+}
+function countCableMancoreUsage(rows: MancoreUsage[]) {
   const cores = new Map<string, Set<string>>();
-  for (const row of query.data ?? []) {
+  for (const row of rows) {
     if (!row.atlasStatus) continue;
     const key = JSON.stringify([row.tube,row.core]);
     const status = cores.get(key) ?? new Set<string>();
@@ -785,6 +795,11 @@ function CableMancoreSummary({ id, total, booked }: { id: string; total: number;
   const idle = statuses.filter(status => status.size === 1 && status.has("Idle")).length;
   const used = statuses.filter(status => status.size === 1 && status.has("Used")).length;
   const mixed = statuses.filter(status => status.size > 1).length;
+  return { idle, used, mixed };
+}
+function CableMancoreSummary({ id, total, booked }: { id: string; total: number; booked: number }) {
+  const query = useCableMancoreUsage(id);
+  const { idle, used, mixed } = countCableMancoreUsage(query.data ?? []);
   return <>
     <section aria-label="Ringkasan pemakaian Mancore" className="segment-capacity-summary">
       <div className="capacity-stat"><span>Total kabel</span><b>{total}<small>core</small></b></div>
