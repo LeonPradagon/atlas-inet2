@@ -894,6 +894,7 @@ export class NetworkImportService {
           AND GeometryType(j.geometry)='POINT' AND j.attributes->'__mancore'->>'kind'='ftth'
           AND (j.attributes->'__mancore'->'rows')::text ILIKE '%splice di%') AS closures,
         ST_Distance(d.geometry::geography,n.geometry::geography) AS "geometryGap",
+        ST_AsGeoJSON(ST_ClosestPoint(d.geometry,n.geometry))::json->'coordinates' AS "tapCoordinates",
         LEAST(ST_Distance(ST_StartPoint(d.geometry)::geography,n.geometry::geography),
           ST_Distance(ST_EndPoint(d.geometry)::geography,n.geometry::geography)) AS "endGap"
       FROM network_assets c

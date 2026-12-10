@@ -58,7 +58,7 @@ export function matchKmzBackboneInput(
 
 export type KmzDirectInputCandidate = {
   odc: string; odcTable: Table; cable: string; cableName: string; cableTable: Table;
-  closures: { name: string; table: Table }[]; geometryGap: number; endGap: number;
+  closures: { name: string; table: Table }[]; geometryGap: number; endGap: number; tapCoordinates?: [number, number];
 };
 
 export function matchKmzDirectInput(table: Pick<Table, "headers">, row: string[], splitter: string,
@@ -76,7 +76,7 @@ export function matchKmzDirectInput(table: Pick<Table, "headers">, row: string[]
       const tube = input.get("TUBE"), core = input.get("CORE");
       if (!port || port[2] !== splitter || !sameLineage(input) || cableName !== normal(candidate.cableName) || !tube || !core) return [];
       const base = { cable: candidate.cable, tube, core, port: Number(port[1]), geometryGap: candidate.geometryGap };
-      type Match = typeof base & { kind: "termination" | "tap" | "feeder" | "splice"; closureName?: string };
+      type Match = typeof base & { kind: "termination" | "tap" | "feeder" | "splice"; closureName?: string; tapCoordinates?: [number, number] };
       return candidate.cableTable.rows.flatMap<Match>(peerCells => {
         const peer = fields(candidate.cableTable.headers, peerCells);
         const remark = peer.get("REMARK") ?? "";
@@ -84,7 +84,7 @@ export function matchKmzDirectInput(table: Pick<Table, "headers">, row: string[]
           remark.match(/\bSPL-\d+\b/u)?.[0] !== splitter) return [];
         const terminal = remark.match(/\bTERMINASI DI FDT \(UJUNG ([^()]+)\)/u);
         if (terminal?.[1] === cableName && candidate.endGap <= 5) return [{ ...base, kind: "termination" as const }];
-        if (kmzBackboneReference(remark) === cableName) return [{ ...base, kind: "tap" as const }];
+        if (kmzBackboneReference(remark) === cableName) return [{ ...base, kind: "tap" as const, tapCoordinates: candidate.tapCoordinates }];
         const feeder = remark.match(/^DARI (.+?) T(\d+)\s*C(\d+) VIA (.+?)(?:\s*·|$)/u);
         if (feeder && /\bIN\b/u.test(remark)) return candidate.closures.filter(closure =>
           normal(closure.name) === feeder[4] && closure.table.rows.some(value => {

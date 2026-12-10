@@ -2467,6 +2467,12 @@ body {
   border-radius: 6px;
 }
 .core-diagram-button:hover { background: var(--bs-tertiary-bg); }
+.core-connection-item .core-diagram-button.ant-btn {
+  display: grid;
+  height: auto;
+  justify-items: start;
+  white-space: normal;
+}
 .core-diagram-button:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: 2px; }
 .core-diagram-button.core-connection-location { background: var(--bs-tertiary-bg); padding: 12px 16px; }
 .core-diagram-button.core-connection-location[aria-pressed="true"] {

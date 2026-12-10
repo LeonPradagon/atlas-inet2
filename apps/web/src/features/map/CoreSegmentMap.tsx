@@ -1,6 +1,7 @@
 import { AtlasTable } from "../../components/AtlasTable";
-import { Alert, Button, Checkbox, Select, Spin, Modal } from "antd";
+import { Alert, Button, Checkbox, Descriptions, Select, Spin, Modal } from "antd";
 import { CoreMapPair, CoreMapSelection } from "./CoreMapSelection";
+import { MancoreFiberPair } from "./MancoreFiber";
 import { addAtlasMapIcons, assetFeatures, loadNetworkMapIcons, networkDeviceIconSize } from "./networkMap";
 import { cableAssetLabel } from "./assetDetailTitle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,7 +86,26 @@ type TracePath = {
   attenuationSubtotal?: number; missingMeasurements?: number;
   sections: { assetId: string; coreNumber: number; startMeters: number; endMeters: number }[];
 };
+type KmzWholesaleFiber = { id: string; code: string; tube: string; core: string; status: string; branch: boolean };
+type KmzWholesaleAsset = { id: string; name: string; totalCores: number; attributes: Record<string, unknown> };
+type KmzWholesaleSplice = KmzWholesaleAsset & {
+  geometry: { type: "Point"; coordinates: [number, number] };
+  state: "matched" | "ambiguous" | "incomplete";
+  idleBranch: boolean;
+  incoming: { ref: string; tube: string; core: string };
+  outgoing: { ref: string; tube: string; core: string };
+  pair?: { from: KmzWholesaleFiber; to: KmzWholesaleFiber };
+};
 type TraceResult = {
+  kmzWholesaleEndpoints?: (KmzWholesaleAsset & {
+    geometry: { type: "Point"; coordinates: [number, number] };
+    side: "A" | "B";
+    port?: string;
+  })[];
+  kmzWholesale?: {
+    cables: (KmzWholesaleAsset & KmzWholesaleFiber & { geometry: { type: "LineString"; coordinates: number[][] } })[];
+    splices: KmzWholesaleSplice[];
+  };
   odpPorts?: { id: string; name: string; splitter: number; port: number }[];
   root: { assetId: string; coreId: string; coreNumber: number };
   nodes: TraceNode[];
@@ -276,8 +296,6 @@ function TraceMap({
           "circle-radius": 8,
           "circle-color": [
             "case",
-            ["==", ["get", "selected"], true],
-            "#c66b00",
             [
               "any",
               ["==", ["get", "directionKnown"], false],
@@ -438,29 +456,6 @@ function TraceMap({
   }, []);
 
   useEffect(() => {
-    if (!ready || !map.current) {
-      return;
-    }
-    const selected = selectedConnection;
-    map.current.setPaintProperty("core-trace-points", "circle-color", [
-      "case",
-      ["==", ["get", "connectionId"], selected ?? ""],
-      "#c66b00",
-      [
-        "any",
-        ["==", ["get", "directionKnown"], false],
-        [
-          "all",
-          ["==", ["get", "hasPeer"], true],
-          ["==", ["get", "reciprocalRecorded"], false],
-        ],
-      ],
-      "#f2c14e",
-      "#fff",
-    ]);
-  }, [ready, selectedConnection]);
-
-  useEffect(() => {
     if (!ready || !map.current) return;
     const activeOutput = kmzEvidence?.outputs.find(output => output.odp === selectedOutput);
     const outputCable = selectedConnection === kmzTapCable && tapEvidence?.state === "matched"
@@ -545,17 +540,26 @@ function TraceMap({
       });
     }
     for (const connection of trace.connections) {
-      if (connection.longitude == null || connection.latitude == null) {
-        continue;
-      }
-      bounds.extend([connection.longitude, connection.latitude]);
+      const uplink = connection.id?.startsWith("olt:");
+      const cable = uplink ? nodeByKey.get(`${connection.fromAssetId}:${connection.fromCoreNumber}`) : undefined;
+      const endpoint = cable?.geometry.coordinates.at(connection.side === "A" ? 0 : -1);
+      const coordinates = connection.longitude != null && connection.latitude != null
+        ? [connection.longitude, connection.latitude] as [number, number]
+        : endpoint && [endpoint[0], endpoint[1]] as [number, number];
+      if (!coordinates?.every(Number.isFinite)) continue;
+      const geometry = { type: "Point", coordinates } as const;
+      const splice = trace.kmzWholesale?.splices.find(point => point.id === connection.nodeAssetId);
+      const style = splice && mapAppearance(splice, splice.id, geometry);
+      const closureIcon = splice || connection.closureAction || connection.connectionType === "splice"
+        ? style?.atlasIconId || "atlas-icon-jc" : undefined;
+      bounds.extend(coordinates);
       features.push({
         type: "Feature",
-        geometry: {
-          type: "Point",
-          coordinates: [connection.longitude, connection.latitude],
-        },
+        geometry,
         properties: {
+          ...style,
+          ...(closureIcon && { atlasIconId: closureIcon, deviceIcon: closureIcon }),
+          ...(uplink && { deviceIcon: "atlas-icon-otb" }),
           connectionId: relationId(connection),
           label: readableAssetName(connection.nodeAssetName ?? "Titik sambung"),
           directionKnown: connection.directionKnown,
@@ -567,6 +571,7 @@ function TraceMap({
     }
     for (const node of trace.nodes) {
       for (const endpoint of node.endpoints ?? []) {
+        if (trace.kmzWholesaleEndpoints?.some(device => device.id === endpoint.assetId)) continue;
         const alreadyMarked = trace.connections.some(
           (connection) =>
             connection.fromAssetId === node.assetId &&
@@ -617,6 +622,14 @@ function TraceMap({
         });
       }
       const shownCables = new Set<string>();
+      const direct = kmzEvidence.directInput;
+      if (direct?.state === "matched" && direct.kind === "tap" && direct.tapCoordinates?.every(Number.isFinite)) {
+        bounds.extend(direct.tapCoordinates);
+        features.push({
+          type: "Feature", geometry: { type: "Point", coordinates: direct.tapCoordinates },
+          properties: { connectionId: "kmz-input-tap", label: "Perkiraan posisi tap", kind: "kmz-point", directionKnown: false },
+        });
+      }
       const visibleCableIds = new Set(trace.nodes.flatMap(node => [
         node.attributes?.ID_Aset, node.attributes?.["ID Aset"], node.assetName,
       ].filter((value): value is string => typeof value === "string").map(value => value.trim().toUpperCase())));
@@ -647,7 +660,7 @@ function TraceMap({
           bounds.extend(branch.tap);
           features.push({
             type: "Feature", geometry: { type: "Point", coordinates: branch.tap },
-            properties: { connectionId: kmzOdcPoint, label: "Perkiraan posisi tap", kind: "kmz-point", directionKnown: false },
+            properties: { connectionId: `kmz-output-tap:${output.odp}`, label: "Perkiraan posisi tap", kind: "kmz-point", directionKnown: false },
           });
         }
         if (coordinates?.every(Number.isFinite)) {
@@ -707,6 +720,37 @@ function TraceMap({
           ...(point.icon && { deviceIcon: point.icon, atlasIconId: style?.atlasIconId || point.icon }),
         } });
       }
+    }
+    for (const cable of trace.kmzWholesale?.cables ?? []) {
+      if (trace.nodes.some(node => node.assetId === cable.id)) continue;
+      const style = mapAppearance(cable, cable.id, cable.geometry);
+      for (const coordinate of cable.geometry.coordinates) bounds.extend(coordinate as [number, number]);
+      features.push({ type: "Feature", geometry: cable.geometry, properties: {
+        kind: "kmz-output", outputCable: cable.id, color: style?.lineColor ?? "#3454d1",
+      } });
+    }
+    for (const endpoint of trace.kmzWholesaleEndpoints ?? []) {
+      const style = mapAppearance(endpoint, endpoint.id, endpoint.geometry);
+      bounds.extend(endpoint.geometry.coordinates);
+      features.push({ type: "Feature", geometry: endpoint.geometry, properties: {
+        ...style, kind: "kmz-point", connectionId: `kmz-wholesale-end:${endpoint.id}`,
+        label: endpoint.name, directionKnown: true,
+        atlasIconId: style?.atlasIconId || "atlas-icon-pop",
+        deviceIcon: style?.atlasIconId || "atlas-icon-pop",
+      } });
+    }
+    for (const splice of trace.kmzWholesale?.splices ?? []) {
+      if (trace.connections.some(connection => connection.nodeAssetId === splice.id &&
+        Number.isFinite(connection.longitude) && Number.isFinite(connection.latitude))) continue;
+      const style = mapAppearance(splice, splice.id, splice.geometry);
+      bounds.extend(splice.geometry.coordinates);
+      features.push({ type: "Feature", geometry: splice.geometry, properties: {
+        ...style, kind: "kmz-point",
+        connectionId: `kmz-wholesale:${splice.id}`, label: splice.name,
+        directionKnown: splice.state === "matched",
+        atlasIconId: style?.atlasIconId || "atlas-icon-jc",
+        deviceIcon: style?.atlasIconId || "atlas-icon-jc",
+      } });
     }
     (map.current.getSource("core-trace") as GeoJSONSource).setData({
       type: "FeatureCollection",
@@ -839,6 +883,9 @@ export function CoreSegmentMap({
   const data = query.data;
   const fullTrace = traceQuery.data;
   const rootTraceNode = fullTrace?.nodes.find(node => node.assetId === selected.assetId && node.coreNumber === selected.coreNumber);
+  const circuitEndpoints = fullTrace?.circuitId && fullTrace.nodes.length === 1 &&
+    (fullTrace.kmzWholesale?.cables.length ?? 0) <= 1 && !fullTrace.kmzWholesale?.splices.length
+    ? rootTraceNode?.wholesale : undefined;
   const traceTitle = fullTrace?.circuitId || rootTraceNode?.wholesale ? "Circuit Trace Wholesale"
     : rootTraceNode?.origin || fullTrace?.connections.some(connection => connection.splitter) ? "Path Trace FTTH" : "Penelusuran core";
   const selectablePaths = useMemo(() => {
@@ -853,6 +900,13 @@ export function CoreSegmentMap({
   }, [fullTrace]);
   const activePath = selectablePaths.find(path => path.id === pathId);
   const trace = useMemo(() => fullTrace && activePath ? traceForPath(fullTrace, activePath) : fullTrace, [fullTrace, activePath]);
+  const hasConnectionPoints = trace?.connections.some(connection =>
+    Number.isFinite(connection.longitude) && Number.isFinite(connection.latitude)) || Boolean(trace?.kmzWholesale?.splices.length);
+  const wholesaleEvidence = trace?.kmzWholesale;
+  const selectedWholesaleEndpoint = trace?.kmzWholesaleEndpoints?.find(endpoint =>
+    selectedConnection === `kmz-wholesale-end:${endpoint.id}`);
+  const selectedWholesaleSplice = wholesaleEvidence?.splices.find(splice =>
+    selectedConnection === `kmz-wholesale:${splice.id}`);
   const core = data?.cores.find(
     (entry) => entry.coreNumber === selected.coreNumber
   );
@@ -907,8 +961,8 @@ export function CoreSegmentMap({
   const visibleUsage = usageSection ? matchingUsage.filter(row => row.section === usageSection) : matchingUsage;
   const usageStatuses = [...new Set(visibleUsage.flatMap(row => row.atlasStatus ? [row.atlasStatus] : []))];
   const [outputSelection, setOutputSelection] = useState<{ evidence: SplitterEvidence; odp: string }>();
-  const kmzEvidence = visibleUsage[0]?.splitterEvidence;
-  const tapEvidence = visibleUsage[0]?.tapEvidence;
+  const kmzEvidence = upstream ? undefined : visibleUsage[0]?.splitterEvidence;
+  const tapEvidence = upstream ? undefined : visibleUsage[0]?.tapEvidence;
   const tapDetail = tapEvidence?.state === "matched" ? <section className="small border rounded p-2 mt-2">
     <small>Jalur dari KMZ</small>
     <strong className="d-block">Tap tanpa closure{tapEvidence.odp && ` · ODP ${tapEvidence.odp}`}</strong>
@@ -1032,17 +1086,20 @@ export function CoreSegmentMap({
   const selectedOdp = kmzEvidence?.outputs.find(output => selectedConnection === `kmz-odp:${output.odp}`);
   const selectedFdt = selectedConnection === kmzOdcPoint || selectedConnection === "kmz-tap-odc";
   const selectedBackbone = selectedConnection === "kmz-backbone-input";
-  const selectedTap = selectedConnection?.startsWith("kmz-tap") && tapEvidence?.state === "matched";
+  const selectedTap = (selectedConnection === "kmz-tap" || selectedConnection === kmzTapCable) && tapEvidence?.state === "matched";
+  const selectedInputTap = selectedConnection === "kmz-input-tap" && kmzEvidence?.directInput?.state === "matched"
+    ? kmzEvidence.directInput : undefined;
+  const selectedOutputTap = kmzEvidence?.outputs.find(output => selectedConnection === `kmz-output-tap:${output.odp}`);
   const selectionEvidence = selectedFdt || selectedBackbone || (!selectedConnection && Boolean(kmzEvidence));
   const hasCableDetails = Boolean(kmzEvidence || tapDetail || visibleUsage.some(row => row.span || row.reviewRequired));
   const isRootSelection = !selectedConnection && selectedAsset === selected.assetId && selectedTraceCore == null;
   const selectionLabel = selectedOdp || selectedFdt || selectedConnection === "kmz-tap-odp" ? "Perangkat terpilih"
-    : selectedTap || selectedEdge || kmzPointSelected && !selectedBackbone ? "Titik sambung"
+    : selectedTap || selectedInputTap || selectedOutputTap || selectedEdge || kmzPointSelected && !selectedBackbone ? "Titik sambung"
     : selectedEndpoint ? "Ujung kabel" : isRootSelection ? "Penelusuran" : "Kabel terpilih";
   const selectionTitle = selectedOdp ? `ODP ${selectedOdp.odp}`
     : selectedFdt ? kmzEvidence?.name ?? "FDT hulu"
     : selectedConnection === "kmz-tap-odp" && tapEvidence?.state === "matched" ? `ODP ${tapEvidence.odp ?? ""}`
-    : selectedTap ? "Tap tanpa closure"
+    : selectedTap || selectedInputTap || selectedOutputTap ? "Tap tanpa closure"
     : selectedEdge ? readableAssetName(selectedEdge.nodeAssetName)
     : selectedEndpoint ? readableAssetName(selectedEndpoint.endpoint.name)
     : kmzPointSelected && !selectedBackbone ? kmzInput?.closureName ?? "Titik sambung"
@@ -1052,10 +1109,21 @@ export function CoreSegmentMap({
   const selectionDetailLabel = selectedOdp ? "Detail ODP" : selectionEvidence && kmzEvidence ? "Detail splitter"
     : selectedTap || tapDetail && !selectedConnection ? "Detail jalur tap"
     : selectedConnection ? "Detail sambungan" : "Detail kabel";
-  const selectionSummary = selectedOdp ? <>
-    <div>OUT {selectedOdp.port} · {kmzEvidence?.splitter}</div>
-    <div>{selectedOdp.branch?.code ?? selectedOdp.cable}</div>
-    <div>Tube {selectedOdp.branch?.tube ?? selectedOdp.tube} · Core {selectedOdp.branch?.core ?? selectedOdp.core}</div>
+  const selectionSummary = selectedOdp ? <Descriptions size="small" column={1} items={[
+    { key: "port", label: "Port splitter", children: `OUT ${selectedOdp.port} · ${kmzEvidence?.splitter}` },
+    { key: "cable", label: "ID kabel", children: selectedOdp.branch?.code ?? selectedOdp.cable },
+    { key: "fiber", label: "Tube & Core", children: <MancoreFiberPair
+      tube={selectedOdp.branch?.tube ?? selectedOdp.tube}
+      core={selectedOdp.branch?.core ?? selectedOdp.core}
+    /> },
+  ]} /> : selectedInputTap || selectedOutputTap ? <>
+    <div>{selectedInputTap?.cable ?? selectedOutputTap?.cable}</div>
+    {selectedInputTap && <div>Port FDT {selectedInputTap.port} · {kmzEvidence?.splitter}</div>}
+    {selectedOutputTap && <div>OUT {selectedOutputTap.port} → {selectedOutputTap.branch?.code} → {selectedOutputTap.odp}</div>}
+    <div>Perkiraan posisi tap dari geometri KMZ.</div>
+  </> : tapEvidence?.state === "matched" && (selectedConnection === "kmz-tap-odp" || selectedConnection === "kmz-tap-odc") ? <>
+    <div>{tapEvidence.splitter} · OUT {tapEvidence.port}</div>
+    {selectedConnection === "kmz-tap-odc" && <div>{tapEvidence.odc?.code}</div>}
   </> : selectionEvidence && kmzEvidence ? <>
     {selectedFdt && <div>{kmzEvidence.odc}</div>}
     <div><strong>{kmzEvidence.splitter}{kmzEvidence.ratio ? ` (1:${kmzEvidence.ratio})` : ""}</strong></div>
@@ -1371,7 +1439,7 @@ export function CoreSegmentMap({
                   </div>
                   {(() => {
                     const source = rootTraceNode?.origin;
-                    const end = rootTraceNode?.wholesale;
+                    const end = fullTrace?.circuitId ? undefined : rootTraceNode?.wholesale;
                     const uplink = rootTraceNode?.uplink;
                     return uplink ? <AntDisclosure className="small mt-2" defaultOpen title={<span>{uplink.olt} · PON {uplink.pon} · Jalur hulu ATLAS</span>}>
                       <p className="mb-1">{uplink.olt} / PON {uplink.pon} → {uplink.splitter} (1:{uplink.ratio}) / Out {uplink.output} → {uplink.otbName} / {uplink.otbPort} → Core {selected.coreNumber}</p>
@@ -1425,11 +1493,51 @@ export function CoreSegmentMap({
                 </div>
                 <CoreMapSelection
                   summaryRef={detailRef}
-                  label={selectionLabel}
-                  title={selectionTitle}
-                  summary={selectionSummary}
-                  detailLabel={selectionDetailLabel}
-                  details={selectedOdp?.branch ? <dl className="small mb-0">
+                  label={upstream && !selectedConnection ? "Arah penelusuran" : selectedWholesaleEndpoint ? `Ujung ${selectedWholesaleEndpoint.side}`
+                    : trace.circuitId && !selectedConnection ? "Circuit Wholesale" : selectionLabel}
+                  title={upstream && !selectedConnection ? "Trace balik ke OLT"
+                    : selectedWholesaleEndpoint?.name ?? selectedWholesaleSplice?.name ?? (!selectedConnection && trace.circuitId ? trace.circuitId : selectionTitle)}
+                  summary={upstream && !selectedConnection ? <>
+                    {(activePath ? [activePath] : trace.paths ?? []).map(path => {
+                      const reachedOlt = !path.warning && trace.connections.some(connection =>
+                        connection.id?.startsWith("olt:") && path.connectionIds.includes(relationId(connection)));
+                      return <div key={path.id}>
+                        <strong>{reachedOlt ? "Sampai ke OLT" : "Berhenti di"}</strong>
+                        <div>{path.destination}</div>
+                        {path.warning && <div className="text-body-secondary">{path.warning}</div>}
+                      </div>;
+                    })}
+                    {!trace.paths?.length && <div>Jalur ke OLT belum dapat ditelusuri dari core ini.</div>}
+                  </> : selectedWholesaleEndpoint ? <div>Port OTB {selectedWholesaleEndpoint.port ?? "—"}</div> : selectedWholesaleSplice ? (
+                    <div>{selectedWholesaleSplice.state === "matched" ? "Pasangan core cocok dari KMZ"
+                      : selectedWholesaleSplice.state === "ambiguous" ? "Lebih dari satu pasangan core cocok"
+                      : "Lokasi atau pasangan core belum dapat dicocokkan"}</div>
+                  ) : trace.circuitId && !selectedConnection ? (
+                    <>
+                      <strong>{circuitEndpoints ? "1 ruas tercatat"
+                        : `${new Set([...trace.nodes.map(node => node.assetId),
+                          ...(wholesaleEvidence?.cables ?? []).map(cable => cable.id)]).size} kabel ditampilkan`}</strong>
+                      <div>{wholesaleEvidence?.splices.length
+                        ? `${wholesaleEvidence.splices.length} titik splice dari KMZ`
+                        : hasConnectionPoints ? "Klik titik sambung untuk melihat pasangan core."
+                        : trace.kmzWholesaleEndpoints?.length ? "Klik ikon perangkat untuk melihat port OTB."
+                        : "Belum ada titik splice yang ditampilkan untuk circuit ini."}</div>
+                    </>
+                  ) : selectionSummary}
+                  detailLabel={trace.circuitId && !selectedConnection ? "Detail circuit" : selectionDetailLabel}
+                  details={selectedWholesaleEndpoint ? undefined : selectedWholesaleSplice ? <CoreMapPair
+                    from={{ label: "Core masuk", title: selectedWholesaleSplice.pair?.from.code ?? selectedWholesaleSplice.incoming.ref,
+                      core: [`Tube ${selectedWholesaleSplice.incoming.tube}, Core ${selectedWholesaleSplice.incoming.core}`,
+                        selectedWholesaleSplice.pair?.from.status].filter(Boolean).join(" / ") }}
+                    to={{ label: "Core keluar", title: selectedWholesaleSplice.pair?.to.code ?? selectedWholesaleSplice.outgoing.ref,
+                      core: [`Tube ${selectedWholesaleSplice.outgoing.tube}, Core ${selectedWholesaleSplice.outgoing.core}`,
+                        selectedWholesaleSplice.pair?.to.status ?? (selectedWholesaleSplice.idleBranch ? "Idle menurut KMZ" : undefined)].filter(Boolean).join(" / ") }}
+                  /> : trace.circuitId && !selectedConnection && rootTraceNode?.wholesale ? <CoreMapPair
+                    from={{ label: "Ujung A", title: rootTraceNode.wholesale.nodeA || "—",
+                      core: `Port OTB ${rootTraceNode.wholesale.otbA || "—"}` }}
+                    to={{ label: "Ujung B", title: rootTraceNode.wholesale.nodeB || "—",
+                      core: `Port OTB ${rootTraceNode.wholesale.otbB || "—"}` }}
+                  /> : selectedOdp?.branch ? <dl className="small mb-0">
                     <dt>Jalur masuk</dt>
                     <dd>{selectedOdp.cable} → Tap → {selectedOdp.branch.code}</dd>
                     <dt>Core branch</dt>
@@ -1500,10 +1608,11 @@ export function CoreSegmentMap({
                   </> : undefined}
                 >
                   <div className="core-trace-map-panel">
-                    <p className="small fw-semibold mb-2">{tapEvidence?.state === "matched" ? "Klik FDT, tap, atau ODP untuk melihat sambungannya."
+                    {(tapEvidence?.state === "matched" || kmzEvidence?.odcLocation || kmzInput || hasConnectionPoints) &&
+                      <p className="small fw-semibold mb-2">{tapEvidence?.state === "matched" ? "Klik FDT, tap, atau ODP untuk melihat sambungannya."
                       : kmzEvidence?.odcLocation || kmzInput
-                      ? "Klik FDT tujuan untuk melihat splitter."
-                      : "Klik titik sambung untuk melihat pasangan core."}</p>
+                      ? "Klik FDT, ODP, atau titik tap untuk melihat detailnya."
+                      : "Klik titik sambung untuk melihat pasangan core."}</p>}
                     <TraceMap
                       onSelect={id => {
                         setSelectedConnection(id);
@@ -1520,10 +1629,10 @@ export function CoreSegmentMap({
                     <div className="core-trace-legend" role="group" aria-label="Legenda peta">
                       <span>Warna kabel mengikuti Peta Jaringan</span>
                       {kmzEvidence?.outputs.some(output => output.geometry) && <span>Keluaran splitter dari KMZ</span>}
-                      <span>
+                      {hasConnectionPoints && <span>
                         <i className="core-trace-marker" />
                         Titik sambungan
-                      </span>
+                      </span>}
                       {(kmzEvidence?.backboneInput?.state === "matched" || trace.connections.some(connection => !connection.directionKnown ||
                         (connection.toAssetId && connection.toCoreNumber && !connection.reciprocalRecorded))) && (
                         <span><i className="core-trace-marker is-uncertain" />Catatan perlu diperiksa</span>
@@ -1532,14 +1641,31 @@ export function CoreSegmentMap({
                     </div>
                   </div>
                 </CoreMapSelection>
+                {Boolean(wholesaleEvidence?.splices.length) && <section className="core-map-detail-region">
+                  <h4 className="h6 mb-3">Ruas dan splice dari KMZ</h4>
+                  {Boolean(wholesaleEvidence?.cables.length) && <div className="table-responsive">
+                    <table className="table table-sm align-middle core-map-outputs mb-2">
+                      <thead><tr><th scope="col">ID kabel</th><th scope="col">Tube &amp; Core</th><th scope="col">Pemakaian</th></tr></thead>
+                      <tbody>{wholesaleEvidence?.cables.map(cable => <tr key={`${cable.id}:${cable.tube}:${cable.core}`}>
+                        <td>{cable.code}{cable.branch && <small className="d-block text-body-secondary">Kabel cabang</small>}</td>
+                        <td><MancoreFiberPair tube={cable.tube} core={cable.core} /></td>
+                        <td><span className={`badge ${cable.status === "Used" ? "text-bg-primary" : "text-bg-success"}`}>{cable.status}</span></td>
+                      </tr>)}</tbody>
+                    </table>
+                  </div>}
+                  {wholesaleEvidence?.splices.some(splice => splice.state !== "matched") &&
+                    <p className="small text-body-secondary mb-0">Beberapa splice masih perlu diperiksa. Klik ikon closure untuk melihat catatannya.</p>}
+                </section>}
                 {trace.warnings.length > 0 && (
                   <Alert className="core-trace-warnings" type="warning" showIcon message={`${trace.warnings.length} catatan jalur perlu diperiksa`}
                     description={<ul className="small mb-0 mt-2">{trace.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>} />
                 )}
                 {(displayedConnections.length > 0 || trace.connections.length > 0) && <AntDisclosure className="core-trace-section core-trace-disclosure" title={
                   <>
-                    <span>Urutan sambungan</span>
-                    <small className="text-body-secondary">{trace.connections.length} hubungan</small>
+                    <span className="d-inline-flex flex-wrap align-items-baseline gap-2">
+                      <span>Urutan sambungan</span>
+                      <small className="text-body-secondary">{trace.connections.length} hubungan</small>
+                    </span>
                   </>
                 }>
                   <label className="core-trace-toggle core-trace-list-toggle">
