@@ -1,8 +1,8 @@
-import { Button, Select } from "antd";
+import { AntDisclosure } from "../../components/AntDisclosure";
+import { Button, Select, Modal } from "antd";
 import { MancoreFiber } from "./MancoreFiber";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ModalDialog } from "../../components/ModalDialog";
 import { api, type NetworkAsset } from "../../lib/api";
 import type { CableInventory } from "./cableInventoryTypes";
 import { inventoryCore } from "./mancore-core";
@@ -139,10 +139,9 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
         const secondary = closure ? get("outgoing segment") ?? get("outgoing cable")
           : wholesale ? get("customer / operator") : odps.map(({ value }) => value).join(", ");
         return (
-          <details key={rowKey} className="mancore-record" onToggle={event => {
-            if (!event.currentTarget.open) setPendingUsage(current => current?.row === rowKey ? undefined : current);
-          }}>
-            <summary className="mancore-row">
+          <AntDisclosure key={rowKey} className="mancore-record" onOpenChange={open => {
+            if (!open) setPendingUsage(current => current?.row === rowKey ? undefined : current);
+          }} title={<div className="mancore-row">
               <span>
                 {tube || core ? <strong className="mancore-fiber-pair">
                   <MancoreFiber label="Tube" value={tube} /><MancoreFiber label="Core" value={core} />
@@ -166,14 +165,14 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
               <span><strong>{primary ?? "—"}</strong>{secondary && <small>{closure ? "→ " : ""}{secondary}</small>}</span>
               <span><span className="visually-hidden">Konektivitas Mancore: </span>{connectivity ? connectivityLabels[connectivity.toLowerCase()] ?? connectivity : "Belum tercatat"}</span>
               <span className="mancore-expand"><span>Detail</span><i className="bi bi-chevron-down" aria-hidden="true" /></span>
-            </summary>
+            </div>}>
             {onOpenCore && !closure && <div className="d-flex flex-wrap justify-content-end align-items-center gap-2 px-3 py-2"
               role="group" aria-label="Aksi peta untuk core ini">
               {physical ? <>
-                <button type="button" className="btn btn-sm btn-outline-secondary text-nowrap"
-                  onClick={() => onOpenCore(physical.coreNumber,false)}>Lihat di peta</button>
-                {(admin || physical.status === "Available") && <button type="button" className="btn btn-sm btn-primary text-nowrap"
-                  onClick={() => onOpenCore(physical.coreNumber,true)}>Atur sambungan</button>}
+                <Button className="text-nowrap" size="small"
+                  onClick={() => onOpenCore(physical.coreNumber,false)}>Lihat di peta</Button>
+                {(admin || physical.status === "Available") && <Button className="text-nowrap" type="primary" size="small"
+                  onClick={() => onOpenCore(physical.coreNumber,true)}>Atur sambungan</Button>}
               </> : <small className="text-body-secondary">Core belum bisa dicocokkan dengan inventaris ATLAS.</small>}
             </div>}
             {tracked && (
@@ -195,18 +194,18 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
                       {circuitId && <p className="mb-1">Circuit ID <strong>{circuitId}</strong></p>}
                       {tracked.span && <p className="mb-1">{tracked.span}</p>}
                       <div className="d-flex flex-wrap gap-2">
-                        <button className="btn btn-sm btn-outline-secondary" type="button" onClick={() => setPendingUsage(undefined)}>Batal</button>
-                        <button className="btn btn-sm btn-primary" type="button" disabled={saving || tracked.atlasStatus !== pendingUsage.from}
+                        <Button size="small" onClick={() => setPendingUsage(undefined)}>Batal</Button>
+                        <Button type="primary" size="small" disabled={saving || tracked.atlasStatus !== pendingUsage.from}
                           onClick={() => {
                             onSave(tracked, pendingUsage.to);
                             setPendingUsage(undefined);
-                          }}>Simpan perubahan</button>
+                          }}>Simpan perubahan</Button>
                       </div>
-                    </div> : <button className="btn btn-sm btn-outline-primary" type="button" disabled={saving}
+                    </div> : <Button size="small" disabled={saving}
                       onClick={() => {
                         const from = tracked.atlasStatus;
                         if (from) setPendingUsage({ row: rowKey, from, to: from === "Used" ? "Idle" : "Used" });
-                      }}>Ubah pemakaian</button>}
+                      }}>Ubah pemakaian</Button>}
                   </div>
                 )}
               </div>
@@ -291,7 +290,7 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
                 </div>;
               })}
             </dl>
-          </details>
+          </AntDisclosure>
         );
       })}
     </div>
@@ -375,7 +374,7 @@ export function MancoreContent({ id, initialFilter = "all", attributes, inventor
           </div>
           {saveError && <p role="alert">{saveError}</p>}
           {usageQuery.isError && <p role="alert">Pemakaian ATLAS gagal dimuat.{" "}
-            <button type="button" className="btn btn-sm btn-link" onClick={() => void usageQuery.refetch()}>Coba lagi</button>
+            <Button type="link" size="small" onClick={() => void usageQuery.refetch()}>Coba lagi</Button>
           </p>}
           <MancoreRows table={table} filter={filter} usage={usage} saving={saving} onSave={saveUsage}
             tubeFilter={tubes.includes(tube) ? tube : ""} inventory={inventory} admin={admin} onOpenCore={onOpenCore}
@@ -402,21 +401,21 @@ export function MancoreDialog({ id, assetCode, initialFilter, onClose, cable = f
   });
   if (mapCore) return <CoreSegmentMap assetId={id} initialCore={mapCore.number} startInEditMode={mapCore.edit}
     admin={Boolean(admin)} onClose={() => setMapCore(undefined)} />;
-  return <ModalDialog className="core-segment-map-dialog core-trace-dialog" labelledBy="kmz-mancore-title" onClose={onClose}>
+  return <Modal open centered zIndex={1100} closable={false} footer={null} width={960} className="core-segment-map-dialog core-trace-dialog" title={<span className="visually-hidden">Mancore</span>} onCancel={onClose}>
       <div className="modal-heading">
         <div><h3 id="kmz-mancore-title">Mancore</h3><strong className="text-break">{assetCode}</strong></div>
-        <button className="btn-close" type="button" aria-label="Tutup Mancore" onClick={onClose} />
+        <Button type="text" icon={<i aria-hidden="true" className="bi bi-x-lg" />}  aria-label="Tutup Mancore" onClick={onClose} />
       </div>
       <div className="core-trace-body pt-3">
         {query.isPending && <p role="status">Memuat Mancore…</p>}
         {query.isError && <p role="alert">Mancore gagal dimuat.{" "}
-          <button type="button" className="btn btn-sm btn-link" onClick={() => void query.refetch()}>Coba lagi</button>
+          <Button type="link" size="small" onClick={() => void query.refetch()}>Coba lagi</Button>
         </p>}
         {query.isSuccess && <MancoreContent id={id} attributes={query.data} initialFilter={initialFilter}
           inventory={inventory.data} admin={admin} onOpenCore={inventory.data ? (number,edit) => setMapCore({ number,edit }) : undefined} />}
       </div>
       <div className="modal-actions">
-        <button className="btn btn-outline-secondary" type="button" onClick={onClose}>Kembali ke detail aset</button>
+        <Button onClick={onClose}>Kembali ke detail aset</Button>
       </div>
-    </ModalDialog>;
+    </Modal>;
 }

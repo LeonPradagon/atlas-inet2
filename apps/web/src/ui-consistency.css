@@ -950,3 +950,66 @@ details:not([open]) > :not(summary) { display: none !important; }
     transition: none;
   }
 }
+
+.core-segment-map-dialog.ant-modal .ant-modal-body {
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+}
+
+.core-segment-map-dialog.ant-modal .ant-modal-header {
+  margin-bottom: 0;
+}
+
+.mancore-record.ant-collapse .ant-collapse-header {
+  padding: 0;
+}
+
+.mancore-record.ant-collapse .ant-collapse-expand-icon {
+  display: none;
+}
+
+.mancore-record .ant-collapse-header-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.mancore-record .mancore-row {
+  grid-template-columns: minmax(0, 1.25fr) 6rem minmax(0, 1.65fr) minmax(0, .95fr) 3.8rem;
+}
+
+.mancore-record .ant-collapse-header:is(:hover, [aria-expanded="true"]) {
+  background: var(--bs-tertiary-bg);
+}
+
+.mancore-record .ant-collapse-header[aria-expanded="true"] .mancore-expand i {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 650px) {
+  .mancore-record .mancore-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact {
+    transition: padding 180ms ease;
+  }
+
+  .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
+    animation: atlas-attribution-appear 180ms ease-out both;
+  }
+
+  .map-canvas .maplibregl-ctrl-attrib-button {
+    transition: background-color 180ms ease, transform 180ms ease;
+  }
+
+  .map-canvas .maplibregl-ctrl-attrib-button:active {
+    transform: scale(0.9);
+  }
+
+  @keyframes atlas-attribution-appear {
+    from { opacity: 0; transform: translateX(6px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+}

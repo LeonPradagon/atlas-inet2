@@ -1,4 +1,5 @@
-import { Alert, Button, Checkbox, Select, Spin } from "antd";
+import { AtlasTable } from "../../components/AtlasTable";
+import { Alert, Button, Checkbox, Select, Spin, Modal } from "antd";
 import { CoreMapPair, CoreMapSelection } from "./CoreMapSelection";
 import { addAtlasMapIcons, assetFeatures, loadNetworkMapIcons, networkDeviceIconSize } from "./networkMap";
 import { cableAssetLabel } from "./assetDetailTitle";
@@ -10,7 +11,6 @@ import {
   NavigationControl,
 } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ModalDialog } from "../../components/ModalDialog";
 import { AntDisclosure } from "../../components/AntDisclosure";
 import { api } from "../../lib/api";
 import {
@@ -945,10 +945,10 @@ export function CoreSegmentMap({
   const usageDetail = usageNode?.mancoreKind && <>
     {matchingUsage.filter(row => row.section).length > 1 && <label className="small form-label">
       Ruas pemakaian
-      <select className="form-select form-select-sm" value={usageSection} onChange={event => setUsageSection(event.target.value)}>
-        <option value="">Semua ruas yang terlihat</option>
-        {matchingUsage.flatMap(row => row.section ? [<option key={row.section} value={row.section}>{row.span} · {row.atlasStatus}</option>] : [])}
-      </select>
+      <Select size="small" className="w-100" value={usageSection} onChange={selection => setUsageSection(selection)}>
+        <Select.Option value="">Semua ruas yang terlihat</Select.Option>
+        {matchingUsage.flatMap(row => row.section ? [<Select.Option key={row.section} value={row.section}>{row.span} · {row.atlasStatus}</Select.Option>] : [])}
+      </Select>
     </label>}
     {visibleUsage.filter(row => row.span || ((!tapDetail || !row.tapEvidence) && !row.splitterEvidence)).map(row => <small key={row.section ?? row.index} className="d-block text-body-secondary">
       {row.span ?? (row.reviewRequired ? row.locationHint ?? "Batas ruas belum tercatat" : "")}
@@ -1204,10 +1204,10 @@ export function CoreSegmentMap({
   };
 
   return (
-    <ModalDialog
+    <Modal open centered zIndex={1100} closable={false} footer={null} width={1180}
       className="core-segment-map-dialog core-trace-dialog"
-      labelledBy="core-segment-map-title"
-      onClose={() => void requestClose()}
+      title={<span className="visually-hidden">Peta sambungan core</span>}
+      onCancel={() => void requestClose()}
     >
       <div className="modal-heading">
         <div>
@@ -1222,6 +1222,7 @@ export function CoreSegmentMap({
         </div>
         <Button
           aria-label="Tutup peta"
+          icon={<i className="bi bi-x-lg" aria-hidden="true" />}
           type="text"
           onClick={() => void requestClose()}
           htmlType="button"
@@ -1322,58 +1323,57 @@ export function CoreSegmentMap({
             )}
             {traceQuery.isError && <p className="small text-danger" role="alert">{traceQuery.error.message}</p>}
             {data && (data.attributes.__mancore as { kind?: string } | undefined)?.kind !== "wholesale" &&
-              <button type="button" className="btn btn-sm btn-outline-primary mb-2" aria-pressed={upstream}
+              <Button className="mb-2" size="small" aria-pressed={upstream}
                 onClick={() => { setUpstream(!upstream); setOdpPort(""); setTraceSide(""); setTraceCircuit(""); }}>
                 {upstream ? "Kembali ke trace sambungan" : "Telusuri ke OLT"}
-              </button>}
+              </Button>}
             {trace && (
               <>
                 <section className="border rounded p-2 mb-2" aria-label="Penelusuran jalur core">
                   <h4 className="h6 mb-2">{upstream ? "Trace balik FTTH" : traceTitle}</h4>
                   <div className="d-flex flex-wrap gap-2">
                     {Boolean(fullTrace?.circuits?.length) && <label className="form-label mb-0">Circuit dan core
-                      <select className="form-select form-select-sm" value={trace.circuitId ?
-                        JSON.stringify([trace.circuitId,selected.coreNumber]) : ""} onChange={event => {
-                          if (!event.target.value) return;
-                          const [circuitId,coreNumber] = JSON.parse(event.target.value) as [string,number];
+                      <Select size="small" className="w-100" value={trace.circuitId ?
+                        JSON.stringify([trace.circuitId,selected.coreNumber]) : ""} onChange={selection => {
+                          if (!selection) return;
+                          const [circuitId,coreNumber] = JSON.parse(selection) as [string,number];
                           setTraceCircuit(circuitId);
                           setSelected({assetId:selected.assetId,coreNumber});
                         }}>
-                        {!trace.circuitId && <option value="">Pilih circuit</option>}
-                        {fullTrace?.circuits?.map(item => <option key={JSON.stringify([item.id,item.coreNumber])}
-                          value={JSON.stringify([item.id,item.coreNumber])}>{item.id} · {traceCoreLabel(item.coreNumber,data.config)}</option>)}
-                      </select>
+                        {!trace.circuitId && <Select.Option value="">Pilih circuit</Select.Option>}
+                        {fullTrace?.circuits?.map(item => <Select.Option key={JSON.stringify([item.id,item.coreNumber])}
+                          value={JSON.stringify([item.id,item.coreNumber])}>{item.id} · {traceCoreLabel(item.coreNumber,data.config)}</Select.Option>)}
+                      </Select>
                     </label>}
                     {upstream && Boolean(fullTrace?.odpPorts?.length) && <label className="form-label mb-0">Mulai dari port ODP
-                      <select className="form-select form-select-sm" value={odpPort} onChange={event => setOdpPort(event.target.value)}>
-                        <option value="">Dari core terpilih</option>
-                        {fullTrace?.odpPorts?.map(port => <option key={port.id} value={port.id}>
+                      <Select size="small" className="w-100" value={odpPort} onChange={selection => setOdpPort(selection)}>
+                        <Select.Option value="">Dari core terpilih</Select.Option>
+                        {fullTrace?.odpPorts?.map(port => <Select.Option key={port.id} value={port.id}>
                           {readableAssetName(port.name)} · Splitter {port.splitter} · Port {port.port}
-                        </option>)}
-                      </select>
+                        </Select.Option>)}
+                      </Select>
                     </label>}
                     {showDirection && <label className="form-label mb-0">Arah awal
-                      <select className="form-select form-select-sm" value={traceSide}
-                        onChange={event => setTraceSide(event.target.value as "" | "A" | "B")}>
-                        <option value="">Dari core terpilih</option>
-                        <option value="A">Dari ujung A</option><option value="B">Dari ujung B</option>
-                      </select>
+                      <Select size="small" className="w-100" value={traceSide}
+                        onChange={selection => setTraceSide(selection as "" | "A" | "B")}>
+                        <Select.Option value="">Dari core terpilih</Select.Option>
+                        <Select.Option value="A">Dari ujung A</Select.Option><Select.Option value="B">Dari ujung B</Select.Option>
+                      </Select>
                     </label>}
                     {selectablePaths.length > 0 && <label className="form-label mb-0 flex-grow-1">Tujuan jalur
-                      <select className="form-select form-select-sm" value={activePath?.id ?? ""} onChange={event => {
-                        setPathId(event.target.value);setSelectedConnection(null);
+                      <Select size="small" className="w-100" value={activePath?.id ?? ""} onChange={selection => {
+                        setPathId(selection);setSelectedConnection(null);
                       }}>
-                        <option value="">Semua jalur yang ditemukan</option>
-                        {selectablePaths.map(path => <option key={path.id} value={path.id}>{readableAssetName(path.destination)}</option>)}
-                      </select>
+                        <Select.Option value="">Semua jalur yang ditemukan</Select.Option>
+                        {selectablePaths.map(path => <Select.Option key={path.id} value={path.id}>{readableAssetName(path.destination)}</Select.Option>)}
+                      </Select>
                     </label>}
                   </div>
                   {(() => {
                     const source = rootTraceNode?.origin;
                     const end = rootTraceNode?.wholesale;
                     const uplink = rootTraceNode?.uplink;
-                    return uplink ? <details className="small mt-2" open>
-                      <summary>{uplink.olt} · PON {uplink.pon} · Jalur hulu ATLAS</summary>
+                    return uplink ? <AntDisclosure className="small mt-2" defaultOpen title={<span>{uplink.olt} · PON {uplink.pon} · Jalur hulu ATLAS</span>}>
                       <p className="mb-1">{uplink.olt} / PON {uplink.pon} → {uplink.splitter} (1:{uplink.ratio}) / Out {uplink.output} → {uplink.otbName} / {uplink.otbPort} → Core {selected.coreNumber}</p>
                       {[...new Set(uplink.branches.map(branch => branch.splitter))].map(splitter => {
                         const ports = uplink.branches.filter(branch => branch.splitter === splitter);
@@ -1381,7 +1381,7 @@ export function CoreSegmentMap({
                           .filter(number => !ports.some(port => port.output === number));
                         return <div key={splitter} className="mb-1">
                           <strong>{splitter}</strong>
-                          {ports.map(port => <button key={port.output} className="btn btn-link btn-sm d-block p-0" type="button"
+                          {ports.map(port => <Button key={port.output} className="d-block p-0" type="link" size="small"
                             disabled={!port.assetId} onClick={() => {
                               if (port.assetId) {
                                 setUpstream(false);
@@ -1389,11 +1389,11 @@ export function CoreSegmentMap({
                                 setPathId("");
                                 void requestCoreChange({ assetId: port.assetId, coreNumber: port.coreNumber });
                               }
-                            }}>Out {port.output} → {port.otbName} / {port.otbPort} · Core {port.coreNumber}</button>)}
+                            }}>Out {port.output} → {port.otbName} / {port.otbPort} · Core {port.coreNumber}</Button>)}
                           {empty.length > 0 && <span className="text-body-secondary">Port kosong {empty.join(", ")}</span>}
                         </div>;
                       })}
-                    </details> : end ? <p className="small text-body-secondary mb-0 mt-2">
+                    </AntDisclosure> : end ? <p className="small text-body-secondary mb-0 mt-2">
                       {[end.nodeA,end.otbA && `Port OTB A ${end.otbA}`,end.nodeB,end.otbB && `Port OTB B ${end.otbB}`].filter(Boolean).join(" · ")}
                     </p> : source && (source.olt || source.pon || source.otbPort || source.ratio) ? <p className="small text-body-secondary mb-0 mt-2">
                       {[source.olt,source.pon && `Port OLT/PON ${source.pon}`,source.otbPort && `Port OTB ${source.otbPort}`,source.ratio && `Rasio OLT ${source.ratio}`].filter(Boolean).join(" · ")}
@@ -1417,7 +1417,7 @@ export function CoreSegmentMap({
                   </span>
                   {usageBadge ?? ((usageNode || core) && <span className={`badge ${statusBadge(usageNode?.status ?? core!.status)}`}>{statusLabel(usageNode?.status ?? core!.status)}</span>)}
                   {visibleUsage.length === 1 && visibleUsage[0].span && <small>{visibleUsage[0].span}</small>}
-                  <Button className="btn btn-sm btn-outline-primary" htmlType="button"
+                  <Button size="small" icon={<i className="bi bi-pencil-square" aria-hidden="true" />} htmlType="button"
                     onClick={() => void openEditor({
                       assetId: selectedNode?.assetId ?? selected.assetId,
                       coreNumber: selectedNode?.coreNumber ?? selected.coreNumber,
@@ -1570,18 +1570,20 @@ export function CoreSegmentMap({
                 }>
                   {core?.allocations.length ? (
                     <div className="table-responsive">
-                      <table className="table table-sm align-middle small mb-0">
-                        <thead><tr><th scope="col">Posisi dari ujung A</th><th scope="col">Status</th><th scope="col">Sumber</th></tr></thead>
-                        <tbody>
-                          {core.allocations.map(allocation => (
-                            <tr key={`${allocation.bookingId}:${allocation.startMeters}:${allocation.endMeters}`}>
-                              <td className="text-nowrap">{formatMeter(allocation.startMeters)}–{formatMeter(allocation.endMeters)} m</td>
-                              <td>{allocation.status === "Booked" ? "Dibooking" : "Terpakai"}</td>
-                              <td className="text-break">{allocation.customer}{allocation.bookingId && ` · ${allocation.bookingId}`}</td>
-                            </tr>
+                      <AtlasTable size="small" rowKey="id"
+            columns={[
+              { key: "0", title: "Posisi dari ujung A", render: (_, row) => row.cells[0] },
+              { key: "1", title: "Status", render: (_, row) => row.cells[1] },
+              { key: "2", title: "Sumber", render: (_, row) => row.cells[2] },
+            ]}
+            dataSource={core.allocations.map(allocation => (
+                            ({ id: `${allocation.bookingId}:${allocation.startMeters}:${allocation.endMeters}`, cells: [
+                `${formatMeter(allocation.startMeters)}–${formatMeter(allocation.endMeters)} m`,
+                <> {allocation.status === "Booked" ? "Dibooking" : "Terpakai"} </>,
+                <> {allocation.customer}{allocation.bookingId && ` · ${allocation.bookingId}`} </>,
+              ] })
                           ))}
-                        </tbody>
-                      </table>
+          />
                     </div>
                   ) : (
                     <p className="small text-body-secondary mb-0">Belum ada pemakaian dengan posisi ruas yang tercatat.</p>
@@ -1607,6 +1609,6 @@ export function CoreSegmentMap({
           Tutup
         </Button>
       </div>
-    </ModalDialog>
+    </Modal>
   );
 }

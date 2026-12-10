@@ -1,3 +1,4 @@
+import { Button, Checkbox, Input } from "antd";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
@@ -55,7 +56,7 @@ export function OltUplinkEditor({ cableId, coreNumber, point, onDirty }: {
     <p className="small">{point.name} · Ujung {point.key[0]}</p>
     <fieldset disabled={save.isPending}>
       <div className="row g-2">{controls.map(([field, label]) => <label key={field} className="col-6 col-lg-4 form-label">
-        {label}<input required className="form-control form-control-sm"
+        {label}<Input required size="small"
           placeholder={field === "otbPort" && point.portDevice.kind === "POP" ? "OTB-1:5" : undefined}
           type={["ratio","output","capacity"].includes(field) ? "number" : "text"}
           min={field === "ratio" ? 2 : 1} max={field === "output" ? Number(values.ratio) || undefined : field === "ratio" ? 128 : undefined}
@@ -67,11 +68,11 @@ export function OltUplinkEditor({ cableId, coreNumber, point, onDirty }: {
           }} />
       </label>)}</div>
       <p className="small mt-2">{values.olt || "OLT"} / PON {values.pon || "—"} → {values.splitter || "Splitter"} / Out {values.output || "—"} → Port OTB {values.otbPort || "—"} → Core {coreNumber}</p>
-      {current && <label className="d-block mb-2"><input type="checkbox" className="form-check-input me-2" checked={confirmed}
+      {current && <label className="d-block mb-2"><Checkbox className="me-2" checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} />
         Ganti jalur {current.olt} / PON {current.pon} → {current.splitter} / Out {current.output} → {current.otbName} / {current.otbPort}
       </label>}
-      <button className="btn btn-sm btn-primary" disabled={Boolean(current && !confirmed)} type="submit">Simpan jalur hulu</button>
+      <Button type="primary" size="small" disabled={Boolean(current && !confirmed)} htmlType="submit">Simpan jalur hulu</Button>
     </fieldset>
     {save.isError && <p className="small text-danger mt-2" role="alert">{save.error.message}</p>}
     {save.isSuccess && !draft && <p className="small mt-2" role="status">Jalur hulu tersimpan.</p>}

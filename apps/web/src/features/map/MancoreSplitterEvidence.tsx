@@ -1,3 +1,5 @@
+import { AtlasTable } from "../../components/AtlasTable";
+import { Button } from "antd";
 import { MancoreFiberPair } from "./MancoreFiber";
 
 export type SplitterEvidence = {
@@ -85,30 +87,33 @@ export function MancoreSplitterEvidence({ evidence, showTitle = false, selectedO
     {evidence.outputs.length > 0 && <div className="min-w-0">
       <h5 className="h6 mb-2">Keluaran</h5>
       <div className="table-responsive">
-        <table className="table table-sm align-middle mb-0 core-map-outputs">
-          <thead><tr><th scope="col">Port keluar</th><th scope="col">Tujuan ODP</th><th scope="col">ID kabel</th><th scope="col">Core</th></tr></thead>
-          <tbody>{evidence.outputs.map(output => <tr key={output.odp} className={selectedOutput === output.odp ? "table-primary" : undefined}>
-            <td>{output.state === "matched" && output.geometry && onSelectOutput ? (
-              <button type="button" className="btn btn-sm btn-outline-primary core-map-out-button text-nowrap"
-                aria-pressed={selectedOutput === output.odp} onClick={() => onSelectOutput(output.odp)}>OUT {output.port}</button>
-            ) : output.port != null ? `OUT ${output.port}` : "—"}</td>
-            <td className="text-break">{output.odp}
+        <AtlasTable size="small" rowKey="id"
+            rowClassName={(row) => row.id === selectedOutput ? "booking-row-highlight" : ""}
+            columns={[
+              { key: "0", title: "Port keluar", render: (_, row) => row.cells[0] },
+              { key: "1", title: "Tujuan ODP", render: (_, row) => row.cells[1] },
+              { key: "2", title: "ID kabel", render: (_, row) => row.cells[2] },
+              { key: "3", title: "Core", render: (_, row) => row.cells[3] },
+            ]}
+            dataSource={evidence.outputs.map(output => ({ id: output.odp, cells: [
+                <> {output.state === "matched" && output.geometry && onSelectOutput ? (
+              <Button className="core-map-out-button text-nowrap" size="small"
+                aria-pressed={selectedOutput === output.odp} onClick={() => onSelectOutput(output.odp)}>OUT {output.port}</Button>
+            ) : output.port != null ? `OUT ${output.port}` : "—"} </>,
+                <> {output.odp}
               {output.state === "matched" && !output.coordinates && <small className="d-block text-body-secondary">
                 {output.tapState === "ambiguous" ? "Kandidat branch ambigu"
                   : output.tapState === "incomplete" ? "Pasangan tap belum ditemukan"
                   : output.branch?.odpAmbiguous ? "Kandidat ODP ambigu" : "Lokasi ODP belum pasti"}
-              </small>}
-            </td>
-            <td className="text-break">{output.cable ?? (output.state === "ambiguous" ? "Kandidat ambigu" : "Pasangan belum diketahui")}
+              </small>} </>,
+                <> {output.cable ?? (output.state === "ambiguous" ? "Kandidat ambigu" : "Pasangan belum diketahui")}
               {output.branch && <small className="d-block text-body-secondary">Via tap → {output.branch.code}
                 {!output.branch.tap && (output.branch.positionAmbiguous ? " · Posisi tap ambigu" : " · Posisi tap belum pasti")}
-              </small>}
-            </td>
-            <td>{output.core || output.tube ? <MancoreFiberPair tube={output.tube} core={output.core} /> : "—"}
-              {output.branch && <small className="d-block text-body-secondary">Branch <MancoreFiberPair tube={output.branch.tube} core={output.branch.core} /></small>}
-            </td>
-          </tr>)}</tbody>
-        </table>
+              </small>} </>,
+                <> {output.core || output.tube ? <MancoreFiberPair tube={output.tube} core={output.core} /> : "—"}
+              {output.branch && <small className="d-block text-body-secondary">Branch <MancoreFiberPair tube={output.branch.tube} core={output.branch.core} /></small>} </>,
+              ] }))}
+          />
       </div>
     </div>}
     </div>

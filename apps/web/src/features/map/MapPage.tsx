@@ -822,7 +822,7 @@ export function MapPage() {
   const [selectedCompanyValue, setSelectedCompanyValue] = useState("");
   const [activeImportId, setActiveImportId] = useState("");
   const [globeEnabled, setGlobeEnabled] = useState(true);
-  const [satelliteEnabled, setSatelliteEnabled] = useState(false);
+  const [satelliteEnabled, setSatelliteEnabled] = useState(true);
   const previousMapView = useRef<{
     center: [number, number];
     zoom: number;
@@ -968,7 +968,6 @@ export function MapPage() {
     [number, number, number, number] | null
   >(null);
   const mapQueryBounds = useRef<typeof mapBounds>(null);
-  const refreshMapBounds = useRef<(() => void) | null>(null);
   const mapZoomRef = useRef(4);
   const setMapQueryBounds = (next: typeof mapBounds) => {
     const previous = mapQueryBounds.current;
@@ -1663,10 +1662,19 @@ export function MapPage() {
     const instance = new MapLibreMap({
       container: mapElement.current,
       style: "https://tiles.openfreemap.org/styles/liberty",
+      attributionControl: { compact: true },
       center: [118, -2.5],
       zoom: 1.5,
     });
     map.current = instance;
+    instance.once("idle", () => {
+      const attribution = instance.getContainer().querySelector<HTMLDetailsElement>(
+        ".maplibregl-ctrl-attrib.maplibregl-compact"
+      );
+      if (!attribution) return;
+      attribution.open = false;
+      attribution.classList.remove("maplibregl-compact-show");
+    });
     let boundsTimer: ReturnType<typeof setTimeout> | undefined;
     const resizeObserver = new ResizeObserver(() => instance.resize());
     resizeObserver.observe(mapElement.current);
@@ -1686,6 +1694,7 @@ export function MapPage() {
       },
     }, "top-right");
     instance.on("error", (event) => {
+      if ("sourceId" in event && event.sourceId === "atlas-terrain") return;
       if (!("sourceId" in event && event.sourceId === "satellite-imagery")) {
         setMapError(true);
       }
@@ -1737,7 +1746,6 @@ export function MapPage() {
         clearTimeout(boundsTimer);
         boundsTimer = setTimeout(updateBounds, 450);
       });
-      refreshMapBounds.current = updateBounds;
       updateBounds();
       instance.addSource("network-shapes", {
         type: "geojson",
@@ -1760,6 +1768,15 @@ export function MapPage() {
         source: "selected-ftth-boundary",
         paint: { "fill-color": "#3454d8", "fill-opacity": 0.12 },
       });
+      instance.addSource("atlas-terrain", {
+        type: "raster-dem",
+        tiles: ["https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 15,
+        encoding: "terrarium",
+        attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a>',
+      });
+      instance.setTerrain({ source: "atlas-terrain", exaggeration: 1.25 });
       instance.addSource("satellite-imagery", {
         type: "raster",
         tiles: ["atlas-satellite://{z}/{x}/{y}"],
@@ -1776,7 +1793,6 @@ export function MapPage() {
           id: "satellite-imagery",
           type: "raster",
           source: "satellite-imagery",
-          layout: { visibility: "none" },
         },
         firstLabelLayer ?? "selected-ftth-boundary-fill"
       );
@@ -2287,7 +2303,6 @@ export function MapPage() {
     });
     return () => {
       clearTimeout(boundsTimer);
-      refreshMapBounds.current = null;
       resizeObserver.disconnect();
       hoverPopup.current?.remove();
       hoverPopup.current = null;
@@ -2787,8 +2802,12 @@ export function MapPage() {
         setFileError("Paket terpilih belum memiliki aset yang bisa ditampilkan.");
         return;
       }
-      map.current.fitBounds(bounds, { padding: 64, maxZoom: 12, duration: 0 });
-      refreshMapBounds.current?.();
+      map.current.fitBounds(bounds, {
+        padding: 64,
+        maxZoom: 12,
+        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1200,
+        linear: false,
+      });
     } catch {
       if (request === packageBoundsRequest.current) {
         setFileError("Batas paket peta gagal dimuat.");
@@ -3052,9 +3071,9 @@ export function MapPage() {
         subtitle="Jelajahi aset, impor data jaringan, dan rencanakan jalur kabel mengikuti jalan."
         title="Peta jaringan"
       />
-      <button type="button" className="btn btn-outline-primary mb-3" onClick={() => setWholesaleList(true)}>
+      <Button className="mb-3" onClick={() => setWholesaleList(true)}>
         Circuit List Wholesale
-      </button>
+      </Button>
       {wholesaleList && !wholesaleTrace && <WholesaleCircuitList onClose={() => setWholesaleList(false)}
         onTrace={(circuit, track) => setWholesaleTrace({ circuit, track })} />}
       {wholesaleTrace && <CoreSegmentMap assetId={wholesaleTrace.track.assetId} initialCore={wholesaleTrace.track.coreNumber}
@@ -3162,7 +3181,11 @@ export function MapPage() {
                           return;
                         }
                         setActiveImportId(item.id);
-                        if (pendingImportIds === null) setPackageMenuOpen(false);
+                        if (pendingImportIds === null) {
+                          setPackageMenuOpen(false);
+                          setExpandedPackageFolders(new Set());
+                          void fitMapToPackages([item.id]);
+                        }
                       }} htmlType="button">
                         <span><b title={item.name}>{item.name}</b><small>{item.importedCount.toLocaleString("id-ID")} objek, {item.folderPaths.length.toLocaleString("id-ID")} folder KMZ</small></span>
                         {active && <Tag color="processing">AKTIF</Tag>}
@@ -3224,26 +3247,11 @@ export function MapPage() {
             </small>
           </section>
           {showImportHistory && (
-            <div className="map-import-history-backdrop">
-              <section
-                aria-labelledby="map-import-history-title"
-                aria-modal="true"
-                className="map-import-history"
-                role="dialog"
-              >
-                <header>
-                  <div>
-                    <h2 id="map-import-history-title">Riwayat proses impor</h2>
-                    <p>Hasil dan akun yang mengimpor paket KML/KMZ.</p>
-                  </div>
-                  <Button
-                    aria-label="Tutup"
-                    type="text"
-                    onClick={() => setShowImportHistory(false)}
-                    htmlType="button"
-                  ><i className="bi bi-x-lg" aria-hidden="true" /></Button>
-                </header>
-                <div aria-live="polite" className="map-import-history-list">
+            <Modal open centered width={600} zIndex={1100} title="Riwayat proses impor"
+              onCancel={() => setShowImportHistory(false)}
+              footer={<Button onClick={() => setShowImportHistory(false)}>Tutup</Button>}>
+                <Typography.Paragraph type="secondary">Lihat hasil impor paket KML/KMZ dan akun yang mengunggahnya.</Typography.Paragraph>
+                <div role="region" aria-label="Daftar riwayat impor" tabIndex={0} aria-live="polite" className="map-import-history-list">
                   {importing && (
                     <div className="map-import-history-item is-running">
                       <b>
@@ -3306,17 +3314,7 @@ export function MapPage() {
                       <small>Belum ada riwayat impor.</small>
                     )}
                 </div>
-                <footer>
-                  <Button
-                    className="btn btn-light"
-                    onClick={() => setShowImportHistory(false)}
-                    htmlType="button"
-                  >
-                    Tutup
-                  </Button>
-                </footer>
-              </section>
-            </div>
+            </Modal>
           )}
           {((!mapReady && !mapError) ||
             fittingPackages ||
@@ -3369,6 +3367,7 @@ export function MapPage() {
                   return;
                 }
                 if (globeEnabled) {
+                  instance.setTerrain(null);
                   instance.setProjection({ type: "mercator" });
                   instance.setMaxBounds(indonesiaBounds);
                   if (previousMapView.current && instance.getZoom() < 4) {
@@ -3384,6 +3383,7 @@ export function MapPage() {
                   };
                   instance.setMaxBounds(null);
                   instance.setProjection({ type: "globe" });
+                  instance.setTerrain({ source: "atlas-terrain", exaggeration: 1.25 });
                   instance.flyTo({
                     center: [118, -2.5],
                     zoom: 1.5,
@@ -3403,21 +3403,14 @@ export function MapPage() {
                 <Button
                   aria-busy={importing}
                   type="default"
-                  disabled={importing}
-                  onClick={() => setFileModal("import")}
+                  loading={importing}
+                  icon={<i className="bi bi-upload" aria-hidden="true" />}
+                  onClick={() => {
+                    if (!importing) setFileModal("import");
+                  }}
                   htmlType="button"
                 >
-                  {importing ? (
-                    <>
-                      <Spin size="small" />
-                      Mengimpor...
-                    </>
-                  ) : (
-                    <>
-                      <i className="bi bi-upload me-1" />
-                      Impor
-                    </>
-                  )}
+                  {importing ? "Mengimpor…" : "Impor"}
                 </Button>
                 <Button
                   type="default"
@@ -3685,11 +3678,11 @@ export function MapPage() {
                       value: mancore && (label === "Jumlah Core" || label === "Idle Core") ? (
                         <span className="d-inline-flex flex-wrap align-items-center gap-2">
                           {String(value)}
-                          <button type="button" className="btn btn-link btn-sm p-0"
+                          <Button className="p-0" type="link" size="small"
                             aria-label={label === "Idle Core" ? "Lihat detail Idle Core" : "Lihat detail Semua Core"}
                             onClick={() => setMancoreView({ id: assetPopup.id, filter: label === "Idle Core" ? "idle" : "all" })}>
                             Lihat detail
-                          </button>
+                          </Button>
                         </span>
                       ) : String(value),
                     }))}
@@ -4612,7 +4605,9 @@ export function MapPage() {
           </div>
         </aside>
       </div>
-          <Modal
+      <Modal
+        centered
+        zIndex={1100}
         open={Boolean(fileModal)}
         title={fileModal === "import" ? "Impor data jaringan" : "Unduh file peta"}
         onCancel={() => setFileModal(null)}
@@ -4625,7 +4620,7 @@ export function MapPage() {
         </Typography.Paragraph>
         <div className="file-modal-options">
           {fileModal === "import" ? <Button className="file-modal-option" block onClick={() => { setFileModal(null); importInput.current?.click(); }}>
-            <span className="file-modal-option-icon"><i className="bi bi-globe2" /></span><span className="file-modal-option-content"><b>KML / KMZ</b><small>Impor beberapa file sekaligus, termasuk geometri, ikon, warna, dan atribut dari Google Earth.</small></span><i className="bi bi-chevron-right" />
+            <span className="file-modal-option-icon"><i className="bi bi-globe2" /></span><span className="file-modal-option-content"><b>Pilih file KML atau KMZ</b><small>Geometri, ikon, warna, dan atribut dari Google Earth ikut diimpor.</small></span><i className="bi bi-chevron-right" />
           </Button> : <>
             {(["kml", "kmz", "xlsx"] as const).map(format => <Button key={format} className="file-modal-option" block disabled={exporting} onClick={() => void downloadNetworkFile(format)}>
               <span className="file-modal-option-icon"><i className={`bi ${format === "xlsx" ? "bi-file-earmark-spreadsheet" : "bi-globe2"}`} /></span>

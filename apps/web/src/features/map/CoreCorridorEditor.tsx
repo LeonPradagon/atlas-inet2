@@ -1,5 +1,5 @@
 import { cableAssetLabel } from "./assetDetailTitle";
-import { Alert, Button, Checkbox, InputNumber, Select, Tag, Typography } from "antd";
+import { ConfigProvider, Alert, Button, Checkbox, Input, InputNumber, Select, Tag, Typography } from "antd";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,26 +53,26 @@ function PortFields({ point, choice, onChange }: { point: Point; choice: PortCho
   const knownCapacity = point.portDevice?.capacity;
   return <div className="d-flex flex-wrap gap-2 my-2">
     <label className="form-label mb-0">{shared ? "Port ODC" : patch ? "Port masuk" : "Port terminasi"}
-      <input className="form-control form-control-sm" value={choice.port}
+      <Input size="small" value={choice.port}
         placeholder={point.portDevice?.kind === "POP" ? "OTB-1:5" : "Nomor port"}
         onChange={event => onChange({ ...choice, port: event.target.value })} />
     </label>
     {!knownCapacity && <label className="form-label mb-0">{patch ? "Kapasitas port masuk" : "Kapasitas port perangkat"}
-      <input className="form-control form-control-sm" type="number" min={1} max={4096} value={choice.capacity ?? ""}
+      <Input size="small" type="number" min={1} max={4096} value={choice.capacity ?? ""}
         onChange={event => onChange({ ...choice, capacity: event.target.valueAsNumber || undefined })} />
     </label>}
     {patch && <>
       <label className="form-label mb-0">Port keluar
-        <input className="form-control form-control-sm" value={choice.outputPort ?? ""}
+        <Input size="small" value={choice.outputPort ?? ""}
           placeholder={point.portDevice?.kind === "POP" ? "OTB-2:5" : "Nomor port"}
           onChange={event => onChange({ ...choice, outputPort: event.target.value })} />
       </label>
       {!knownCapacity && <label className="form-label mb-0">Kapasitas port keluar
-        <input className="form-control form-control-sm" type="number" min={1} max={4096} value={choice.outputCapacity ?? ""}
+        <Input size="small" type="number" min={1} max={4096} value={choice.outputCapacity ?? ""}
           onChange={event => onChange({ ...choice, outputCapacity: event.target.valueAsNumber || undefined })} />
       </label>}
       <label className="form-label mb-0">Circuit ID yang diteruskan
-        <input className="form-control form-control-sm" maxLength={100} value={choice.circuitId ?? ""}
+        <Input size="small" maxLength={100} value={choice.circuitId ?? ""}
           onChange={event => onChange({ ...choice, circuitId: event.target.value })} />
       </label>
     </>}
@@ -700,7 +700,7 @@ export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onD
       <p className="small">Pilih A dan B pada kabel yang ingin dihubungkan.</p>
       {query.isPending && <Typography.Text type="secondary" role="status">Memuat titik kabel…</Typography.Text>}
       {query.isError && <Alert className="mb-3" type="error" showIcon message="Titik kabel gagal dimuat." action={<Button size="small" onClick={() => void query.refetch()}>Coba lagi</Button>} />}
-      <fieldset disabled={save.isPending || splitterDirty}>
+      <ConfigProvider componentDisabled={save.isPending || splitterDirty}><fieldset disabled={save.isPending || splitterDirty}>
         <label className="form-label d-block">Kabel asal
           <Select className="w-100" value={originId} onChange={id => {
             const name = near.find(cable => cable.id === id)?.name ?? cableAssetLabel(inventory);
@@ -735,7 +735,7 @@ export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onD
           <InputNumber className="w-100" min={1} max={Math.max(1, inventory.totalCores)} precision={0} value={lanes}
             onChange={value => { setLanes(Math.max(1, Math.min(inventory.totalCores, Math.floor(Number(value)) || 1))); reset(); }} />
         </label>
-      </fieldset>
+      </fieldset></ConfigProvider>
       {destinationId !== originId && destination.isError && <Alert className="my-2" type="error" showIcon message="Gagal memuat titik tujuan." action={<Button size="small" onClick={() => void destination.refetch()}>Coba lagi</Button>} />}
       {pathQuery.isFetching && start && end && <Typography.Text type="secondary" role="status">Mencari rute…</Typography.Text>}
       {pathQuery.isError && <Alert className="my-2" type="error" showIcon message={pathQuery.error.message} action={<Button size="small" onClick={() => void pathQuery.refetch()}>Coba lagi</Button>} />}
@@ -777,27 +777,27 @@ export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onD
         <p className="small text-body-secondary" role="status">{complete ? "Pilihan core lengkap" : "Rute belum lengkap"} · Belum disimpan</p>
         {collision && <p className="small text-danger">Ada titik wajib yang bertumpuk. Periksa posisi aset sebelum melanjutkan.</p>}
         {tooLarge && <p className="small text-danger">Pilih rute yang lebih pendek atau kurangi jumlah jalur core.</p>}
-        <fieldset disabled={save.isPending}>
+        <ConfigProvider componentDisabled={save.isPending}><fieldset disabled={save.isPending}>
           {canRecordClosure && <label className="form-check-label mb-2">
-            <input type="checkbox" className="form-check-input me-2" checked={editingClosure}
+            <Checkbox className="me-2" checked={editingClosure}
               onChange={event => { setClosureMode(event.target.checked); setPortMode(false); setConfirmed(false); }} />
             Catat tindakan sambungan
           </label>}
           {canRecordPorts && <label className="form-check-label d-block mb-2">
-            <input type="checkbox" className="form-check-input me-2" checked={editingPorts}
+            <Checkbox className="me-2" checked={editingPorts}
               onChange={event => { setPortMode(event.target.checked); setClosureMode(false); setConfirmed(false); }} />
             Catat port OTB atau ODC
           </label>}
           {hasDivert && <label className="form-label d-block">Kabel hilir yang diputus
-            <select className="form-select form-select-sm" value={downstreamId} onChange={event => {
-              setDownstreamId(event.target.value);
+            <Select size="small" className="w-100" value={downstreamId} onChange={selection => {
+              setDownstreamId(selection);
               setConfirmed(false);
             }}>
-              <option value="">Sisi lanjutan dari kabel asal</option>
+              <Select.Option value="">Sisi lanjutan dari kabel asal</Select.Option>
               {near.filter(cable => !cableById.has(cable.id)).map(cable => (
-                <option key={cable.id} value={cable.id}>{readableAssetName(cable.name)}</option>
+                <Select.Option key={cable.id} value={cable.id}>{readableAssetName(cable.name)}</Select.Option>
               ))}
-            </select>
+            </Select>
           </label>}
           <ol className="map-core-timeline">
             {spans.map(({ index, from, to, cableId }) => <li key={`${from.key}:${to.key}`}>
@@ -823,18 +823,18 @@ export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onD
                 {junctions[index].pairs.map(({ incoming, outgoing, existing, old, action, port, skippedPort, valid }, lane) => <div key={lane} className="small">
                   Jalur {lane + 1} · {label(incoming, cableId)} → {label(outgoing, spans[index + 1].cableId)} · {skippedPort ? "Port dilewati" : existing ? "Sudah tercatat" : incoming && outgoing ? "Siap dicatat" : "Pilih core masuk dan keluar"}
                   {action && <label className="form-label d-block my-1">Tindakan jalur {lane + 1}
-                    <select className="form-select form-select-sm" value={action} onChange={event => {
-                      const value = event.target.value as ClosureAction;
+                    <Select size="small" className="w-100" value={action} onChange={selection => {
+                      const value = selection as ClosureAction;
                       setClosureChoices(current => ({ ...current, [`${index}:${lane}`]: value }));
                       setConfirmed(false);
                     }}>
-                      {actionOptions[index].map(value => <option key={value} value={value}>{closureLabels[value]}</option>)}
-                    </select>
+                      {actionOptions[index].map(value => <Select.Option key={value} value={value}>{closureLabels[value]}</Select.Option>)}
+                    </Select>
                   </label>}
                   {(action === "divert" || action === "tap-cut") && <div>Sisi hilir yang dipilih akan tercatat Idle + Disconnected.</div>}
                   {(action === "tap" || action === "tap-cut") && <div>Remark tap dicatat pada kabel asal dan kabel cabang.</div>}
                   {editingPorts && to.portDevice && <label className="form-check-label d-block mt-1">
-                    <input type="checkbox" className="form-check-input me-2" checked={Boolean(port)}
+                    <Checkbox className="me-2" checked={Boolean(port)}
                       onChange={event => choosePort(`${index}:${lane}`, event.target.checked
                         ? { kind: to.portDevice?.kind === "ODC" ? "dedicated" : "wholesale", port: "" } : null)} />
                     Catat patch untuk jalur {lane + 1}
@@ -867,7 +867,7 @@ export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onD
             <h6>Port akhir · {readableAssetName(lastSpan.to.name)}</h6>
             {endPorts.map(({ choice, old, reference }, lane) => <div className="small" key={lane}>
               <label className="form-check-label d-block mt-1">
-                <input type="checkbox" className="form-check-input me-2" checked={Boolean(choice)}
+                <Checkbox className="me-2" checked={Boolean(choice)}
                   onChange={event => choosePort(`end:${lane}`, event.target.checked
                     ? { kind: lastSpan.to.portDevice?.kind === "ODC" ? "spare" : "terminate", port: "" } : null)} />
                 Jalur {lane + 1} · {label(spanChoices.at(-1)?.[lane] ?? 0, lastSpan.cableId)} · {lastSpan.to.portDevice?.kind === "ODC" ? "Spare ODC · Idle + Terminated" : "Terminasi OTB"}
@@ -888,7 +888,7 @@ export function CoreCorridorEditor({ inventory, coreNumber, admin, onCancel, onD
           {replaceGroups.length > 0 && <label className="form-check-label small">
             <Checkbox checked={confirmed} onChange={event => setConfirmed(event.target.checked)}>Saya setuju mengganti catatan lama yang ditampilkan.</Checkbox>
           </label>}
-        </fieldset>
+        </fieldset></ConfigProvider>
         {admin && !save.isPending && <div className="small mt-2" role="status">
           {stale ? "Data rute berubah. Muat ulang dan tinjau pilihan core."
             : query.isFetching || pathQuery.isFetching ? "Sedang memperbarui data rute…"

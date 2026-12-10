@@ -2273,7 +2273,14 @@ body {
   color: var(--bs-secondary-color);
 }
 .core-trace-origin > button {
+  flex-shrink: 0;
   margin-inline-start: auto;
+}
+@media (max-width: 575px) {
+  .core-trace-origin > button {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
 }
 .core-trace-map-layout {
   display: grid;
@@ -3847,55 +3854,40 @@ body {
   padding-block: 8px;
 }
 .file-modal-option.ant-btn {
-  width: 100%;
-  padding: 13px;
-  color: #34435e;
-  text-align: left;
-  background: white;
-  border: 1px solid #e6eaf0;
-  border-radius: 9px;
-}
-.file-modal-option.ant-btn > span {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   width: 100%;
-  text-align: left;
+  height: auto;
+  min-height: 68px;
+  padding: 12px;
+  text-align: start;
   white-space: normal;
 }
-.file-modal-option.ant-btn:hover {
-  background: #f7f8ff;
-  border-color: #bdc8f7;
-}
+
 .file-modal-option.ant-btn .file-modal-option-icon {
   display: grid;
-  flex: 0 0 38px;
-  place-items: center;
+  width: 38px;
   height: 38px;
+  place-items: center;
   font-size: 17px;
-  color: #405bd2;
-  background: #eef1ff;
-  border-radius: 9px;
+  color: var(--bs-primary-text-emphasis);
+  background: var(--bs-primary-bg-subtle);
+  border-radius: 8px;
 }
+
 .file-modal-option.ant-btn .file-modal-option-content {
-  flex: 1;
+  display: grid;
+  gap: 3px;
   min-width: 0;
 }
-.file-modal-option.ant-btn b,
+
 .file-modal-option.ant-btn small {
-  display: block;
+  color: var(--bs-secondary-color);
+  line-height: 1.4;
 }
-.file-modal-option.ant-btn b {
-  font-size: 12px;
-}
-.file-modal-option.ant-btn small {
-  margin-top: 3px;
-  font-size: 10px;
-  color: #8993a3;
-}
-.file-modal-option.ant-btn > span > i:last-child {
-  color: #8c97aa;
-}
+
 .panel-card .dashboard-card-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -5614,8 +5606,10 @@ body {
 .map-import-history-list {
   display: grid;
   gap: 8px;
-  padding: 14px 20px;
-  overflow: auto;
+  max-height: clamp(100px, calc(100dvh - 210px), 460px);
+  padding: 2px 4px 2px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .map-import-history-list > small {
   padding: 8px;
@@ -5623,9 +5617,9 @@ body {
 }
 .map-import-history-item {
   display: grid;
-  gap: 5px;
-  padding: 12px;
-  border: 1px solid #e8edf4;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--bs-border-color);
   border-radius: 9px;
 }
 .map-import-history-item > b {
@@ -5641,8 +5635,8 @@ body {
   text-transform: uppercase;
 }
 .map-import-history-item > small {
-  font-size: 10px;
-  color: #78859a;
+  font-size: 12px;
+  color: var(--bs-secondary-color);
   overflow-wrap: anywhere;
 }
 .map-import-history-item.is-running {
