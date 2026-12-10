@@ -1770,9 +1770,6 @@ export function MapPage() {
       instance.addSource("network-points-data", {
         type: "geojson",
         data: pointFeatures,
-        cluster: true,
-        clusterMaxZoom: 10,
-        clusterRadius: 48,
       });
       instance.addSource("selected-ftth-boundary", {
         type: "geojson",
@@ -1898,31 +1895,6 @@ export function MapPage() {
         source: "network-shapes",
         filter: visibleLineFilter,
         paint: { "line-color": "#3454d1", "line-width": 18, "line-opacity": 0 },
-      });
-      instance.addLayer({
-        id: "network-clusters",
-        type: "circle",
-        source: "network-points-data",
-        filter: ["has", "point_count"],
-        paint: {
-          "circle-color": ["step", ["get", "point_count"], "#3b82f6", 100, "#2563eb", 750, "#1d4ed8"],
-          "circle-radius": ["step", ["get", "point_count"], 16, 25, 20, 100, 26],
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2,
-          "circle-opacity": 0.9,
-        },
-      });
-      instance.addLayer({
-        id: "network-cluster-count",
-        type: "symbol",
-        source: "network-points-data",
-        filter: ["has", "point_count"],
-        layout: {
-          "text-field": ["get", "point_count_abbreviated"],
-          "text-font": ["Open Sans Semibold"],
-          "text-size": 11,
-        },
-        paint: { "text-color": "#ffffff" },
       });
       instance.addLayer({
         id: "network-icons",
@@ -2079,22 +2051,6 @@ export function MapPage() {
           return;
         }
         if (modeRef.current !== "idle") {
-          return;
-        }
-        const cluster = instance.queryRenderedFeatures(event.point, {
-          layers: ["network-clusters"],
-        })[0];
-        const clusterId = Number(cluster?.properties?.cluster_id);
-        const clusterSource = instance.getSource(
-          "network-points-data"
-        ) as GeoJSONSource;
-        if (cluster && Number.isFinite(clusterId)) {
-          const center = (cluster.geometry as Point).coordinates as Coordinate;
-          void clusterSource.getClusterExpansionZoom(clusterId).then((zoom) => {
-            if (map.current === instance) {
-              instance.easeTo({ center, zoom, duration: 450 });
-            }
-          });
           return;
         }
         const pointAssets = pointCandidatesAtCursor(instance, event.point)
