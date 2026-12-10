@@ -1345,7 +1345,8 @@ export class AtlasService {
     province?: string,
     installation?: string,
     segmentsOnly = false,
-    includePoints = true
+    includePoints = true,
+    overview = false
   ) {
     // Display geometry only; original geometry stays available for editing and exports.
     const tolerance = zoom >= 16 ? 0 : 360 / (512 * 2 ** zoom);
@@ -1365,7 +1366,11 @@ export class AtlasService {
           'lineColor',a.attributes->'lineColor','source',a.attributes->'source'
         ))`
       : "(a.attributes - '__mancore')";
-    const assetColumns = mapOnly
+    const assetColumns = overview
+      ? `a.id,a.name,a.asset_type AS "assetType",a.cable_type AS "cableType",
+        ST_AsGeoJSON(ST_Simplify(a.geometry,$5::float8,true),6)::json AS geometry,
+        jsonb_build_object('routeType',a.attributes->'routeType') AS attributes`
+      : mapOnly
       ? `a.id,a.name,a.asset_type AS "assetType",a.source,a.cable_type AS "cableType",
         a.total_cores AS "totalCores",
         ST_AsGeoJSON(CASE WHEN $5::float8 > 0 THEN ST_SimplifyPreserveTopology(a.geometry,$5::float8) ELSE a.geometry END,6)::json AS geometry,
@@ -1377,8 +1382,7 @@ export class AtlasService {
         GeometryType(a.geometry) AS "geometryType",${mapAttributes} AS attributes,a.created_at AS "createdAt"`;
     const coreJoin = geometryOnly ? "" : "LEFT JOIN network_core_booking_status c ON c.asset_id=a.id";
     const grouping = geometryOnly ? "" : "GROUP BY a.id";
-    const { rows } = await this.db.query<AssetRecord>(
-      `SELECT ${assetColumns}
+    const sql = `SELECT ${assetColumns}
       FROM network_assets a ${coreJoin} ${mapImportJoin}
       LEFT JOIN indonesia_provinces p ON $9::text IS NOT NULL AND p.code=a.attributes->>'__atlasProvinceCode'
       LEFT JOIN LATERAL (
@@ -1400,9 +1404,14 @@ export class AtlasService {
         AND ($10::text IS NULL OR (${dashboardInstallation})=$10)
         AND (NOT $11::boolean OR a.asset_type='segment')
         AND ($12::boolean OR GeometryType(a.geometry) NOT IN ('POINT','MULTIPOINT'))
-      ${grouping} ORDER BY a.name`,
-      [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null, segmentsOnly, includePoints]
-    );
+      ${grouping} ${overview ? "" : "ORDER BY a.name"}`;
+    const params = [...bounds, tolerance, provinceCode ?? null, importId ?? null, company ?? null, province?.trim() || null, installation?.trim() || null, segmentsOnly, includePoints];
+    const { rows } = overview
+      ? await this.db.transaction(async (client) => {
+          await client.query("SET LOCAL jit = off");
+          return client.query<AssetRecord>(sql, params);
+        })
+      : await this.db.query<AssetRecord>(sql, params);
     if (geometryOnly) {
       return rows;
     }
@@ -3371,7 +3380,9 @@ export class AtlasService {
       return { assetId, coreNumber, status: current[0].status };
     });
   }
-  async dashboard(company?: string, page = 1, pageSize = 10, province?: string, installation?: string) {
+  async dashboard(company?: string, page = 1, pageSize = 10, province?: string, installation?: string, view: "full" | "summary" | "segments" = "full") {
+    const verified = "(a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true')";
+    const segmentsOnly = view === "segments";
     const selectedCompany = company?.trim() || null;
     const unassignedCompany = selectedCompany === "__unassigned__";
     const companyValue = unassignedCompany ? null : selectedCompany;
@@ -3380,12 +3391,20 @@ export class AtlasService {
       ? Math.max(1, Math.min(50, Math.floor(pageSize)))
       : 10;
     const offset = (safePage - 1) * safePageSize;
-    const [assets, bookings, companyData] = await Promise.all([
-      this.db.query(`SELECT (SELECT count(*)::int FROM network_assets WHERE asset_type='segment') AS segments,
+    const [assets, bookings, activity, companyData] = await Promise.all([
+      view === "full" ? this.db.query(`SELECT (SELECT count(*)::int FROM network_assets WHERE asset_type='segment') AS segments,
        COALESCE((SELECT sum(total_cores)::int FROM network_assets WHERE asset_type='segment'),0) AS "totalCores",
        (SELECT count(*)::int FROM network_core_booking_status c JOIN network_assets a ON a.id=c.asset_id WHERE a.asset_type='segment' AND c.status='Used') AS "usedCores",
-       (SELECT count(*)::int FROM network_core_booking_status c JOIN network_assets a ON a.id=c.asset_id WHERE a.asset_type='segment' AND c.status='Booked') AS "bookedCores"`),
-      this.booking.listBookings(),
+       (SELECT count(*)::int FROM network_core_booking_status c JOIN network_assets a ON a.id=c.asset_id WHERE a.asset_type='segment' AND c.status='Booked') AS "bookedCores"`) : undefined,
+      view === "full" ? this.booking.listBookings() : undefined,
+      view === "summary" ? this.db.query(`SELECT
+        (SELECT count(*)::int FROM bookings b
+          WHERE b.status='Waiting List') AS "waitingCount",
+        COALESCE((SELECT jsonb_agg(to_jsonb(recent) ORDER BY recent."requestedAt" DESC,recent.id DESC) FROM (
+          SELECT b.id,b.customer,b.cores,b.status,b.requested_at AS "requestedAt"
+          FROM bookings b
+          ORDER BY b.requested_at DESC,b.id DESC LIMIT 4
+        ) recent),'[]'::jsonb) AS "recentBookings"`) : undefined,
       this.db.transaction(async (client) => {
         await client.query("SET LOCAL jit = off");
         return client.query(
@@ -3406,8 +3425,10 @@ export class AtlasService {
             count(*) FILTER (WHERE status='Used')::int AS "usedCores",
             count(*) FILTER (WHERE status='Booked')::int AS "bookedCores",
             count(*) FILTER (WHERE status='Available')::int AS "idleCores"
-          FROM network_core_booking_status GROUP BY asset_id
-        ), base AS MATERIALIZED (
+          FROM network_core_booking_status
+          JOIN network_assets a ON a.id=asset_id AND a.asset_type='segment' AND ${verified}
+          GROUP BY asset_id
+        ), base AS ${segmentsOnly ? "NOT MATERIALIZED" : "MATERIALIZED"} (
           SELECT a.id,a.name,
             COALESCE(
               NULLIF(btrim(a.area),''),NULLIF(btrim(a.attributes->>'Region'),''),
@@ -3421,20 +3442,21 @@ export class AtlasService {
             ${dashboardProvince} AS province,
             a.cable_type AS "cableType",
             ${dashboardInstallation} AS installation,
-            ${assetCompany} AS company,
+            ${segmentsOnly && !selectedCompany ? "NULL::text" : assetCompany} AS company,
             COALESCE(ST_Length(a.geometry::geography),0)::float8 AS "lengthMeters",
-            COALESCE(a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true',false) AS verified,
-            a.total_cores AS "totalCores",
-            CASE WHEN a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true' THEN COALESCE(c."usedCores",0) ELSE 0 END AS "usedCores",
-            CASE WHEN a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true' THEN COALESCE(c."bookedCores",0) ELSE 0 END AS "bookedCores",
-            CASE WHEN a.source='managed' OR a.attributes->'__coreUsageVerification'->>'verified'='true' OR a.attributes->>'__coreUsageVerified'='true' THEN COALESCE(c."idleCores",0) ELSE 0 END AS "idleCores"
+            COALESCE(${verified},false) AS verified,
+            a.total_cores AS "totalCores"
+            ${segmentsOnly ? "" : `,
+            CASE WHEN ${verified} THEN COALESCE(c."usedCores",0) ELSE 0 END AS "usedCores",
+            CASE WHEN ${verified} THEN COALESCE(c."bookedCores",0) ELSE 0 END AS "bookedCores",
+            CASE WHEN ${verified} THEN COALESCE(c."idleCores",0) ELSE 0 END AS "idleCores"`}
           FROM network_assets a
           LEFT JOIN indonesia_provinces p ON p.code=a.attributes->>'__atlasProvinceCode'
-          LEFT JOIN core_usage c ON c.asset_id=a.id
-          LEFT JOIN legacy_imports legacy ON legacy.created_at=a.created_at
+          ${segmentsOnly ? "" : "LEFT JOIN core_usage c ON c.asset_id=a.id"}
+          ${segmentsOnly && !selectedCompany ? "" : `LEFT JOIN legacy_imports legacy ON legacy.created_at=a.created_at
             AND a.source='kml' AND a.attributes->>'__atlasImportId' IS NULL
           LEFT JOIN package_names package_import
-            ON package_import.entity_id=COALESCE(a.attributes->>'__atlasImportId',legacy.entity_id)
+            ON package_import.entity_id=COALESCE(a.attributes->>'__atlasImportId',legacy.entity_id)`}
           WHERE a.asset_type='segment'
         ), company_totals AS (
           SELECT company,count(*)::int AS "segmentCount",sum("lengthMeters")::float8 AS "lengthMeters"
@@ -3447,14 +3469,27 @@ export class AtlasService {
             ELSE lower(company)=lower($2)
           END
         ), province_segments AS (
-          SELECT * FROM company_segments WHERE ($5::text IS NULL OR province=$5)
-        ), filtered AS MATERIALIZED (
-          SELECT * FROM province_segments WHERE ($6::text IS NULL OR installation=$6)
+          SELECT * FROM company_segments WHERE ($3::text IS NULL OR province=$3)
+        ), filtered AS ${segmentsOnly ? "NOT MATERIALIZED" : "MATERIALIZED"} (
+          SELECT * FROM province_segments WHERE ($4::text IS NULL OR installation=$4)
         ), area_totals AS (
           SELECT area,province,count(*)::int AS "segmentCount",sum("lengthMeters")::float8 AS "lengthMeters"
           FROM filtered GROUP BY area,province
         )
         SELECT
+          ${segmentsOnly ? `
+            COALESCE((SELECT jsonb_agg(to_jsonb(items) ORDER BY items."lengthMeters" DESC,items.name,items.id) FROM (
+              SELECT page.id,page.name,page.area,page.province,page."cableType",page.installation,
+                page."lengthMeters",page."totalCores",usage."usedCores",usage."bookedCores",usage."idleCores"
+              FROM (SELECT * FROM filtered ORDER BY "lengthMeters" DESC,name,id LIMIT $5 OFFSET $6) page
+              CROSS JOIN LATERAL (
+                SELECT count(*) FILTER (WHERE status='Used')::int AS "usedCores",
+                  count(*) FILTER (WHERE status='Booked')::int AS "bookedCores",
+                  count(*) FILTER (WHERE status='Available')::int AS "idleCores"
+                FROM network_core_booking_status WHERE page.verified AND asset_id=page.id
+              ) usage
+            ) items),'[]'::jsonb) AS "segmentItems"
+          ` : `
           (SELECT count(*)::int FROM company_totals WHERE company IS NOT NULL) AS "companyCount",
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'value',COALESCE(company,'__unassigned__'),
@@ -3480,22 +3515,26 @@ export class AtlasService {
             FROM (SELECT * FROM area_totals ORDER BY "segmentCount" DESC,"lengthMeters" DESC,area LIMIT 8) areas),'[]'::jsonb) AS regions,
           ARRAY(SELECT DISTINCT province FROM base ORDER BY province) AS provinces,
           ARRAY(SELECT DISTINCT installation FROM province_segments ORDER BY installation) AS installations,
-          (SELECT count(*)::int FROM filtered) AS "segmentTotal",
+          (SELECT count(*)::int FROM filtered) AS "segmentTotal"
+          ${view === "summary" ? "" : `,
           COALESCE((SELECT jsonb_agg(to_jsonb(segments)) FROM (
             SELECT id,name,area,province,"cableType",installation,"lengthMeters","totalCores","usedCores","bookedCores","idleCores"
-            FROM filtered ORDER BY "lengthMeters" DESC,name LIMIT $3 OFFSET $4
-          ) segments),'[]'::jsonb) AS "segmentItems"`,
-        [unassignedCompany, companyValue, safePageSize, offset, province?.trim() || null, installation?.trim() || null]
+            FROM filtered ORDER BY "lengthMeters" DESC,name,id LIMIT $5 OFFSET $6
+          ) segments),'[]'::jsonb) AS "segmentItems"`}
+          `}`,
+        [unassignedCompany, companyValue, province?.trim() || null, installation?.trim() || null, ...(view === "summary" ? [] : [safePageSize, offset])]
         );
       }),
     ]);
+    if (segmentsOnly) return { ...companyData.rows[0], page: safePage, pageSize: safePageSize };
+    if (activity) return { ...companyData.rows[0], ...activity.rows[0] };
     return {
-      ...assets.rows[0],
-      recentBookings: bookings.slice(0, 4),
+      ...assets?.rows[0],
+      recentBookings: bookings?.slice(0, 4),
       ...companyData.rows[0],
       page: safePage,
       pageSize: safePageSize,
-      waitingCount: bookings.filter((item) => item.status === "Waiting List")
+      waitingCount: bookings?.filter((item) => item.status === "Waiting List")
         .length,
     };
   }

@@ -87,13 +87,13 @@ export function MancoreSplitterEvidence({ evidence, showTitle = false, selectedO
     {evidence.outputs.length > 0 && <div className="min-w-0">
       <h5 className="h6 mb-2">Keluaran</h5>
       <div className="table-responsive">
-        <AtlasTable size="small" rowKey="id"
+        <AtlasTable className="mancore-output-table" size="small" rowKey="id" scroll={{ x: 480 }}
             rowClassName={(row) => row.id === selectedOutput ? "booking-row-highlight" : ""}
             columns={[
               { key: "0", title: "Port keluar", render: (_, row) => row.cells[0] },
               { key: "1", title: "Tujuan ODP", render: (_, row) => row.cells[1] },
               { key: "2", title: "ID kabel", render: (_, row) => row.cells[2] },
-              { key: "3", title: "Core", render: (_, row) => row.cells[3] },
+              { key: "3", title: "Core", width: 150, render: (_, row) => row.cells[3] },
             ]}
             dataSource={evidence.outputs.map(output => ({ id: output.odp, cells: [
                 <> {output.state === "matched" && output.geometry && onSelectOutput ? (

@@ -3,16 +3,18 @@ import { Alert, Button, Card, Col, Progress, Row, Select, Spin, Statistic, Typog
 import { BookingStatusBadge } from "../core-booking/BookingStatusBadge";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import ExcelJS from "exceljs";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { PageHeader } from "../../components/PageHeader";
 import { TablePagination } from "../../components/TablePagination";
-import { DashboardNetworkMap } from "./DashboardNetworkMap";
 import {
   type AssetRelation,
   api,
   type Booking,
 } from "../../lib/api";
+
+const DashboardNetworkMap = lazy(() =>
+  import("./DashboardNetworkMap").then(({ DashboardNetworkMap }) => ({ default: DashboardNetworkMap }))
+);
 
 type CompanyOption = {
   value: string;
@@ -52,12 +54,7 @@ type DashboardSegment = {
 };
 
 type Summary = {
-  segments: number;
-  totalCores: number;
-  usedCores: number;
-  bookedCores: number;
-  waitingCount: number;
-  recentBookings: Booking[];
+  recentBookings: Pick<Booking, "id" | "customer" | "cores" | "status" | "requestedAt">[];
   companyCount: number;
   companies: CompanyOption[];
   companySummary: CompanySummary;
@@ -65,9 +62,6 @@ type Summary = {
   provinces: string[];
   installations: string[];
   segmentTotal: number;
-  page: number;
-  pageSize: number;
-  segmentItems: DashboardSegment[];
 };
 type UsageRow = {
   relatedAssets: AssetRelation[];
@@ -88,7 +82,8 @@ type UsageRow = {
   odp: string;
 };
 
-function downloadUsageReport(rows: UsageRow[]) {
+async function downloadUsageReport(rows: UsageRow[]) {
+  const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Utilisasi Jaringan");
   sheet.addRows([
@@ -177,13 +172,19 @@ export function DashboardPage() {
   const [regionPage, setRegionPage] = useState(1);
   const [regionPageSize, setRegionPageSize] = useState(5);
   const filters = new URLSearchParams({ company: selectedCompany, province, installation });
-  const summary = useQuery({
+  const summary = useQuery<Summary>({
     placeholderData: (previous) => previous,
-    queryKey: ["dashboard", selectedCompany, province, installation, segmentPage, segmentPageSize],
-    queryFn: () =>
-      api<Summary>(
-        `/dashboard?${filters}&page=${segmentPage}&pageSize=${segmentPageSize}`
-      ),
+    queryKey: ["dashboard", "summary", selectedCompany, province, installation],
+    queryFn: ({ signal }) => api<Summary>(`/dashboard/summary?${filters}`, { signal }),
+    refetchInterval: 30_000,
+  });
+  const segments = useQuery<{ segmentItems: DashboardSegment[] }>({
+    placeholderData: (previous) => previous,
+    queryKey: ["dashboard", "segments", selectedCompany, province, installation, segmentPage, segmentPageSize],
+    queryFn: ({ signal }) => api<{ segmentItems: DashboardSegment[] }>(
+      `/dashboard/segments?${filters}&page=${segmentPage}&pageSize=${segmentPageSize}`,
+      { signal }
+    ),
     refetchInterval: 30_000,
   });
   const exportReport = useMutation({
@@ -307,7 +308,9 @@ export function DashboardPage() {
                 <Typography.Paragraph type="secondary">{selectedCompany ? `Jalur milik ${value?.companies.find((company) => company.value === selectedCompany)?.name ?? "perusahaan terpilih"}` : "Jalur dari seluruh perusahaan"}</Typography.Paragraph>
               </>} extra={<Button href="/peta-jaringan">Buka peta jaringan</Button>}>
             <div className="dashboard-map-content">
-              <DashboardNetworkMap company={selectedCompany} province={province} installation={installation} />
+              <Suspense fallback={<div className="dashboard-network-map-wrap" aria-busy="true" />}>
+                <DashboardNetworkMap company={selectedCompany} province={province} installation={installation} />
+              </Suspense>
               <div className="dashboard-map-legend">
                 <span><i className="dashboard-map-legend-line backbone" /> Backbone</span>
                 <span><i className="dashboard-map-legend-line feeder" /> Feeder</span>
@@ -339,8 +342,10 @@ export function DashboardPage() {
                   { key: "usage", title: "Utilisasi", width: 160, render: (_, segment) => <Progress size="small"
                     percent={segment.totalCores ? Math.round((segment.usedCores + segment.bookedCores) / segment.totalCores * 100) : 0} /> },
                 ]}
-                dataSource={value?.segmentItems ?? []}
-                locale={{ emptyText: "Belum ada segmen untuk pilihan ini." }}
+                dataSource={segments.data?.segmentItems ?? []}
+                loading={segments.isFetching}
+
+                locale={{ emptyText: segments.isError ? "Daftar segmen gagal dimuat." : "Belum ada segmen untuk pilihan ini." }}
                 pagination={false}
                 rowKey="id"
                 scroll={{ x: 895 }}

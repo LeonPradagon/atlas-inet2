@@ -236,6 +236,54 @@ const error = object({
   code: string,
 });
 
+const dashboardSummaryFields = {
+  companyCount: integer,
+  companies: list(object({
+    value: string,
+    name: string,
+    segmentCount: integer,
+    lengthMeters: number,
+  })),
+  companySummary: object({
+    segmentCount: integer,
+    lengthMeters: number,
+    provinceCount: integer,
+    areaCount: integer,
+    totalCores: integer,
+    verifiedCores: integer,
+    unverifiedCores: integer,
+    usedCores: integer,
+    bookedCores: integer,
+    idleCores: integer,
+  }),
+  regions: list(object({
+    area: string,
+    province: string,
+    segmentCount: integer,
+    lengthMeters: number,
+  })),
+  provinces: list(string),
+  installations: list(string),
+  segmentTotal: integer,
+};
+const dashboardSegmentFields = {
+  page: integer,
+  pageSize: integer,
+  segmentItems: list(object({
+    id: string,
+    name: string,
+    area: string,
+    province: string,
+    cableType: nullableString,
+    installation: string,
+    lengthMeters: number,
+    totalCores: integer,
+    usedCores: integer,
+    bookedCores: integer,
+    idleCores: integer,
+  })),
+};
+
 const schemas: Record<string, SchemaObject> = {
   HealthController_health: object({
     database: string,
@@ -325,50 +373,15 @@ const schemas: Record<string, SchemaObject> = {
     bookedCores: integer,
     waitingCount: integer,
     recentBookings: list(booking),
-    companyCount: integer,
-    companies: list(object({
-      value: string,
-      name: string,
-      segmentCount: integer,
-      lengthMeters: number,
-    })),
-    companySummary: object({
-      segmentCount: integer,
-      lengthMeters: number,
-      provinceCount: integer,
-      areaCount: integer,
-      totalCores: integer,
-      verifiedCores: integer,
-      unverifiedCores: integer,
-      usedCores: integer,
-      bookedCores: integer,
-      idleCores: integer,
-    }),
-    regions: list(object({
-      area: string,
-      province: string,
-      segmentCount: integer,
-      lengthMeters: number,
-    })),
-    provinces: list(string),
-    installations: list(string),
-    segmentTotal: integer,
-    page: integer,
-    pageSize: integer,
-    segmentItems: list(object({
-      id: string,
-      name: string,
-      area: string,
-      province: string,
-      cableType: nullableString,
-      installation: string,
-      lengthMeters: number,
-      totalCores: integer,
-      usedCores: integer,
-      bookedCores: integer,
-      idleCores: integer,
-    })),
+    ...dashboardSummaryFields,
+    ...dashboardSegmentFields,
   }),
+  AtlasController_dashboardSummary: object({
+    ...dashboardSummaryFields,
+    waitingCount: integer,
+    recentBookings: list(object({ id: string, customer: string, cores: integer, status: string, requestedAt: string })),
+  }),
+  AtlasController_dashboardSegments: object(dashboardSegmentFields),
   AtlasController_auditTrails: list(
     object({
       id: string,

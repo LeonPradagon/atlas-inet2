@@ -6,6 +6,7 @@ export function AntDisclosure({
   children,
   className,
   defaultOpen = false,
+  showArrow = true,
   open,
   onOpenChange,
 }: {
@@ -13,6 +14,7 @@ export function AntDisclosure({
   children: ReactNode;
   className?: string;
   defaultOpen?: boolean;
+  showArrow?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -26,7 +28,7 @@ export function AntDisclosure({
         if (!onOpenChange) return;
         onOpenChange(Array.isArray(activeKey) ? activeKey.includes("content") : activeKey === "content");
       }}
-      items={[{ key: "content", label: title, children }]}
+      items={[{ key: "content", label: title, children, showArrow }]}
     />
   );
 }

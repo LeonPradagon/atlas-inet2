@@ -11,9 +11,12 @@ import {
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { api, type NetworkAsset } from "../../lib/api";
+import { addGlobeSources } from "../map/globeSources";
 import { registerSatelliteTiles } from "../map/satelliteTiles";
 
 const indonesiaBounds = "94,-12,142,7";
+type OverviewCable = Pick<NetworkAsset, "id" | "name" | "assetType" | "cableType" | "geometry" | "attributes">;
+
 const emptyCollection: FeatureCollection = { type: "FeatureCollection", features: [] };
 const routeColors = {
   BACKBONE: "#f3f6ff",
@@ -24,7 +27,7 @@ const routeColors = {
   OTHER: "#b69cff",
 } as const;
 
-function routeType(asset: NetworkAsset) {
+function routeType(asset: OverviewCable) {
   const text = `${asset.name} ${asset.cableType} ${String(asset.attributes?.routeType ?? "")}`;
   if (/SUBMARINE|SUBSEA|UNDERSEA/iu.test(text)) return "SUBMARINE";
   if (/BACKBONE|\bBB[-_ ]/iu.test(text)) return "BACKBONE";
@@ -34,7 +37,7 @@ function routeType(asset: NetworkAsset) {
   return "OTHER";
 }
 
-function cableColor(asset: NetworkAsset) {
+function cableColor(asset: OverviewCable) {
   return routeColors[routeType(asset)];
 }
 
@@ -42,13 +45,27 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [satelliteEnabled, setSatelliteEnabled] = useState(false);
+  const [satelliteEnabled, setSatelliteEnabled] = useState(true);
+  const [nearViewport, setNearViewport] = useState(false);
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      setNearViewport(true);
+      observer.disconnect();
+    }, { rootMargin: "200px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const filters = new URLSearchParams({ company, province, installation });
   const assetsQuery = useQuery({
     queryKey: ["dashboard-map-assets", company, province, installation],
-    queryFn: () =>
-      api<NetworkAsset[]>(
-        `/assets/map?bbox=${indonesiaBounds}&zoom=5&view=geometry&segmentsOnly=true&${filters}`
+    enabled: nearViewport,
+    queryFn: ({ signal }) =>
+      api<OverviewCable[]>(
+        `/assets/map?bbox=${indonesiaBounds}&zoom=5&view=overview&${filters}`,
+        { signal }
       ),
     staleTime: 30_000,
     retry: 0,
@@ -75,27 +92,21 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
   );
 
   useEffect(() => {
-    if (!container.current || map.current) return;
+    if (!nearViewport || !container.current || map.current) return;
     setWorkerUrl(workerUrl);
     registerSatelliteTiles();
     const instance = new MapLibreMap({
       container: container.current,
       style: "https://tiles.openfreemap.org/styles/liberty",
       center: [118, -2.5],
-      zoom: 3,
+      zoom: 1.5,
+      attributionControl: { compact: true },
     });
     map.current = instance;
     instance.addControl(new NavigationControl(), "top-right");
     instance.on("load", () => {
       instance.setProjection({ type: "globe" });
-      instance.addSource("satellite-imagery", {
-        type: "raster",
-        tiles: ["atlas-satellite://{z}/{x}/{y}"],
-        tileSize: 256,
-        maxzoom: 23,
-        attribution:
-          "Esri, Maxar, Earthstar Geographics, and the GIS User Community",
-      });
+      addGlobeSources(instance);
       const firstLabelLayer = instance
         .getStyle()
         .layers?.find((layer) => layer.type === "symbol")?.id;
@@ -103,7 +114,6 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
         id: "satellite-imagery",
         type: "raster",
         source: "satellite-imagery",
-        layout: { visibility: "none" },
       }, firstLabelLayer);
       instance.addSource("dashboard-network", {
         type: "geojson",
@@ -141,7 +151,7 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
       map.current = null;
       setMapReady(false);
     };
-  }, []);
+  }, [nearViewport]);
 
   useEffect(() => {
     const source = map.current?.getSource("dashboard-network") as GeoJSONSource | undefined;
@@ -162,7 +172,7 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
       coordinates.forEach(includeCoordinates);
     };
     features.forEach((feature) => includeCoordinates(feature.geometry.coordinates));
-    if (!bounds.isEmpty()) map.current?.fitBounds(bounds, { padding: 52, maxZoom: 9, duration: 500 });
+    if (!bounds.isEmpty()) map.current?.fitBounds(bounds, { padding: 52, maxZoom: 9, duration: 1300 });
   }, [features, mapReady]);
 
   return (
@@ -187,7 +197,7 @@ export function DashboardNetworkMap({ company, province, installation }: { compa
         <i aria-hidden="true" className="bi bi-layers me-1" />
         Satelit
       </Button>
-      {assetsQuery.isPending && <div className="dashboard-map-message"><Spin size="small" /> Memuat jalur jaringan...</div>}
+      {nearViewport && assetsQuery.isPending && <div className="dashboard-map-message"><Spin size="small" /> Memuat jalur jaringan...</div>}
       {assetsQuery.isError && <div className="dashboard-map-message">Peta jaringan tidak dapat dimuat.</div>}
       {!assetsQuery.isPending && !assetsQuery.isError && !features.length && (
         <div className="dashboard-map-message">Belum ada jalur yang sesuai dengan pilihan ini.</div>

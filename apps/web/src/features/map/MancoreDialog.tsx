@@ -139,7 +139,7 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
         const secondary = closure ? get("outgoing segment") ?? get("outgoing cable")
           : wholesale ? get("customer / operator") : odps.map(({ value }) => value).join(", ");
         return (
-          <AntDisclosure key={rowKey} className="mancore-record" onOpenChange={open => {
+          <AntDisclosure key={rowKey} className="mancore-record" showArrow={false} onOpenChange={open => {
             if (!open) setPendingUsage(current => current?.row === rowKey ? undefined : current);
           }} title={<div className="mancore-row">
               <span>
@@ -166,7 +166,7 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
               <span><span className="visually-hidden">Konektivitas Mancore: </span>{connectivity ? connectivityLabels[connectivity.toLowerCase()] ?? connectivity : "Belum tercatat"}</span>
               <span className="mancore-expand"><span>Detail</span><i className="bi bi-chevron-down" aria-hidden="true" /></span>
             </div>}>
-            {onOpenCore && !closure && <div className="d-flex flex-wrap justify-content-end align-items-center gap-2 px-3 py-2"
+            {onOpenCore && !closure && <div className="mancore-core-actions d-flex flex-wrap justify-content-end align-items-center gap-2"
               role="group" aria-label="Aksi peta untuk core ini">
               {physical ? <>
                 <Button className="text-nowrap" size="small"
@@ -277,10 +277,10 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
                 </li>
               </ol>
             )}
-            <dl className="mancore-row-detail">
+            {table.kind !== "inventory" && <dl className="mancore-row-detail">
               {table.headers.map((header, column) => {
                 const key = headers[column];
-                if (table.kind === "inventory" || (closure && closureSideFields.includes(key))) return null;
+                if (closure && closureSideFields.includes(key)) return null;
                 if (wholesale && wholesaleSideFields.includes(key)) return null;
                 if (ftth && ftthPathFields.includes(key)) return null;
                 if (column === table.statusColumn) return null;
@@ -289,7 +289,7 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
                   <dt>{label}</dt><dd>{shown(cells[column]) ?? (key === "connectivity" ? "Belum tercatat" : "—")}</dd>
                 </div>;
               })}
-            </dl>
+            </dl>}
           </AntDisclosure>
         );
       })}

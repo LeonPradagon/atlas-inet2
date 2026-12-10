@@ -235,6 +235,30 @@ export class AtlasController {
     return this.atlas.dashboard(company, Number(page), Number(pageSize), province, installation);
   }
 
+  @Get("dashboard/summary")
+  async dashboardSummary(
+    @Req() req: IncomingMessage,
+    @Query("company") company?: string,
+    @Query("province") province?: string,
+    @Query("installation") installation?: string
+  ) {
+    await this.auth.requireUser(req);
+    return this.atlas.dashboard(company, undefined, undefined, province, installation, "summary");
+  }
+
+  @Get("dashboard/segments")
+  async dashboardSegments(
+    @Req() req: IncomingMessage,
+    @Query("company") company?: string,
+    @Query("page") page?: string,
+    @Query("pageSize") pageSize?: string,
+    @Query("province") province?: string,
+    @Query("installation") installation?: string
+  ) {
+    await this.auth.requireUser(req);
+    return this.atlas.dashboard(company, Number(page), Number(pageSize), province, installation, "segments");
+  }
+
   @Get("audit-trails")
   @ApiUnauthorizedResponse({ description: "Sesi login diperlukan." })
   @ApiForbiddenResponse({ description: "Akses hanya untuk ADMIN." })
@@ -429,7 +453,7 @@ export class AtlasController {
   @ApiQuery({ name: "importId", type: String, required: false })
   @ApiQuery({ name: "importIds", type: String, required: false })
   @ApiQuery({ name: "company", type: String, required: false })
-  @ApiQuery({ name: "view", enum: ["geometry"], required: false })
+  @ApiQuery({ name: "view", enum: ["geometry", "overview"], required: false })
   @ApiQuery({ name: "segmentsOnly", type: Boolean, required: false })
   @ApiQuery({ name: "includePoints", type: Boolean, required: false })
   @ApiQuery({ name: "province", type: String, required: false })
@@ -478,11 +502,12 @@ export class AtlasController {
       provinceCode,
       importFilter(importId, importIds),
       company?.trim() || undefined,
-      view === "geometry",
+      view === "geometry" || view === "overview",
       province,
       installation,
-      segmentsOnly === "true",
-      includePoints !== "false"
+      segmentsOnly === "true" || view === "overview",
+      includePoints !== "false",
+      view === "overview"
     );
   }
 

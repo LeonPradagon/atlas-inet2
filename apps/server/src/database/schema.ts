@@ -518,6 +518,7 @@ export const bookings = pgTable(
     status: text().notNull(),
   },
   (table) => [
+    index("bookings_recent_idx").on(table.requestedAt.desc(), table.id.desc()),
     index("bookings_pending_approval_idx")
       .using("btree", table.requestedAt.asc().nullsLast())
       .where(sql`(status = 'Pending Approval'::text)`),

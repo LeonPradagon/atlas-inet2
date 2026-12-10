@@ -964,16 +964,31 @@ details:not([open]) > :not(summary) { display: none !important; }
   padding: 0;
 }
 
-.mancore-record.ant-collapse .ant-collapse-expand-icon {
-  display: none;
+.mancore-record.ant-collapse .ant-collapse-body {
+  padding: 16px;
 }
 
-.mancore-record .ant-collapse-header-text {
+.mancore-core-actions:not(:last-child) {
+  margin-bottom: 14px;
+}
+
+.mancore-output-table .mancore-fiber-pair {
+  display: flex;
+  gap: 4px 10px;
+}
+
+@media (max-width: 575px) {
+  .mancore-record.ant-collapse .ant-collapse-body {
+    padding: 12px;
+  }
+}
+
+.mancore-record .ant-collapse-title {
   min-width: 0;
   flex: 1;
 }
 
-.mancore-record .mancore-row {
+.mancore-rows .mancore-row {
   grid-template-columns: minmax(0, 1.25fr) 6rem minmax(0, 1.65fr) minmax(0, .95fr) 3.8rem;
 }
 
