@@ -4,6 +4,7 @@ import { buildCoreTrace, type TraceCoreNode } from "./core-trace";
 import { traceSplitterConnections } from "./trace-splitters";
 import { mancorePortRecord, measuredSpliceLoss } from "./core-port";
 import { listWholesaleCircuits } from "./wholesale-circuits";
+import { wholesaleKmzEndpoints, wholesaleKmzEvidence } from "./wholesale-kmz-evidence";
 import { getCoreCorridor, planCoreCorridor, saveCoreCorridor } from "./core-corridor";
 import { getOdcSplitters, saveOdcSplitters } from "./odc-splitters";
 import { getOdpSplitters, saveOdpSplitters } from "./odp-splitters";
@@ -2219,7 +2220,12 @@ export class AtlasService {
       }
       const result = await buildCoreTrace(root,loadCore,{states:100,hops:20},
         {circuitId:activeCircuit,startSide:startSide as "A" | "B" | undefined,upstream,odpPort:selectedPort});
-      return { ...result,circuitId:activeCircuit ?? null,circuits,
+      const importId = asset.attributes?.__atlasImportId;
+      const kmzWholesale = activeCircuit && root.wholesale && typeof importId === "string"
+        ? await wholesaleKmzEvidence(client, importId, activeCircuit) : undefined;
+      const kmzWholesaleEndpoints = activeCircuit && root.wholesale && typeof importId === "string"
+        ? await wholesaleKmzEndpoints(client, assetId, importId, root.wholesale) : undefined;
+      return { ...result,circuitId:activeCircuit ?? null,circuits,kmzWholesale,kmzWholesaleEndpoints,
         odpPorts: odpPorts.map(edge => ({ id: edge.id, name: edge.nodeAssetName, splitter: edge.splitter!.number, port: edge.splitter!.port })) };
     });
   }
