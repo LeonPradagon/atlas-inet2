@@ -150,4 +150,17 @@ export async function migrateDatabase(pool: Pool) {
       client.release();
     }
   }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('atlas_indonesia_regions_seed'))");
+    const { rowCount } = await client.query("SELECT 1 FROM indonesia_provinces LIMIT 1");
+    if (rowCount === 0) await seedIndonesiaRegions(client);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
