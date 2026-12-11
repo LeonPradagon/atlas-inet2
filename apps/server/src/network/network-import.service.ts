@@ -12,6 +12,7 @@ import { allocateWaiting } from "../booking/booking.service";
 import { importMancoreUsage, mancoreUsageRows, readMancoreSections, resolveMancoreUsageRows } from "./mancore-usage";
 import { matchesMancoreCore } from "../atlas/core-port";
 import { readTubeConfig } from "../atlas/tube-inventory";
+import { archiveImport, downloadImportArchive } from "./import-archive";
 
 type KmlGeometry =
   | { type: "Point"; coordinates: number[] }
@@ -1031,6 +1032,32 @@ export class NetworkImportService {
     return this.getMancoreUsage(assetId);
   }
 
+  async listImportHistory() {
+    const { rows } = await this.db.query(`SELECT l.entity_id AS id,
+      COALESCE(l.details->>'fileName', 'Paket jaringan') AS name,
+      COALESCE((l.details->>'importedCount')::int, 0) AS "importedCount",
+      COALESCE((l.details->>'segmentCount')::int, 0) AS "segmentCount",
+      COALESCE(l.details->'folderPaths', '[]'::jsonb) AS "folderPaths",
+      (l.details->>'archiveKey' IS NOT NULL) AS "hasOriginal",
+      l.created_at AS "createdAt", u.name AS "actorName", u.email AS "actorEmail"
+      FROM audit_logs l LEFT JOIN "user" u ON u.id=l.actor_id
+      WHERE l.action='NETWORK_IMPORTED' AND l.entity_type='NETWORK_IMPORT'
+        AND l.entity_id IS NOT NULL
+      ORDER BY l.created_at DESC, l.id DESC LIMIT 50`);
+    return rows;
+  }
+
+  async downloadOriginal(id: string) {
+    const { rows: [entry] } = await this.db.query<{ fileName: string; archiveKey: string }>(
+      `SELECT details->>'fileName' AS "fileName", details->>'archiveKey' AS "archiveKey"
+      FROM audit_logs WHERE action='NETWORK_IMPORTED' AND entity_type='NETWORK_IMPORT'
+        AND entity_id=$1 AND details->>'archiveKey' IS NOT NULL
+      ORDER BY created_at DESC LIMIT 1`, [id]
+    );
+    if (!entry) throw new NotFoundException("Arsip file asli tidak tersedia.");
+    return downloadImportArchive(entry.archiveKey, entry.fileName || "file-impor");
+  }
+
   async importNetwork(
     file: { originalname: string; buffer: Buffer },
     replaceExistingKml = false,
@@ -1122,6 +1149,7 @@ export class NetworkImportService {
       result => { Object.assign(mancoreReport,result); }
     );
     const importId = randomUUID();
+    const archiveKey = await archiveImport(importId, file.buffer);
     const batchSize = 250;
     await this.db.transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext('atlas_kmz_import'))");
@@ -1215,6 +1243,7 @@ export class NetworkImportService {
           importId,
           JSON.stringify({
             fileName: file.originalname,
+            archiveKey,
             folderPaths: kmzFolderPaths(features),
             ftthFolderCount: countFtthFolders(features),
             importedCount: features.length,
@@ -1449,6 +1478,8 @@ export class NetworkImportService {
         message: "Tidak ada baris aset pada file.",
       });
     }
+    const importId = randomUUID();
+    const archiveKey = await archiveImport(importId, buffer);
     await this.db.transaction(async (client) => {
       const payload = JSON.stringify(
         assets.map((asset) => ({
@@ -1490,9 +1521,10 @@ export class NetworkImportService {
         VALUES($1,'NETWORK_IMPORTED','NETWORK_IMPORT',$2,$3::jsonb)`,
         [
           actorId ?? null,
-          randomUUID(),
+          importId,
           JSON.stringify({
             fileName,
+            archiveKey,
             importedCount: assets.length,
             segmentCount: assets.filter((asset) => asset.type === "segment")
               .length,

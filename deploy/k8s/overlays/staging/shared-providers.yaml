@@ -1,0 +1,35 @@
+$patch: delete
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atlas-photon
+---
+$patch: delete
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: photon
+---
+$patch: delete
+apiVersion: v1
+kind: Service
+metadata:
+  name: photon
+---
+$patch: delete
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atlas-graphhopper
+---
+$patch: delete
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graphhopper
+---
+$patch: delete
+apiVersion: v1
+kind: Service
+metadata:
+  name: graphhopper

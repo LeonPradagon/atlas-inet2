@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atlas-photon
+  labels:
+    atlas-bootstrap: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: photon
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: atlas-photon
+  template:
+    metadata:
+      labels:
+        app: atlas-photon
+    spec:
+      containers:
+        - name: photon
+          image: eclipse-temurin:25-jre
+          workingDir: /data
+          command: ["java", "-Xms256m", "-Xmx1g", "-jar", "/data/photon-1.3.0.jar", "serve", "-listen-ip", "0.0.0.0", "-listen-port", "2322", "-max-results", "5"]
+          resources:
+            requests:
+              memory: 1536Mi
+            limits:
+              memory: 2Gi
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: 2322
+          ports:
+            - containerPort: 2322
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: atlas-photon
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: photon
+spec:
+  selector:
+    app: atlas-photon
+  ports:
+    - port: 2322

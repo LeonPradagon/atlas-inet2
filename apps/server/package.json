@@ -11,12 +11,13 @@
     "migrate": "node --import tsx src/database/migrate.ts",
     "migrate:local": "node --env-file=../../.env --import tsx src/database/migrate.ts",
     "start": "node dist/main.js",
-    "start:dev": "tsx watch src/main.ts",
-    "start:dev:local": "node --env-file=../../.env node_modules/tsx/dist/cli.mjs watch src/main.ts",
+    "start:dev": "tsx watch --include src/openapi/deployment.md src/main.ts",
+    "start:dev:local": "node --env-file=../../.env node_modules/tsx/dist/cli.mjs watch --include src/openapi/deployment.md src/main.ts",
     "test": "node --import tsx --test test/*.test.cjs",
     "test:integration:local": "npm run build && node --env-file=../../.env test/atlas.integration.cjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
     "@better-auth/drizzle-adapter": "^1.7.15",
     "@nestjs/common": "^11.2.6",
     "@nestjs/core": "^11.2.6",

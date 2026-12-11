@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-grafana
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: atlas-grafana
+  template:
+    metadata:
+      labels:
+        app: atlas-grafana
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 472
+      containers:
+        - name: atlas-grafana
+          image: grafana/grafana:12.1.0
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: atlas-grafana
+                  key: admin-password
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+          volumeMounts:
+            - name: datasource
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboard
+              mountPath: /atlas-dashboards
+              readOnly: true
+            - name: alerts
+              mountPath: /etc/grafana/provisioning/alerting
+              readOnly: true
+            - name: storage
+              mountPath: /var/lib/grafana
+      volumes:
+        - name: datasource
+          configMap:
+            name: atlas-datasource
+        - name: provider
+          configMap:
+            name: atlas-dashboard-provider
+        - name: dashboard
+          configMap:
+            name: atlas-dashboard
+        - name: alerts
+          configMap:
+            name: atlas-alerts
+        - name: storage
+          persistentVolumeClaim:
+            claimName: atlas-grafana
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-grafana
+spec:
+  selector:
+    app: atlas-grafana
+  ports:
+    - port: 3000
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atlas-grafana
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

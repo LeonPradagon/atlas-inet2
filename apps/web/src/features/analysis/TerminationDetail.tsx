@@ -73,7 +73,7 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
       </h4>
       <p className="small text-secondary">
         Perkiraan ujung kabel berdasarkan posisi pada peta, bukan arah layanan.
-        Sambungan fisik perlu diverifikasi.
+        Sambungan fisik diperiksa saat survei.
       </p>
       {data.points.length === 0 && (
         <p className="small mb-0">
@@ -123,7 +123,7 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
                         label: "Relasi",
                         value: cable.recorded
                           ? "Relasi tercatat"
-                          : `Kabel dekat pada peta, perlu verifikasi, ${formatDistance(cable.distanceMeters)} dari titik`,
+                          : `Kabel dekat pada peta, ${formatDistance(cable.distanceMeters)} dari titik`,
                       },
                       {
                         label: "Total core",
@@ -144,7 +144,7 @@ export function TerminationDetail({ data }: { data?: TerminationResults }) {
                           cable.totalCores > 0 &&
                           cable.available
                             ? `${cable.available.length} (nomor: ${cable.available.join(", ") || "—"})`
-                            : "Belum terverifikasi atau kapasitas belum diketahui",
+                            : "Belum diketahui",
                       },
                       {
                         label: "Titik terdekat dari awal kabel",

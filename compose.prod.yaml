@@ -28,9 +28,16 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set BETTER_AUTH_URL in .env}
       TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:?Set TRUSTED_ORIGINS in .env}
       ANALYSIS_API_KEY: ${ANALYSIS_API_KEY:-}
+      OBS_REQUIRED: ${OBS_REQUIRED:-false}
+      OBS_ENDPOINT: ${OBS_ENDPOINT:-}
+      OBS_REGION: ${OBS_REGION:-}
+      OBS_BUCKET: ${OBS_BUCKET:-}
+      OBS_ACCESS_KEY_ID: ${OBS_ACCESS_KEY_ID:-}
+      OBS_SECRET_ACCESS_KEY: ${OBS_SECRET_ACCESS_KEY:-}
       GEOCODER_URL: http://photon:2322
       NOMINATIM_URL: ${NOMINATIM_URL:-https://nominatim.openstreetmap.org/search}
       ROUTING_URL: http://graphhopper:8989
+      MOTORCYCLE_ROUTING_PROFILE: ${MOTORCYCLE_ROUTING_PROFILE:-motorcycle}
     depends_on:
       postgis:
         condition: service_healthy

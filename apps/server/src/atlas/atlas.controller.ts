@@ -301,6 +301,20 @@ export class AtlasController {
     return this.atlas.listAssetImports();
   }
 
+  @Get("assets/imports/history")
+  @ApiOperation({ summary: "Riwayat impor aset jaringan" })
+  async assetImportHistory(@Req() req: IncomingMessage) {
+    await this.auth.requireUser(req);
+    return this.imports.listImportHistory();
+  }
+
+  @Get("assets/imports/:id/original")
+  @ApiOperation({ summary: "Unduh file asli impor aset dari OBS" })
+  async assetImportOriginal(@Req() req: IncomingMessage, @Param("id") id: string) {
+    await this.auth.requireUser(req);
+    return this.imports.downloadOriginal(id);
+  }
+
   @Get("assets/catalog")
   @ApiUnauthorizedResponse({ description: "Sesi login diperlukan." })
   @ApiForbiddenResponse({ description: "Peran akun tidak diizinkan." })

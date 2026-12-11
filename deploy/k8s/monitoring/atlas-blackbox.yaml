@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-blackbox
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: atlas-blackbox
+  template:
+    metadata:
+      labels:
+        app: atlas-blackbox
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65534
+      containers:
+        - name: atlas-blackbox
+          image: prom/blackbox-exporter:v0.28.0
+          args: ["--config.file=/etc/blackbox/blackbox.yml"]
+          ports:
+            - containerPort: 9115
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 9115
+          volumeMounts:
+            - name: blackbox
+              mountPath: /etc/blackbox
+              readOnly: true
+      volumes:
+        - name: blackbox
+          configMap:
+            name: atlas-blackbox
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-blackbox
+spec:
+  selector:
+    app: atlas-blackbox
+  ports:
+    - port: 9115

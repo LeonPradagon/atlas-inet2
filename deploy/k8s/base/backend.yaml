@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: atlas-backend
+  template:
+    metadata:
+      labels:
+        app: atlas-backend
+    spec:
+      containers:
+        - name: backend
+          image: registry.example.com/atlas/backend:release
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: atlas-backend
+          env:
+            - name: PORT
+              value: "3000"
+            - name: OBS_REQUIRED
+              value: "true"
+            - name: BETTER_AUTH_URL
+              value: https://atlas.example.com
+            - name: TRUSTED_ORIGINS
+              value: https://atlas.example.com
+            - name: MOTORCYCLE_ROUTING_PROFILE
+              value: motorcycle
+            - name: GEOCODER_URL
+              value: http://photon:2322
+            - name: ROUTING_URL
+              value: http://graphhopper:8989
+          startupProbe:
+            tcpSocket:
+              port: 3000
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app: atlas-backend
+  ports:
+    - port: 3000

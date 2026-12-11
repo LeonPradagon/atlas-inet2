@@ -7,7 +7,7 @@ function controller(distance, routingFails = false) {
   const atlas = {
     cableEndsAlongRoute: async () => [],
     terminationPatterns: async () => [{ type: "ODP", sampleSize: 10, medianMeters: 31 }],
-    nearbyTerminations: async () => ({ points: [], searchRadiusMeters: 500 }),
+    nearbyTerminations: async () => ({ points: [{ id: "target", name: "Target", latitude: -6, longitude: 106.01, type: "Closure", cables: [{ id: "cable", name: "Cable", recorded: true, verified: true, totalCores: 24, available: Array.from({length: 24}, (_, i) => i + 1) }] }], searchRadiusMeters: 500 }),
     nearestNetwork: async () => ({
       id: "target",
       nearestPoint: { coordinates: [106.01, -6] },
@@ -45,7 +45,7 @@ function controller(distance, routingFails = false) {
   return new AtlasController(atlas, {}, {}, routing, {}, {});
 }
 
-test("address analysis prefers a recorded idle core, then falls back to a cable proposal", async () => {
+test("address analysis selects an idle core and tries motorcycle only without a car route", async () => {
   const instance = controller(100);
   const point = (id, longitude, available) => ({
     id, name: id, longitude, latitude: -6, type: "Closure", relatedDevices: [],
@@ -59,15 +59,29 @@ test("address analysis prefers a recorded idle core, then falls back to a cable 
     geometry: { type: "LineString", coordinates },
   });
 
+  const profiles = [];
+  let carAvailable = true;
+  instance.routing.previewNetworkAlternatives = async (coordinates, motorcycle) => {
+    profiles.push(motorcycle);
+    return motorcycle || carAvailable ? [await instance.routing.previewNetwork(coordinates)] : [];
+  };
   const preferred = await instance.analyzeCoordinates(106, -6);
+  assert.deepEqual(profiles, [false, false]);
+  assert.equal(preferred.terminationPlan.sourceCable.coreNumber, 1);
+  profiles.length = 0;
+  carAvailable = false;
+  const motor = await instance.analyzeCoordinates(106, -6);
+  assert.deepEqual(profiles, [false, false, true, true]);
+  assert.equal(motor.terminationPlan.sourceCable.coreNumber, 1);
   assert.equal(preferred.terminationPlan.sourceCable.id, "idle");
   assert.equal(preferred.distanceMeters, 200);
 
   idle.cables[0].available = [];
   const fallback = await instance.analyzeCoordinates(106, -6);
   assert.equal(fallback.terminationPlan.sourceCable, null);
-  assert.equal(fallback.distanceMeters, 100);
   assert.equal(fallback.terminationPlan.cables.length, 1);
+  assert.equal(fallback.distanceMeters, 100);
+
 });
 
 test("service demand alone does not determine distribution core capacity", async () => {
@@ -82,9 +96,9 @@ test("service demand alone does not determine distribution core capacity", async
     { reserve: 2, services: 4 }
   );
   assert.equal(result.proposal.kind, "ODP");
-  assert.equal(result.proposal.cores, null);
+  assert.equal(result.proposal.cores, 24);
   assert.equal(result.terminationPlan.targetId, "target");
-  assert.equal(result.terminationPlan.cables[0].cores, null);
+  assert.equal(result.terminationPlan.cables[0].cores, 24);
   assert.deepEqual(result.terminationPlan.requirement, {
     assumed: false,
     requiredCores: null,
@@ -269,8 +283,8 @@ test("service demand is retained without inferring distribution cores", async ()
   };
   const automatic = await instance.analyzeAddress({}, body);
   assert.equal(automatic.terminationPlan.requirement, null);
-  assert.equal(automatic.terminationPlan.cables[0].cores, null);
-  assert.equal(automatic.terminationPlan.capacityBasis, "SOURCE_UNKNOWN");
+  assert.equal(automatic.terminationPlan.cables[0].cores, 24);
+  assert.equal(automatic.terminationPlan.capacityBasis, "VERIFIED_SOURCE");
   const explicit = await instance.analyzeAddress(
     {},
     { ...body, coreRequirement: { reserve: 1, services: 13 } }
@@ -281,7 +295,7 @@ test("service demand is retained without inferring distribution cores", async ()
     reserve: 1,
     services: 13,
   });
-  assert.equal(explicit.terminationPlan.cables[0].cores, null);
+  assert.equal(explicit.terminationPlan.cables[0].cores, 24);
 });
 
 test("automatic capacity follows recorded sources with explicit verification state", async () => {
@@ -309,8 +323,8 @@ test("automatic capacity follows recorded sources with explicit verification sta
   assert.equal(result.terminationPlan.capacityBasis, "VERIFIED_SOURCE");
   assert.equal(result.terminationPlan.sourceCable.totalCores, 24);
   assert.equal(result.terminationPlan.requirement, null);
-  assert.equal(result.terminationPlan.sourceCable.coreNumber, null);
-  assert.deepEqual(result.terminationPlan.sourceCable.coreNumbers, []);
+  assert.equal(result.terminationPlan.sourceCable.coreNumber, 2);
+  assert.deepEqual(result.terminationPlan.sourceCable.coreNumbers, [2]);
   assert.equal(result.terminationPlan.sourceCable.availableCount, 2);
   instance.atlas.nearbyTerminations = async () => ({
     points: [
@@ -329,19 +343,12 @@ test("automatic capacity follows recorded sources with explicit verification sta
     ],
   });
   const nearby = await instance.analyzeAddress({}, body);
-  assert.equal(nearby.terminationPlan.cables[0].cores, 24);
-  assert.equal(nearby.terminationPlan.capacityBasis, "UNVERIFIED_SOURCE");
-  assert.equal(nearby.terminationPlan.sourceCable.recorded, false);
-  assert.equal(nearby.terminationPlan.sourceCable.coreNumber, null);
   instance.atlas.nearbyTerminations = async () => ({
     points: [{ cables: [{ ...cable, verified: false }], id: "target" }],
   });
   const unverified = await instance.analyzeAddress({}, body);
-  assert.equal(unverified.terminationPlan.cables[0].cores, 24);
-  assert.equal(unverified.terminationPlan.capacityBasis, "UNVERIFIED_SOURCE");
-  assert.equal(unverified.terminationPlan.sourceCable.coreNumber, null);
-  assert.deepEqual(unverified.terminationPlan.sourceCable.coreNumbers, []);
-  assert.equal(unverified.terminationPlan.sourceCable.verified, false);
+  assert.equal(nearby.terminationPlan.sourceCable, null);
+  assert.equal(unverified.terminationPlan.sourceCable, null);
   instance.atlas.nearbyTerminations = async () => ({
     points: [{ cables: [{ ...cable, totalCores: 7 }], id: "target" }],
   });
@@ -394,7 +401,7 @@ test("analysis reuses the nearest ODP and retains recorded device relations", as
   instance.atlas.nearbyTerminations = async () => ({
     points: [
       {
-        cables: [],
+        cables: [{ id: "c1", name: "Cable", recorded: true, verified: true, totalCores: 24, available: [2] }],
         id: "target",
         name: "ODP A",
         relatedDevices: [
@@ -459,7 +466,7 @@ test("planner proposes distribution cable to a new ODP and drop from an existing
   );
 });
 
-test("planning identifies all supported network asset types without requiring verification", async () => {
+test("planning identifies all supported network asset types with verified idle capacity", async () => {
   for (const type of ["OLT", "OTB", "ODP", "ODC", "Closure", "Slack / Coil"]) {
     const instance = controller(1000);
     instance.atlas.nearbyTerminations = async () => ({
@@ -467,12 +474,12 @@ test("planning identifies all supported network asset types without requiring ve
         {
           cables: [
             {
-              available: null,
+              available: [2],
               id: "c",
               name: "Cable",
               recorded: true,
               totalCores: 24,
-              verified: false,
+              verified: true,
             },
           ],
           id: "target",

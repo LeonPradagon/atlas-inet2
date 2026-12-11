@@ -93,16 +93,19 @@ export function connectionName(index: number): string {
 export function describeSourceCable(plan: TerminationPlan): string {
   const source = plan.sourceCable;
   if (!source) {
-    return "Belum dapat ditentukan; kabel tercatat atau kandidat dekat dengan kapasitas sesuai belum ditemukan";
+    return "Usulan kabel baru. Ketersediaan core dan sambungan di sisi terminasi perlu dikonfirmasi saat survei";
   }
   const relation =
     source.recorded === false
       ? "kandidat dekat tujuan, relasi belum tercatat, "
       : "";
   if (source.verified === false) {
-    return `${source.name}, ${relation}pemakaian core belum terverifikasi`;
+    return `${source.name}, ${relation}status core diperiksa saat survei`;
   }
-  return `${source.name}, ${relation}${source.availableCount == null ? "" : `${source.availableCount} core tersedia tercatat saat analisis, `}nomor core belum dipilih`;
+  const suggested = source.coreNumbers?.length
+    ? `usulan core idle nomor ${source.coreNumbers.join(", ")}`
+    : "nomor core belum dipilih";
+  return `${source.name}, ${relation}${source.availableCount == null ? "" : `${source.availableCount} core tersedia tercatat saat analisis, `}${suggested}`;
 }
 
 export function describeCableEndpoints(plan: TerminationPlan, networkName?: string): { from: string; to: string } {

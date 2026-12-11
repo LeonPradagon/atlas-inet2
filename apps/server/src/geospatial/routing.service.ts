@@ -88,10 +88,14 @@ export class RoutingService {
     return this.route(coordinates, "car");
   }
 
-  async previewNetworkAlternatives(coordinates: Coordinate[]) {
+  async previewNetworkAlternatives(coordinates: Coordinate[], motorcycle = false) {
+    const profile = motorcycle
+      ? process.env.MOTORCYCLE_ROUTING_PROFILE ?? "motorcycle"
+      : process.env.NETWORK_SHORTEST_ROUTING_PROFILE ?? "car_shortest";
+    if (!profile) return [];
     return this.routePaths(
       coordinates,
-      process.env.NETWORK_SHORTEST_ROUTING_PROFILE ?? "car_shortest",
+      profile,
       true
     );
   }

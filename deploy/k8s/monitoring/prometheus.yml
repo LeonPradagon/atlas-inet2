@@ -1,0 +1,24 @@
+global:
+  scrape_interval: 30s
+scrape_configs:
+  - job_name: atlas-probe
+    metrics_path: /probe
+    scrape_timeout: 15s
+    static_configs:
+      - targets: [https://atlas.example.com/]
+        labels: {module: https, service: frontend}
+      - targets: [http://backend:3000/api/health]
+        labels: {module: atlas_health, service: backend}
+      - targets: [http://photon:2322/status]
+        labels: {module: http, service: photon}
+      - targets: [http://graphhopper:8989/health]
+        labels: {module: http, service: graphhopper}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: atlas-blackbox:9115

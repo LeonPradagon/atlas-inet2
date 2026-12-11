@@ -1656,10 +1656,12 @@ function AddressAnalysisEditor({
                   "Analisis mencari jalur melalui jaringan di antara titik lokasi 1 dan 2. Kedekatan geometri tidak membuktikan sambungan fisik atau ketersediaan core."
                 ) : (
                   <>
-                    ATLAS mengutamakan terminasi dengan kabel existing tercatat
-                    dan core Idle yang cukup. Jika tidak ditemukan, ATLAS
-                    menampilkan usulan tarik kabel ke terminasi terdekat lewat
-                    jalan. Rute A
+                    ATLAS mengutamakan terminasi dengan core idle tercatat
+                    pada kabel yang terhubung. Jika tidak tersedia, ATLAS
+                    mengusulkan kabel baru ke terminasi yang dapat dijangkau
+                    dan menampilkan kebutuhan core untuk survei. Jalur mobil
+                    diprioritaskan. Jalur motor dicoba jika jalur mobil tidak
+                    ditemukan dan profil motor tersedia. Rute A
                     dan B menuju terminasi yang sama, tetapi memakai jalur
                     berbeda. Rute B ditampilkan jika jalur alternatif tersedia.
                   </>
@@ -1713,14 +1715,39 @@ function AddressAnalysisEditor({
                     </small>
                   </div>
                 </div>
+                <div className="result-card-content">
                   {analyze.data.geocodingMatch === "approximate" && (
-                    <Alert showIcon type="warning" message={<>
-                      Nama jalan tidak cocok sepenuhnya dengan data peta. Titik mengikuti ruas{" "}
-                      <b>{analyze.data.matchedStreet ?? "yang paling sesuai"}</b>{" "}
-                      berdasarkan kecamatan dan kode pos. Periksa posisi di peta sebelum menyimpan aset atau menentukan jalur kabel.
-                    </>} />
+                    <Alert
+                      className="mb-0"
+                      showIcon
+                      type="warning"
+                      message={
+                        <>
+                          Nama jalan tidak cocok sepenuhnya dengan data peta.
+                          Titik mengikuti ruas{" "}
+                          <b>{analyze.data.matchedStreet ?? "yang paling sesuai"}</b>{" "}
+                          berdasarkan kecamatan dan kode pos. Periksa posisi di
+                          peta sebelum menyimpan aset atau menentukan jalur kabel.
+                        </>
+                      }
+                    />
                   )}
-                  <div className="detail-label">HASIL KONVERSI</div>
+                  <section className="result-section">
+                    <div className="result-section-heading">
+                      <div>
+                        <span className="result-section-eyebrow">LOKASI</span>
+                        <h3>Hasil konversi</h3>
+                      </div>
+                      <a
+                        className="btn btn-outline-primary btn-sm"
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinates)}`}
+                        rel="noreferrer"
+                        target="_blank"
+                      >
+                        <i className="bi bi-map me-2" />
+                        Buka Google Maps
+                      </a>
+                    </div>
                   <DetailTable
                     label="Hasil konversi alamat"
                     rows={[
@@ -1751,15 +1778,6 @@ function AddressAnalysisEditor({
                       },
                     ]}
                   />
-                  <a
-                    className="btn btn-outline-primary mt-2 w-100"
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coordinates)}`}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    <i className="bi bi-map me-2" />
-                    Buka Google Maps
-                  </a>
                   {coordinateCopyStatus !== "idle" && (
                     <small
                       className={`d-block mt-1 ${coordinateCopyStatus === "error" ? "text-danger" : "text-success"}`}
@@ -1782,8 +1800,14 @@ function AddressAnalysisEditor({
                       .
                     </small>
                   )}
-                  <hr />
-                  <div className="detail-label">TUJUAN RUTE TERPILIH</div>
+                  </section>
+                  <section className="result-section">
+                    <div className="result-section-heading">
+                      <div>
+                        <span className="result-section-eyebrow">JARINGAN TERDEKAT</span>
+                        <h3>Tujuan rute terpilih</h3>
+                      </div>
+                    </div>
                   {selectedResult.network ? (
                     <>
                       <DetailTable
@@ -1795,11 +1819,11 @@ function AddressAnalysisEditor({
                           },
                           {
                             label: "Area",
-                            value: selectedResult.network.area,
+                            value: selectedResult.network.area || "—",
                           },
                           {
                             label: "Jenis kabel",
-                            value: selectedResult.network.cableType,
+                            value: selectedResult.network.cableType || "—",
                           },
                           {
                             label: "Radius ditemukan",
@@ -1849,6 +1873,7 @@ function AddressAnalysisEditor({
                         ) : undefined}
                     />
                   )}
+                  </section>
                   <TerminationDetail data={analyze.data.terminations} />
                   {selectedResult.network &&
                     analyze.data.terminations?.points.length === 0 &&
@@ -1870,12 +1895,13 @@ function AddressAnalysisEditor({
                       </Button>
                     )}
                   <Link
-                    className="btn btn-outline-primary mt-3 w-100"
+                    className="btn btn-primary result-map-link"
                     to="/peta-jaringan"
                   >
                     <i className="bi bi-map me-2" />
-                    Lihat di peta jaringan
+                    Lihat lokasi di peta jaringan
                   </Link>
+                </div>
               </Card>
             ) : (
               <section className="empty-result">
@@ -1900,7 +1926,7 @@ function AddressAnalysisEditor({
         )}
       </div>
       {!pickerOnly && !twoPoint && analyze.data && (
-        <Card className="panel-card mt-4" title={<div>
+        <Card className="panel-card address-analysis-routes mt-4" title={<div>
               <h3>Perbandingan rute</h3>
               <p>Pilih rute untuk menampilkan jalurnya pada peta.</p>
           </div>}>

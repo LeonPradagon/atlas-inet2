@@ -1250,6 +1250,30 @@ body {
 .result-card {
   overflow: hidden;
 }
+.address-analysis-routes :is(.cable-plan-spans, .analysis-method-details) {
+  display: none;
+}
+.history-saved-data {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+}
+.history-saved-data-grid {
+  display: grid;
+  gap: 16px;
+}
+.history-saved-data-grid section {
+  min-width: 0;
+}
+.history-saved-data-grid pre {
+  max-height: 320px;
+  overflow: auto;
+  margin-bottom: 0;
+  padding: 12px;
+  color: var(--bs-body-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+}
 .result-success {
   display: flex;
   gap: 10px;
@@ -1281,7 +1305,60 @@ body {
   color: #648875;
 }
 .result-card .card-body {
-  padding: 18px;
+  padding: 0;
+}
+.result-card-content {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+}
+.result-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.result-section + .result-section,
+.result-section + [aria-label="Terminasi di sekitar lokasi"] {
+  padding-top: 18px;
+  border-top: 1px solid var(--bs-border-color);
+}
+.result-section-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.result-section-heading h3 {
+  margin: 3px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.result-section-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--atlas-readable-secondary);
+}
+.result-card .atlas-detail-table > tbody > tr > :is(th, td) {
+  padding: 9px 12px;
+  background: transparent;
+  border-right: 0;
+  border-left: 0;
+}
+.result-card .atlas-detail-table > tbody > tr > th {
+  width: 34%;
+  color: var(--atlas-readable-secondary);
+  font-weight: 600;
+}
+.result-card-content > [aria-label="Terminasi di sekitar lokasi"] {
+  margin-top: 0 !important;
+}
+.result-card-content > .btn {
+  justify-self: start;
+  margin-top: 0 !important;
+}
+.result-card-content > .result-map-link {
+  justify-self: end;
 }
 .result-address {
   display: flex;
@@ -2559,6 +2636,52 @@ body {
   border: 1px solid var(--bs-border-color);
   border-radius: 8px;
 }
+.wholesale-circuit-results {
+  display: grid;
+  gap: 8px;
+  max-height: min(52vh, 460px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mancore-rows-scroll {
+  max-height: min(56vh, 540px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mancore-rows-scroll .mancore-row-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.mancore-sort-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.mancore-sort-arrows {
+  display: grid;
+  gap: 2px;
+  color: var(--bs-secondary-color);
+}
+.mancore-sort-arrows::before,
+.mancore-sort-arrows::after {
+  content: "";
+  border-inline: 4px solid transparent;
+}
+.mancore-sort-arrows::before { border-bottom: 5px solid currentColor; }
+.mancore-sort-arrows::after { border-top: 5px solid currentColor; }
+.mancore-sort-button[data-order="ascend"] .mancore-sort-arrows::before,
+.mancore-sort-button[data-order="descend"] .mancore-sort-arrows::after {
+  color: var(--bs-link-color);
+}
 .mancore-row {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) 6rem minmax(0, 1.65fr) minmax(0, .95fr) auto;
@@ -2663,6 +2786,12 @@ body {
 }
 @media (max-width: 650px) {
   .mancore-row-heading { display: none; }
+  .mancore-row-heading.mancore-sortable-heading {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .mancore-sortable-heading .mancore-sort-button { width: auto; }
+  .mancore-sortable-heading > span { display: none; }
   .mancore-record:first-of-type { border-top: 0; }
   .mancore-record > summary { grid-template-columns: minmax(0, 1fr) auto; }
   .mancore-expand { grid-column: 1 / -1; }
@@ -5270,6 +5399,7 @@ body {
 .map-package-field > header .map-package-history {
   width: 20px;
   height: 20px;
+  padding: 0;
 }
 .map-company-field > select,
 .map-package-field > details {
@@ -5576,7 +5706,7 @@ body {
   color: #64748b;
   background: transparent;
   border: 0;
-  border-radius: 50%;
+  border-radius: 4px;
 }
 .map-package-history:hover {
   background: #eef2f8;

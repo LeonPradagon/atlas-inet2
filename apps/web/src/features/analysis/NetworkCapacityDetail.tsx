@@ -41,17 +41,6 @@ export function NetworkCapacityDetail({
       aria-label="Kapasitas jaringan terdekat"
       className="mt-3 rounded border p-3"
     >
-      {capacity.recommendationReason && (
-        <div
-          className={
-            capacity.recommendation === "CAPACITY_AVAILABLE"
-              ? "alert alert-success small py-2"
-              : "alert alert-warning small py-2"
-          }
-        >
-          {capacity.recommendationReason}
-        </div>
-      )}
       <b className="d-block mb-2">Kapasitas, {capacity.deviceType}</b>
       {capacity.totalCores === null ? (
         <small className="d-block text-secondary">
@@ -70,33 +59,10 @@ export function NetworkCapacityDetail({
                 label: "Tersedia",
                 value: capacity.usageVerified
                   ? capacity.availableCores
-                  : "Belum terverifikasi",
+                  : "Belum diketahui",
               },
             ]}
           />
-          {!capacity.usageVerified && (
-            <small className="d-block text-warning">
-              Jumlah core tersedia belum terverifikasi. Kapasitas total dari KMZ
-              tidak memastikan core masih kosong.
-            </small>
-          )}
-          {capacity.usageVerified && capacity.verification && (
-            <small className="d-block text-success">
-              Diverifikasi via {capacity.verification.source ?? "—"}
-              {capacity.verification.verifiedAt
-                ? `, ${new Date(capacity.verification.verifiedAt).toLocaleString("id-ID")}`
-                : ""}
-              {capacity.verification.note
-                ? `, ${capacity.verification.note}`
-                : ""}
-            </small>
-          )}
-          {!capacity.usageVerified && (
-            <small className="d-block text-secondary mt-1">
-              Admin dapat memeriksa status tiap core di Peta Jaringan, lalu
-              menyimpan sumber dan catatan verifikasi.
-            </small>
-          )}
         </>
       )}
       {capacity.fields.length > 0 && (
@@ -127,7 +93,7 @@ export function NetworkCapacityDetail({
                   : "Jumlah core belum diketahui"}
                 {cable.verified
                   ? `, terpakai ${cable.used ?? 0}, dibooking ${cable.booked ?? 0}, tersedia ${cable.available ?? 0}`
-                  : ", pemakaian core belum terverifikasi"}
+                  : ", status core belum diketahui"}
                 {cable.mappedCores
                   ? `, ${cable.mappedCores} core dipetakan pada titik ini`
                   : ""}
@@ -135,7 +101,7 @@ export function NetworkCapacityDetail({
             ))}
           </ul>
           <small className="d-block text-secondary">
-            Jalankan ulang analisis setelah mengubah sambungan atau verifikasi
+            Jalankan ulang analisis setelah mengubah sambungan atau status
             core untuk memperbarui angka.
           </small>
         </div>

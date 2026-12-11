@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - frontend.yaml
+  - backend.yaml
+  - postgis.yaml
+  - photon.yaml
+  - graphhopper.yaml
+  - ingress.yaml
+configMapGenerator:
+  - name: atlas-graphhopper
+    files:
+      - graphhopper.yml=graphhopper-config.yml

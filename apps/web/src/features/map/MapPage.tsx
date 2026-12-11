@@ -143,6 +143,10 @@ type MapImportPackage = {
   actorName: string | null;
   actorEmail: string | null;
 };
+type ImportHistoryItem = Pick<MapImportPackage,
+  "id" | "name" | "importedCount" | "segmentCount" | "folderPaths" |
+  "createdAt" | "actorName" | "actorEmail"
+> & { hasOriginal: boolean };
 type RouteLine = Feature<
   LineString,
   {
@@ -1086,16 +1090,28 @@ export function MapPage() {
   const [importing, setImporting] = useState(false);
   const [importAttemptName, setImportAttemptName] = useState("");
   const [showImportHistory, setShowImportHistory] = useState(false);
+  const importHistoryQuery = useQuery({
+    queryKey: ["network-map-imports", "history"],
+    queryFn: () => api<ImportHistoryItem[]>("/assets/imports/history"),
+    enabled: showImportHistory,
+  });
+  const [downloadingOriginal, setDownloadingOriginal] = useState<string>();
+
+  async function downloadOriginal(item: ImportHistoryItem) {
+    setDownloadingOriginal(item.id);
+    try {
+      const blob = await api<Blob>(`/assets/imports/${encodeURIComponent(item.id)}/original`, {
+        responseType: "blob",
+      });
+      downloadBlob(blob, item.name);
+    } catch {
+      notify("File asli gagal diunduh. Coba lagi nanti.", "error");
+    } finally {
+      setDownloadingOriginal(undefined);
+    }
+  }
   const [exporting, setExporting] = useState(false);
   const [routeError, setRouteError] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [fileImportCount, setFileImportCount] = useState<number | null>(null);
-  const [fileImportSegmentCount, setFileImportSegmentCount] = useState<
-    number | null
-  >(null);
-  const [fileImportFolderCount, setFileImportFolderCount] = useState<
-    number | null
-  >(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeDistance, setRouteDistance] = useState<number | null>(null);
   const [assetPopup, setAssetPopup] = useState<NetworkAsset | null>(null);
@@ -2596,19 +2612,10 @@ export function MapPage() {
         return;
       }
 
-      setFileName(imported.map(({ file }) => file.name).join(", "));
-      setFileImportCount(
-        imported.reduce((total, item) => total + item.response.importedCount, 0)
-      );
-      setFileImportSegmentCount(
-        imported.reduce((total, item) => total + item.response.segmentCount, 0)
-      );
-      setFileImportFolderCount(
-        imported.reduce(
-          (total, item) => total + item.response.folderPaths.length,
-          0
-        )
-      );
+      const objectCount = imported.reduce((total, { response }) => total + response.importedCount, 0);
+      const cableCount = imported.reduce((total, { response }) => total + response.segmentCount, 0);
+      const folderCount = imported.reduce((total, { response }) => total + response.folderPaths.length, 0);
+      const importSummary = `${objectCount.toLocaleString("id-ID")} objek, ${cableCount.toLocaleString("id-ID")} kabel, ${folderCount.toLocaleString("id-ID")} folder, dan ${(objectCount - cableCount).toLocaleString("id-ID")} aset lain.`;
       await queryClient.invalidateQueries({
         queryKey: ["network-map-provinces"],
       });
@@ -2662,12 +2669,12 @@ export function MapPage() {
       if (errors.length) {
         const message = `${imported.length} dari ${files.length} file berhasil; ${errors.length} gagal.`;
         setFileError(`${message} ${errors.join(", ")}`);
-        notify(message, "error");
+        notify(`${message} ${importSummary}`, "warning");
       } else {
         const summaries = imported.flatMap(({ response }) => response.mancore ? [response.mancore] : []);
         const matched = summaries.reduce((count, item) => count + item.matched, 0);
         const issues = summaries.flatMap(item => item.issues);
-        notify(`${imported.length} file jaringan berhasil diimpor.${matched ? ` Mancore terbaca untuk ${matched} aset.` : ""}`);
+        notify(`${imported.length} file jaringan berhasil diimpor. ${importSummary}${matched ? ` Mancore terbaca untuk ${matched} aset.` : ""}`);
         if (issues.length) {
           const labels: Record<string, string> = {
             duplicate_asset_id: "ID Aset duplikat",
@@ -3028,10 +3035,15 @@ export function MapPage() {
       <PageHeader
         subtitle="Jelajahi aset, impor data jaringan, dan rencanakan jalur kabel mengikuti jalan."
         title="Peta jaringan"
+        action={
+          <Button
+            icon={<i className="bi bi-diagram-3" aria-hidden="true" />}
+            onClick={() => setWholesaleList(true)}
+          >
+            Daftar Sirkuit Wholesale
+          </Button>
+        }
       />
-      <Button className="mb-3" onClick={() => setWholesaleList(true)}>
-        Circuit List Wholesale
-      </Button>
       {wholesaleList && !wholesaleTrace && <WholesaleCircuitList onClose={() => setWholesaleList(false)}
         onTrace={(circuit, track) => setWholesaleTrace({ circuit, track })} />}
       {wholesaleTrace && <CoreSegmentMap assetId={wholesaleTrace.track.assetId} initialCore={wholesaleTrace.track.coreNumber}
@@ -3098,6 +3110,7 @@ export function MapPage() {
                 <Button
                   aria-label="Riwayat proses impor"
                   className="map-package-history"
+                  type="text"
                   onClick={() => {
                     setShowImportHistory(true);
                     void mapImportsQuery.refetch();
@@ -3227,15 +3240,15 @@ export function MapPage() {
                       </small>
                     </div>
                   )}
-                  {mapImportsQuery.isPending && (
+                  {importHistoryQuery.isPending && (
                     <small>Memuat riwayat impor…</small>
                   )}
-                  {mapImportsQuery.isError && (
+                  {importHistoryQuery.isError && (
                     <small className="text-danger">
                       Riwayat impor gagal dimuat.
                     </small>
                   )}
-                  {mapImportsQuery.data?.map((item) => (
+                  {importHistoryQuery.data?.map((item) => (
                     <article className="map-import-history-item" key={item.id}>
                       <b>
                         {item.name}
@@ -3262,13 +3275,23 @@ export function MapPage() {
                           timeStyle: "short",
                         })}
                       </small>
+                      {item.hasOriginal && (
+                        <Button
+                          size="small"
+                          loading={downloadingOriginal === item.id}
+                          disabled={Boolean(downloadingOriginal) && downloadingOriginal !== item.id}
+                          onClick={() => void downloadOriginal(item)}
+                        >
+                          Unduh file asli
+                        </Button>
+                      )}
                     </article>
                   ))}
                   {!importing &&
                     !fileError &&
-                    !mapImportsQuery.isPending &&
-                    !mapImportsQuery.isError &&
-                    !mapImportsQuery.data?.length && (
+                    !importHistoryQuery.isPending &&
+                    !importHistoryQuery.isError &&
+                    !importHistoryQuery.data?.length && (
                       <small>Belum ada riwayat impor.</small>
                     )}
                 </div>
@@ -3821,26 +3844,6 @@ export function MapPage() {
                 multiple
                 type="file"
               />
-            )}
-            {fileName && (
-              <div aria-live="polite" className="map-file-status" role="status">
-                <i className="bi bi-check-circle-fill" />
-                <span>
-                  <b>Map Package</b>
-                  <small>{fileName}</small>
-                  <strong>
-                    {(fileImportCount ?? 0).toLocaleString("id-ID")} objek,{" "}
-                    {(fileImportSegmentCount ?? 0).toLocaleString("id-ID")}{" "}
-                    kabel,{" "}
-                    {(fileImportFolderCount ?? 0).toLocaleString("id-ID")}{" "}
-                    folder,{" "}
-                    {(
-                      (fileImportCount ?? 0) - (fileImportSegmentCount ?? 0)
-                    ).toLocaleString("id-ID")}{" "}
-                    aset lain
-                  </strong>
-                </span>
-              </div>
             )}
             {fileError && (
               <Alert className="map-alert mb-0" type="error" showIcon message={fileError} />

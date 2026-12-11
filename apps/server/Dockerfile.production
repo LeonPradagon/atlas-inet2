@@ -13,6 +13,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build --chown=node:node /app/dist ./dist
+COPY --chown=node:node src/openapi/deployment.md ./dist/openapi/deployment.md
 COPY --from=build --chown=node:node /app/src/database/migrations ./src/database/migrations
 COPY --from=build --chown=node:node /app/src/database/regions ./src/database/regions
 USER node

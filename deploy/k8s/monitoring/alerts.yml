@@ -1,0 +1,35 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: atlas-availability
+    folder: ATLAS
+    interval: 30s
+    rules:
+      - uid: atlas-probe-down
+        title: ATLAS endpoint unavailable
+        condition: B
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: 'Probe ATLAS gagal untuk {{ $labels.service }}'
+        labels:
+          application: atlas
+        data:
+          - refId: A
+            datasourceUid: atlas-prometheus
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              refId: A
+              expr: 'probe_success{job="atlas-probe"} or (up{job="atlas-probe"} * 0)'
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}

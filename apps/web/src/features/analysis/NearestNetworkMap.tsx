@@ -1103,7 +1103,7 @@ export function NearestNetworkMap({
           const isNearestNetwork = asset.id === result.network?.id;
           if (isNearestNetwork && result.network?.name) {
             extraSummaryRows.push([
-              "Estimasi kabel baru melalui jalan mobil",
+              "Estimasi kabel baru melalui jalan",
               result.distanceMeters === null
                 ? "Rute belum tersedia"
                 : formatLength(result.distanceMeters),
@@ -1172,7 +1172,7 @@ export function NearestNetworkMap({
           feature.layer.id === "route-option-b"
             ? String(
                 feature.properties?.label ??
-                  "Usulan jalur kabel mengikuti jalan mobil"
+                  "Usulan jalur kabel mengikuti jalan"
               )
             : String(feature.properties?.label ?? "Detail lokasi");
         content.append(title);
@@ -1203,7 +1203,7 @@ export function NearestNetworkMap({
           feature.properties?.kind === "target"
         ) {
           lengths.push([
-            "Estimasi kabel baru melalui jalan mobil",
+            "Estimasi kabel baru melalui jalan",
             result.distanceMeters === null
               ? "Rute belum tersedia"
               : formatLength(result.distanceMeters),
@@ -1660,7 +1660,7 @@ export function NearestNetworkMap({
         selectedRouteId={activeRouteId}
       />
       <section
-        aria-label="Peta jaringan terdekat dan estimasi jalur kabel mengikuti jalan mobil"
+        aria-label="Peta jaringan terdekat dan estimasi jalur kabel mengikuti jalan"
         ref={element}
         style={{ height: 500, borderRadius: 8 }}
       />

@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          env:
+            - name: BETTER_AUTH_URL
+              value: https://atlas-staging.example.com
+            - name: TRUSTED_ORIGINS
+              value: https://atlas-staging.example.com
+            - name: GEOCODER_URL
+              value: null
+              valueFrom:
+                secretKeyRef:
+                  name: atlas-backend
+                  key: GEOCODER_URL
+            - name: ROUTING_URL
+              value: null
+              valueFrom:
+                secretKeyRef:
+                  name: atlas-backend
+                  key: ROUTING_URL

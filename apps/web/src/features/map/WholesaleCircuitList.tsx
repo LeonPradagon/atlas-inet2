@@ -17,24 +17,28 @@ export function WholesaleCircuitList({ onClose, onTrace }: {
     .some(value => value.toLowerCase().includes(search.trim().toLowerCase())));
   return <Modal open centered width={760} zIndex={1100}
     className="core-segment-map-dialog"
-    title="Circuit List Wholesale" onCancel={onClose}
+    title="Daftar Sirkuit Wholesale" onCancel={onClose}
     footer={<Button onClick={onClose}>Tutup</Button>}>
     <div className="d-grid gap-3">
       <div>
-        <label className="form-label" htmlFor="wholesale-circuit-search">Cari circuit</label>
+        <label className="form-label" htmlFor="wholesale-circuit-search">Cari sirkuit</label>
         <Input id="wholesale-circuit-search" allowClear value={search}
+          prefix={<i className="bi bi-search" aria-hidden="true" />}
           onChange={event => setSearch(event.target.value)}
-          placeholder="Circuit ID, operator, node, atau segmen" />
+          placeholder="ID sirkuit, operator, node, atau segmen" />
       </div>
-      {query.isPending && <div role="status" className="text-center py-3"><Spin size="small" /> Memuat circuit…</div>}
+      {query.isPending && <div role="status" className="text-center py-3"><Spin size="small" /> Memuat sirkuit…</div>}
       {query.isError && <Alert type="error" showIcon message={query.error.message}
         action={<Button type="link" onClick={() => void query.refetch()}>Coba lagi</Button>} />}
       {query.isSuccess && circuits?.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={search.trim() ? "Tidak ada circuit yang cocok." : "Belum ada circuit Wholesale tercatat."} />}
-      {circuits?.map(item => <AntDisclosure key={item.id} className="border rounded p-2 mb-2" title={<span>
-          <strong>{item.id}</strong> · {item.tracks.length} jalur core tercatat
-          {item.operators.length > 0 && ` · ${item.operators.join(", ")}`}
-          {item.services.length > 0 && ` · ${item.services.join(", ")}`}
+        description={search.trim() ? "Tidak ada sirkuit yang cocok." : "Belum ada sirkuit wholesale tercatat."} />}
+      {Boolean(circuits?.length) && (
+        <div className="wholesale-circuit-results" role="region" aria-label="Hasil pencarian sirkuit" tabIndex={0}>
+        {circuits?.map(item => <AntDisclosure key={item.id} className="border rounded" title={<span className="text-break">
+          <strong>{item.id}</strong>
+          <small className="d-block text-body-secondary">
+            {[...item.operators, ...item.services, `${item.tracks.length} jalur core`].join(" · ")}
+          </small>
         </span>}>
         {(item.nodesA.length > 0 || item.nodesB.length > 0) && <p className="mb-1">{item.nodesA.join(", ") || "—"} → {item.nodesB.join(", ") || "—"}</p>}
         {item.statuses.length > 0 && <p className="small mb-1">Status Mancore {item.statuses.join(", ")}</p>}
@@ -45,7 +49,9 @@ export function WholesaleCircuitList({ onClose, onTrace }: {
           </Button>
           {track.segments.length > 1 && <small className="d-block text-body-secondary">{track.segments.join(" · ")}</small>}
         </li>)}</ul>
-      </AntDisclosure>)}
+        </AntDisclosure>)}
+        </div>
+      )}
     </div>
   </Modal>;
 }

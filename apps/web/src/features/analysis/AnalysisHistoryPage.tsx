@@ -1040,7 +1040,7 @@ export function AnalysisHistoryPage() {
                           valueClassName: "font-monospace",
                         },
                         {
-                          label: "Estimasi panjang kabel via jalan mobil",
+                          label: "Estimasi panjang kabel mengikuti jalan",
                           value:
                             formatDistance(result.distanceMeters as number | null),
                         },
@@ -1087,7 +1087,7 @@ export function AnalysisHistoryPage() {
                     {Boolean(result.routeGeometry) &&
                       typeof result.latitude === "number" &&
                       typeof result.longitude === "number" && (
-                        <div>
+                        <div className="address-analysis-routes">
                           <NetworkCapacityDetail
                             capacity={
                               (result as unknown as NetworkSearchResult).network
@@ -1130,14 +1130,21 @@ export function AnalysisHistoryPage() {
                         )}
                       </section>
                     )}
-                    <AntDisclosure title="Lihat semua data tersimpan">
-                      <pre className="bg-body-tertiary mt-2 rounded p-3 text-wrap">
-                        {JSON.stringify(
-                          { input: detail.data.input, result },
-                          null,
-                          2
-                        )}
-                      </pre>
+                    <AntDisclosure className="history-saved-data mt-3" title="Lihat semua data tersimpan">
+                      <div className="history-saved-data-grid">
+                        <section>
+                          <h4 className="h6">Input analisis</h4>
+                          <pre tabIndex={0} aria-label="Input analisis tersimpan">
+                            {JSON.stringify(detail.data.input, null, 2)}
+                          </pre>
+                        </section>
+                        <section>
+                          <h4 className="h6">Hasil analisis</h4>
+                          <pre tabIndex={0} aria-label="Hasil analisis tersimpan">
+                            {JSON.stringify(result, null, 2)}
+                          </pre>
+                        </section>
+                      </div>
                     </AntDisclosure>
                   </>
                 ) : detail.data.analysisType === "BULK" ? (

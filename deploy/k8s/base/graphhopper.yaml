@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atlas-graphhopper
+  labels:
+    atlas-bootstrap: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graphhopper
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: atlas-graphhopper
+  template:
+    metadata:
+      labels:
+        app: atlas-graphhopper
+    spec:
+      containers:
+        - name: graphhopper
+          image: eclipse-temurin:25-jre
+          workingDir: /data
+          command: ["java", "-Xms512m", "-Xmx4g", "-jar", "/data/graphhopper-web-11.0.jar", "server", "/app/graphhopper.yml"]
+          resources:
+            requests:
+              memory: 5Gi
+            limits:
+              memory: 6Gi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8989
+          ports:
+            - containerPort: 8989
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: atlas-graphhopper
+        - name: config
+          configMap:
+            name: atlas-graphhopper
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: graphhopper
+spec:
+  selector:
+    app: atlas-graphhopper
+  ports:
+    - port: 8989

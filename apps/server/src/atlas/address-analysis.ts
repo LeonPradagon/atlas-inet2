@@ -272,9 +272,7 @@ async function buildRouteDetails(
   }
 
   const targetOdp = target.type === "ODP" ? target : undefined;
-  const plannedSource = sourceCable ?? recommendSourceCable(
-    target.cables.filter((cable) => !cable.verified)
-  );
+  const plannedSource = sourceCable;
   const calculatedPlan = buildTerminationPlan(
     target.id,
     route.geometry,
@@ -448,14 +446,25 @@ export async function analyzeCoordinates(
         },
       ];
 
+  const requiredCores = coreRequirement
+    ? coreRequirement.services + coreRequirement.reserve
+    : 1;
+  const planningTargets = targets.map((target) => {
+    const sourceCable = recommendSourceCable(
+      target.cables.filter((cable) => cable.recorded && cable.verified),
+      requiredCores
+    );
+    return { target, sourceCable };
+  });
+
   const routesByCoordinate = new Map<
     string,
     ReturnType<RoutingService["previewNetworkAlternatives"]>
   >();
-  const routesByTarget = await mapWithConcurrency(
-    targets,
+  const findRoutes = (motorcycle: boolean) => mapWithConcurrency(
+    planningTargets,
     6,
-    async (target) => {
+    async ({ target, sourceCable }) => {
       try {
         const coordinates: [number, number][] = [
           [longitude, latitude],
@@ -470,18 +479,12 @@ export async function analyzeCoordinates(
         if (!routeRequest) {
           routeRequest =
             typeof routing.previewNetworkAlternatives === "function"
-              ? routing.previewNetworkAlternatives(coordinates)
-              : routing.previewNetwork(coordinates).then((route) => [route]);
+              ? routing.previewNetworkAlternatives(coordinates, motorcycle)
+              : motorcycle ? Promise.resolve([])
+                : routing.previewNetwork(coordinates).then((route) => [route]);
           routesByCoordinate.set(key, routeRequest);
         }
         const routes = await routeRequest;
-        const requiredCores = coreRequirement
-          ? coreRequirement.services + coreRequirement.reserve
-          : 1;
-        const sourceCable = recommendSourceCable(
-          target.cables.filter((cable) => cable.recorded && cable.verified),
-          coreRequirement ? requiredCores : undefined
-        );
         return routes.map((route, routeIndex) => ({
           route,
           routeIndex,
@@ -497,6 +500,11 @@ export async function analyzeCoordinates(
       }
     }
   );
+  let routesByTarget = await findRoutes(false);
+  if (!routesByTarget.some((routes) => routes.length)) {
+    routesByCoordinate.clear();
+    routesByTarget = await findRoutes(true);
+  }
   const routeByKey = new Map<string, CandidateRoute>();
   for (const candidate of routesByTarget.flat()) {
     routeByKey.set(routeGeometryKey(candidate), candidate);

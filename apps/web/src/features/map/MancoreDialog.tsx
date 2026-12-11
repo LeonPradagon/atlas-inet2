@@ -1,8 +1,8 @@
 import { AntDisclosure } from "../../components/AntDisclosure";
-import { Button, Select, Modal } from "antd";
+import { Button, Select, Modal, Tooltip } from "antd";
 import { MancoreFiber } from "./MancoreFiber";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { api, type NetworkAsset } from "../../lib/api";
 import type { CableInventory } from "./cableInventoryTypes";
 import { inventoryCore } from "./mancore-core";
@@ -81,6 +81,9 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
   matches?: Record<number,{ state: string; span?: string }>;
 }) {
   const [pendingUsage, setPendingUsage] = useState<{ row: string | number; from: UsageStatus; to: UsageStatus }>();
+  type SortColumn = "fiber" | "usage" | "connectivity";
+  const [selectedSort, setSort] = useState<{ column: SortColumn; order: "ascend" | "descend" }>();
+  const listRef = useRef<HTMLDivElement>(null);
   const headers = table.headers.map(header => header.trim().toLowerCase());
   const index = (header: string) => headers.indexOf(header);
   const shown = (value?: string) => {
@@ -94,6 +97,28 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
     (!tubeFilter || cells[index("tube")] === tubeFilter) &&
     (filter === "all" || (table.kind === "closure" || table.kind === "inventory" ? cells[table.statusColumn]?.toLowerCase() === "idle"
       : tracked?.atlasStatus === "Idle")));
+  const canSort = headers.includes("tube") && headers.includes("core");
+  const sort = selectedSort ?? (canSort ? { column: "fiber", order: "ascend" } as const : undefined);
+  const usageOf = (cells: string[], tracked?: MancoreUsage) =>
+    table.kind === "closure" || table.kind === "inventory" ? cells[table.statusColumn] : tracked?.atlasStatus;
+  const connectivityOf = (cells: string[], tracked?: MancoreUsage) => {
+    const value = tracked?.disconnected ? "Disconnected" : shown(cells[index("connectivity")]);
+    return value ? connectivityLabels[value.toLowerCase()] ?? value : "Belum tercatat";
+  };
+  const compare = new Intl.Collator("id", { numeric: true, sensitivity: "base" }).compare;
+  const tubeColumn = index("tube");
+  const coreColumn = index("core");
+  const usageLabel = (value: string | null | undefined) => value === "Booked" ? "Dibooking" : value ?? "";
+  const compareRows = (column: SortColumn, a: typeof rows[number], b: typeof rows[number]) =>
+    column === "usage"
+      ? compare(usageLabel(usageOf(a.cells, a.tracked)), usageLabel(usageOf(b.cells, b.tracked)))
+      : column === "connectivity"
+        ? compare(connectivityOf(a.cells, a.tracked), connectivityOf(b.cells, b.tracked))
+        : compare(a.cells[tubeColumn] ?? "", b.cells[tubeColumn] ?? "") ||
+          compare(a.cells[coreColumn] ?? "", b.cells[coreColumn] ?? "");
+  if (sort) {
+    rows.sort((a, b) => (sort.order === "ascend" ? 1 : -1) * compareRows(sort.column, a, b));
+  }
   if (!rows.length) return <p className="small text-body-secondary">Tidak ada core yang sesuai filter.</p>;
   const closure = table.kind === "closure";
   const wholesale = table.kind === "wholesale";
@@ -104,13 +129,39 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
   const wholesaleSideFields = ["node a", "node b", "otb a port", "otb b port", "tube", "core"];
   const hasBothOtbTypes = headers.includes("otb a type") && headers.includes("otb b type");
   if (hasBothOtbTypes) wholesaleSideFields.push("otb a type", "otb b type");
+  const sortHeading = (column: SortColumn, label: string) => {
+    const order = sort?.column === column ? sort.order : undefined;
+    const alreadyAscending = !order &&
+      rows.every((row, i) => i === 0 || compareRows(column, rows[i - 1], row) <= 0) &&
+      compareRows(column, rows[0], rows[rows.length - 1]) < 0;
+    const descending = order === "ascend" || alreadyAscending;
+    const hint = descending ? "Click to sort descending" : "Click to sort ascending";
+    return (
+      <Tooltip trigger={["hover", "focus"]} title={hint}>
+        <button
+          type="button"
+          className="mancore-sort-button"
+          data-order={order}
+          aria-label={`${label}. ${order ? (descending ? "Ascending. " : "Descending. ") : ""}${hint}`}
+          onClick={() => {
+            setSort({ column, order: descending ? "descend" : "ascend" });
+            if (listRef.current) listRef.current.scrollTop = 0;
+          }}
+        >
+          {label}
+          <span className="mancore-sort-arrows" aria-hidden="true" />
+        </button>
+      </Tooltip>
+    );
+  };
+  const fiberHeading = closure ? "Core masuk → keluar" : "Tube & Core";
   return (
-    <div className="mancore-rows">
-      <div className="mancore-row mancore-row-heading" aria-hidden="true">
-        <span>{closure ? "Core masuk → keluar" : "Tube & Core"}</span>
-        <span>Pemakaian</span>
+    <div ref={listRef} className="mancore-rows mancore-rows-scroll" role="region" aria-label="Daftar core Mancore" tabIndex={0}>
+      <div className="mancore-row mancore-row-heading mancore-sortable-heading">
+        {canSort ? sortHeading("fiber", fiberHeading) : <span>{fiberHeading}</span>}
+        {sortHeading("usage", "Pemakaian")}
         <span>{closure ? "Segmen masuk → keluar" : wholesale ? "Circuit & operator" : ftth ? "Tujuan ODC / ODP" : "Ruas"}</span>
-        <span>{table.kind === "inventory" ? "Konektivitas ATLAS" : "Konektivitas Mancore"}</span>
+        {sortHeading("connectivity", table.kind === "inventory" ? "Konektivitas ATLAS" : "Konektivitas Mancore")}
         <span />
       </div>
       {rows.map(({ cells, rowIndex, tracked }) => {
@@ -126,9 +177,9 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
         };
         const outgoingTube = outgoing("tube");
         const outgoingCore = outgoing("core");
-        const status = closure || table.kind === "inventory" ? cells[table.statusColumn] : tracked?.atlasStatus;
+        const status = usageOf(cells, tracked);
         const idle = status?.toLowerCase() === "idle";
-        const connectivity = tracked?.disconnected ? "Disconnected" : get("connectivity");
+        const connectivity = connectivityOf(cells, tracked);
         const circuitId = get("circuit id");
         const odps = odpFields.flatMap(field => {
           const value = get(field);
@@ -163,7 +214,7 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
                 }</small>}
               </span>
               <span><strong>{primary ?? "—"}</strong>{secondary && <small>{closure ? "→ " : ""}{secondary}</small>}</span>
-              <span><span className="visually-hidden">Konektivitas Mancore: </span>{connectivity ? connectivityLabels[connectivity.toLowerCase()] ?? connectivity : "Belum tercatat"}</span>
+              <span><span className="visually-hidden">Konektivitas Mancore: </span>{connectivity}</span>
               <span className="mancore-expand"><span>Detail</span><i className="bi bi-chevron-down" aria-hidden="true" /></span>
             </div>}>
             {onOpenCore && !closure && <div className="mancore-core-actions d-flex flex-wrap justify-content-end align-items-center gap-2"
@@ -297,13 +348,14 @@ function MancoreRows({ table, filter, usage, saving, onSave, tubeFilter, invento
   );
 }
 
-export function MancoreContent({ id, initialFilter = "all", attributes, inventory, admin, onOpenCore }: {
+export function MancoreContent({ id, initialFilter = "all", attributes, inventory, admin, onOpenCore, toolbarAction }: {
   id: string;
   initialFilter?: MancoreFilter;
   attributes?: Record<string, unknown> | null;
   inventory?: CableInventory;
   admin?: boolean;
   onOpenCore?: OpenCore;
+  toolbarAction?: ReactNode;
 }) {
   const [filter, setFilter] = useState(initialFilter);
   const [tube, setTube] = useState("");
@@ -371,6 +423,7 @@ export function MancoreContent({ id, initialFilter = "all", attributes, inventor
               <Select aria-label="Tube" size="small" value={tubes.includes(tube) ? tube : ""} onChange={setTube}
                 options={[{ value: "", label: "Semua tube" }, ...tubes.map(value => ({ value, label: value }))]} />
             </label>}
+            {toolbarAction && <div className="ms-auto">{toolbarAction}</div>}
           </div>
           {saveError && <p role="alert">{saveError}</p>}
           {usageQuery.isError && <p role="alert">Pemakaian ATLAS gagal dimuat.{" "}
