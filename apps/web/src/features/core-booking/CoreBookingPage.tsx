@@ -162,6 +162,7 @@ export function CoreBookingPage() {
     staleTime: 30_000,
   });
   const devices = devicesQuery.data ?? [];
+  const devicesLoading = !devicesQuery.data && (devicesQuery.isPending || devicesQuery.isFetching);
   const deviceIds = new Set(devices.map((device) => device.id));
   const targetCables = devices.find((device) => device.id === targetId)?.cables ?? [];
   const preferredDraftCables = analysisDraft?.cableIds ?? [];
@@ -886,6 +887,8 @@ export function CoreBookingPage() {
                   id="booking-start-device"
                   label="Perangkat awal"
                   devices={devicesQuery.data ?? []}
+                  loading={devicesLoading}
+                  failed={devicesQuery.isError}
                   value={startNodeId}
                   onSelect={(id) => {
                     setStartNodeId(id);
@@ -899,6 +902,8 @@ export function CoreBookingPage() {
                   id="booking-end-device"
                   label="Perangkat tujuan"
                   devices={devicesQuery.data ?? []}
+                  loading={devicesLoading}
+                  failed={devicesQuery.isError}
                   value={endNodeId}
                   excludedId={startNodeId}
                   onSelect={(id) => { setEndNodeId(id); setSelectedRouteKey(""); }}
@@ -1224,11 +1229,13 @@ const bookingSelectLayout = {
 };
 
 function BookingDevicePicker({
-  id, label, devices, value, excludedId, onSelect,
+  id, label, devices, value, excludedId, onSelect, loading, failed,
 }: {
   id: string;
   label: string;
   devices: BookingDevice[];
+  loading: boolean;
+  failed: boolean;
   value: string;
   excludedId?: string;
   onSelect: (id: string) => void;
@@ -1239,25 +1246,28 @@ function BookingDevicePicker({
     terms.every((term) => `${device.name} ${device.type ?? ""}`.toLocaleLowerCase("id-ID").includes(term)));
   const visible = matches.slice(0, 50);
   const selected = devices.find((device) => device.id === value);
-  if (selected && !visible.some((device) => device.id === value)) visible.unshift(selected);
+  if (!search.trim() && selected && !visible.some((device) => device.id === value)) visible.unshift(selected);
   return (
     <>
       <label className="form-label" htmlFor={id}>{label}</label>
-      <Input aria-label={`Cari ${label.toLowerCase()}`} className="mb-2"
-        placeholder="Cari nama atau tipe perangkat" value={search} onChange={(event) => setSearch(event.target.value)} />
       <Select
         {...bookingSelectLayout}
         id={id}
-        placeholder={`Pilih ${label.toLowerCase()}`}
+        placeholder={loading ? "Memuat perangkat…" : "Cari nama atau tipe perangkat"}
+        loading={loading}
+        showSearch={{ searchValue: search, onSearch: setSearch, filterOption: false }}
+        onOpenChange={(open) => { if (!open) setSearch(""); }}
+        notFoundContent={loading ? <span role="status"><Spin size="small" className="me-2" />Memuat perangkat…</span>
+          : failed ? "Daftar perangkat gagal dimuat."
+            : search.trim() ? "Perangkat tidak ditemukan." : "Tidak ada perangkat yang bisa dipilih."}
         value={value || undefined}
-        onChange={onSelect}
+        onChange={(id) => { setSearch(""); onSelect(id); }}
         options={visible.map((device) => ({
           value: device.id,
           disabled: device.id === excludedId,
           label: `${device.name}${device.type ? ` (${device.type})` : ""}`,
         }))}
       />
-      {search && !matches.length && <small className="form-text">Perangkat tidak ditemukan.</small>}
       {matches.length > 50 && <small className="form-text">Menampilkan 50 dari {matches.length} perangkat. Cari untuk mempersempit pilihan.</small>}
     </>
   );

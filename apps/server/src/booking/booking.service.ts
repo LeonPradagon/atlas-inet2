@@ -1615,7 +1615,7 @@ export async function getCandidateRoutes(
   return [primary, alternative, preferred].filter((route) => route !== null);
 }
 
-async function getConfirmedRouteOptions(queryable: RouteQueryExecutor, startId: string, endId: string, requested: number) {
+export async function getConfirmedRouteOptions(queryable: RouteQueryExecutor, startId: string, endId: string, requested: number) {
   const { rows: topologyCores } = await queryable.query<{
     coreId: number; cableId: string; cableName: string; coreNumber: number; lengthMeters: number; available: boolean;
   }>(`

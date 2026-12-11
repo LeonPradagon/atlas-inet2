@@ -8,6 +8,7 @@ import { matchKmzDirectInput, type KmzDirectInputCandidate, kmzBackboneReference
 import JSZip from "jszip";
 import { Database } from "../database/database";
 import { audit } from "../database/audit";
+import { allocateWaiting } from "../booking/booking.service";
 import { importMancoreUsage, mancoreUsageRows, readMancoreSections, resolveMancoreUsageRows } from "./mancore-usage";
 import { matchesMancoreCore } from "../atlas/core-port";
 import { readTubeConfig } from "../atlas/tube-inventory";
@@ -17,6 +18,25 @@ type KmlGeometry =
   | { type: "LineString"; coordinates: number[][] }
   | { type: "Polygon"; coordinates: number[][][] }
   | { type: "GeometryCollection"; geometries: KmlGeometry[] };
+
+function importedCoreStatuses(attributes: Record<string, unknown>, total: number) {
+  const table = attributes.__mancore as { rows: string[][]; statusColumn: number } | undefined;
+  if (!table || !total || table.rows.length !== total) return null;
+  const rows = mancoreUsageRows(attributes, "segment");
+  if (rows.length !== total || rows.some((row) => !row.key ||
+    !/^(idle|used)$/i.test(table.rows[row.index][table.statusColumn]?.trim() ?? ""))) return null;
+
+  const config = readTubeConfig(attributes);
+  const assigned = new Set<number>();
+  const statuses = [];
+  for (let number = 1; number <= total; number++) {
+    const matches = rows.filter((row) => matchesMancoreCore(row, config, number));
+    if (matches.length !== 1 || assigned.has(matches[0].index)) return null;
+    assigned.add(matches[0].index);
+    statuses.push(matches[0].status === "Used" ? "Used" : "Available");
+  }
+  return statuses;
+}
 type KmlStyle = {
   lineColor?: string;
   lineOpacity?: number;
@@ -1004,6 +1024,9 @@ export class NetworkImportService {
       await audit(client, actorId, "MANCORE_USAGE_CHANGED", "MANCORE", assetId, {
         coreKey: key, previous: current.atlas_status, status,
       });
+      if (status === "Idle" && asset.asset_type === "segment") {
+        await allocateWaiting(client, assetId, actorId);
+      }
     });
     return this.getMancoreUsage(assetId);
   }
@@ -1135,22 +1158,29 @@ export class NetworkImportService {
       for (let offset = 0; offset < features.length; offset += batchSize) {
         const batch = features.slice(offset, offset + batchSize);
         const payload = JSON.stringify(
-          batch.map((feature) => ({
-            area: feature.fields?.area,
-            asset_type: feature.assetType,
-            attributes: { ...feature.properties, __atlasImportId: importId },
-            cable_type: feature.fields?.cableType,
-            geometry: feature.geometry,
-            id: feature.id,
-            installation: feature.fields?.installation,
-            name: feature.name,
-            odc: feature.fields?.odc,
-            odp: feature.fields?.odp,
-            pole: feature.fields?.pole,
-            pole_height: feature.fields?.poleHeight,
-            road_side: feature.fields?.side,
-            total_cores: feature.totalCores,
-          }))
+          batch.map((feature) => {
+            const coreStatuses = feature.assetType === "segment"
+              ? importedCoreStatuses(feature.properties, feature.totalCores)
+              : null;
+            return {
+              area: feature.fields?.area,
+              asset_type: feature.assetType,
+              attributes: { ...feature.properties, __atlasImportId: importId,
+                ...(coreStatuses && { __coreUsageVerification: { verified: true, source: "kmz_mancore" } }) },
+              core_statuses: coreStatuses,
+              cable_type: feature.fields?.cableType,
+              geometry: feature.geometry,
+              id: feature.id,
+              installation: feature.fields?.installation,
+              name: feature.name,
+              odc: feature.fields?.odc,
+              odp: feature.fields?.odp,
+              pole: feature.fields?.pole,
+              pole_height: feature.fields?.poleHeight,
+              road_side: feature.fields?.side,
+              total_cores: feature.totalCores,
+            };
+          })
         );
         // Preserve the original 3D GeoJSON; spatial queries use its 2D projection.
         await client.query(
@@ -1168,8 +1198,9 @@ export class NetworkImportService {
           [payload]
         );
         await client.query(
-          `INSERT INTO network_cores(asset_id,core_number)
-          SELECT id, n FROM jsonb_to_recordset($1::jsonb) AS row(id text, total_cores integer)
+          `INSERT INTO network_cores(asset_id,core_number,status)
+          SELECT id, n, COALESCE(core_statuses->>(n-1),'Available')
+          FROM jsonb_to_recordset($1::jsonb) AS row(id text, total_cores integer, core_statuses jsonb)
           CROSS JOIN LATERAL generate_series(1,total_cores) n WHERE total_cores > 0`,
           [payload]
         );

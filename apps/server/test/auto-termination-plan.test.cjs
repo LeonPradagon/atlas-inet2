@@ -45,6 +45,31 @@ function controller(distance, routingFails = false) {
   return new AtlasController(atlas, {}, {}, routing, {}, {});
 }
 
+test("address analysis prefers a recorded idle core, then falls back to a cable proposal", async () => {
+  const instance = controller(100);
+  const point = (id, longitude, available) => ({
+    id, name: id, longitude, latitude: -6, type: "Closure", relatedDevices: [],
+    cables: [{ id, name: id, available, recorded: true, verified: true, totalCores: 24 }],
+  });
+  const used = point("used", 106.001, []);
+  const idle = point("idle", 106.002, [1]);
+  instance.atlas.nearbyTerminations = async () => ({ points: [used, idle], searchRadiusMeters: 500 });
+  instance.routing.previewNetwork = async (coordinates) => ({
+    distanceMeters: coordinates[1][0] === used.longitude ? 100 : 200,
+    geometry: { type: "LineString", coordinates },
+  });
+
+  const preferred = await instance.analyzeCoordinates(106, -6);
+  assert.equal(preferred.terminationPlan.sourceCable.id, "idle");
+  assert.equal(preferred.distanceMeters, 200);
+
+  idle.cables[0].available = [];
+  const fallback = await instance.analyzeCoordinates(106, -6);
+  assert.equal(fallback.terminationPlan.sourceCable, null);
+  assert.equal(fallback.distanceMeters, 100);
+  assert.equal(fallback.terminationPlan.cables.length, 1);
+});
+
 test("service demand alone does not determine distribution core capacity", async () => {
   const result = await controller(1000).analyzeCoordinates(
     106,

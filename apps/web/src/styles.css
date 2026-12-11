@@ -484,7 +484,17 @@ body {
 }
 .analysis-route-option {
   cursor: pointer;
+  white-space: normal;
   transition: background-color 140ms ease, border-color 140ms ease;
+}
+.analysis-route-option-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.analysis-route-option-topline {
+  width: 100%;
+}
+.connection-result > :is(.atlas-detail-table, .analysis-route-options) {
+  margin-block: 1rem;
 }
 .analysis-route-option:hover,
 .analysis-route-option.is-selected {
@@ -6319,8 +6329,28 @@ body {
 .pricing-page .content-heading {
   margin-bottom: 22px;
 }
-.pricing-summary .metric-card {
-  min-height: 88px;
+.pricing-summary {
+  margin-bottom: 20px;
+}
+.pricing-summary .ant-card {
+  height: 100%;
+}
+.pricing-summary .ant-statistic-content {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.pricing-page :is(.pricing-card, .procurement-card) .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-block: 12px;
+}
+.pricing-page :is(.pricing-card, .procurement-card) .ant-card-head-title {
+  min-width: min(100%, 240px);
+  white-space: normal;
+}
+.pricing-page :is(.pricing-card, .procurement-card) .ant-typography {
+  margin-bottom: 0;
 }
 .pricing-count-total {
   color: var(--bs-secondary-color);

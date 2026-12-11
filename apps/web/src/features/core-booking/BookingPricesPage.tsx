@@ -1,7 +1,7 @@
 import { AtlasTable } from "../../components/AtlasTable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, Col, Input, InputNumber, Row, Spin, Statistic, Typography } from "antd";
+import { Alert, Button, Card, Col, Input, InputNumber, Row, Spin, Statistic, Tag, Typography } from "antd";
 import { PageHeader } from "../../components/PageHeader";
 import { PriceEstimate, pricePerKilometer, type BookingPrice } from "./PriceEstimate";
 import { api } from "../../lib/api";
@@ -42,17 +42,16 @@ export function BookingPricesPage() {
   return <div className="pricing-page">
     <PageHeader subtitle="Kelola referensi harga satuan untuk kabel, kapasitas core, dan material jaringan." title="Manajemen Harga" />
     <Row gutter={[16, 16]} className="pricing-summary">
-      <Col xs={24} md={8}><Card className="panel-card"><Statistic title="Item harga" value={prices.length} suffix={<Typography.Text type="secondary">jenis material</Typography.Text>} /></Card></Col>
-      <Col xs={24} md={8}><Card className="panel-card"><Statistic title="Harga terisi" value={completedPrices} suffix={`/ ${prices.length}`} /></Card></Col>
-      <Col xs={24} md={8}><Card className="panel-card"><Statistic title="Status perubahan" value={hasChanges ? "Belum disimpan" : "Tersimpan"} valueStyle={{ fontSize: 20, color: hasChanges ? "#d48806" : "#16845b" }} /></Card></Col>
+      <Col xs={12} md={8}><Card className="panel-card" size="small"><Statistic title="Item harga" value={pricesQuery.isSuccess ? prices.length : "—"} /></Card></Col>
+      <Col xs={12} md={8}><Card className="panel-card" size="small"><Statistic title="Harga terisi" value={pricesQuery.isSuccess ? `${completedPrices} / ${prices.length}` : "—"} /></Card></Col>
+      <Col xs={24} md={8}><Card className="panel-card" size="small"><Statistic title="Status penyimpanan" valueRender={() => <Tag color={pricesQuery.isError ? "error" : hasChanges ? "warning" : pricesQuery.isSuccess ? "success" : "processing"}>{pricesQuery.isError ? "Gagal dimuat" : pricesQuery.isPending ? "Memuat" : save.isPending ? "Menyimpan" : hasChanges ? "Belum disimpan" : "Tersimpan"}</Tag>} /></Card></Col>
     </Row>
-    <Card className="panel-card pricing-card" title={<><Typography.Text type="secondary">REFERENSI PENGADAAN</Typography.Text><Typography.Title level={4}>Daftar harga satuan</Typography.Title><Typography.Paragraph type="secondary">Untuk item kabel, isi jumlah core bawaan dan tarif per kilometer. Biarkan kapasitas kosong untuk item seperti tiang.</Typography.Paragraph></>}
+    <Card className="panel-card pricing-card" title={<><Typography.Title level={4}>Daftar harga satuan</Typography.Title><Typography.Paragraph type="secondary">Isi kapasitas core dan tarif per kilometer untuk item kabel.</Typography.Paragraph></>}
       extra={isAdmin && <Button disabled={pricesQuery.isPending || pricesQuery.isError || prices.length >= 50} onClick={() => setPrices(current => [...current, { name: "", unit: "unit", price: 0 }])}>Tambah item</Button>}>
       {pricesQuery.isPending ? <div className="pricing-loading"><Spin /> Memuat daftar harga…</div> : pricesQuery.isError ?
         <Alert type="error" showIcon message="Daftar harga gagal dimuat. Muat ulang halaman untuk mencoba lagi." /> : <>
-          <AtlasTable  size="small" dataSource={data} pagination={false} scroll={{ x: 820 }} locale={{ emptyText: <div className="pricing-empty"><strong>Belum ada item harga</strong><span>Tambahkan item untuk mulai mengelola referensi harga.</span></div> }}
+          <AtlasTable size="small" dataSource={data} pagination={false} scroll={{ x: isAdmin ? 742 : 670 }} locale={{ emptyText: <div className="pricing-empty"><strong>Belum ada item harga</strong><span>Tambahkan item untuk mulai mengelola referensi harga.</span></div> }}
             columns={[
-              { key: "number", title: "#", width: 56, render: (_, item) => String(item.index + 1).padStart(2, "0") },
               { key: "name", title: "Nama item", width: 220, render: (_, item) => isAdmin ? <Input aria-label={`Nama item harga ${item.index + 1}`} maxLength={80} placeholder="Contoh: Kabel fiber optik" value={item.name} onChange={event => update(item.index, { name: event.target.value })} /> : item.name },
               { key: "unit", title: "Satuan", width: 120, render: (_, item) => isAdmin ? <Input aria-label={`Satuan item harga ${item.index + 1}`} readOnly={item.cableCores !== undefined} maxLength={24} placeholder="km" value={item.unit} onChange={event => update(item.index, { unit: event.target.value })} /> : `/${item.unit}` },
               { key: "cores", title: "Kapasitas kabel", width: 150, render: (_, item) => isAdmin ? <InputNumber aria-label={`Kapasitas kabel dalam core untuk item ${item.index + 1}`} min={1} max={4096} precision={0} placeholder="—" className="w-100" value={item.cableCores} onChange={value => update(item.index, { cableCores: value == null ? undefined : Number(value), unit: value == null ? item.unit : "km" })} /> : item.cableCores ? `${item.cableCores} core` : "—" },

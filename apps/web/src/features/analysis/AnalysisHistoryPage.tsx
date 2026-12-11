@@ -1002,12 +1002,14 @@ export function AnalysisHistoryPage() {
       </Card>
       {selectedId && (
         <Card
-          className="panel-card mt-4"
+          className="panel-card history-detail-card mt-4"
           ref={detailPanelRef}
           title={detail.data ? <div className="history-detail-title">
-            <span className="detail-label">{detail.data.analysisType === "ADDRESS" ? "ANALISIS ALAMAT" : detail.data.analysisType === "BULK" ? "ANALISIS MASSAL" : "DRAFT FTTH"}</span>
-            <strong>{detail.data.title}</strong>
-            <small>{dateTime(detail.data.createdAt)}</small>
+            <div className="history-detail-meta">
+              <span>{detail.data.analysisType === "ADDRESS" ? "Analisis alamat" : detail.data.analysisType === "BULK" ? "Analisis massal" : "Draft FTTH"}</span>
+              <time dateTime={detail.data.createdAt}>{dateTime(detail.data.createdAt)}</time>
+            </div>
+            <h2>{detail.data.title}</h2>
           </div> : "Detail analisis"}
           extra={<Button size="small" onClick={() => setSelectedId("")}>Tutup</Button>}
         >

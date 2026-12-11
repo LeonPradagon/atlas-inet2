@@ -25,6 +25,7 @@ type NearbyPoint = {
 
 type CandidateRoute = {
   target: NearbyPoint;
+  sourceCable: ReturnType<typeof recommendSourceCable>;
   route: Awaited<
     ReturnType<RoutingService["previewNetworkAlternatives"]>
   >[number];
@@ -63,6 +64,8 @@ function terminationPriority(type: string) {
 }
 
 function compareCandidateRoutes(a: CandidateRoute, b: CandidateRoute) {
+  const availabilityDifference = Number(Boolean(b.sourceCable)) - Number(Boolean(a.sourceCable));
+  if (availabilityDifference) return availabilityDifference;
   const distanceDifference = a.route.distanceMeters - b.route.distanceMeters;
   if (Math.abs(distanceDifference) > 1) {
     return distanceDifference;
@@ -214,6 +217,7 @@ async function buildRouteDetails(
   atlas: AtlasService,
   route: CandidateRoute["route"],
   target: NearbyPoint,
+  sourceCable: CandidateRoute["sourceCable"],
   longitude: number,
   latitude: number,
   coreRequirement: CoreRequirement | undefined,
@@ -268,13 +272,15 @@ async function buildRouteDetails(
   }
 
   const targetOdp = target.type === "ODP" ? target : undefined;
-  const sourceCable = recommendSourceCable(target.cables);
+  const plannedSource = sourceCable ?? recommendSourceCable(
+    target.cables.filter((cable) => !cable.verified)
+  );
   const calculatedPlan = buildTerminationPlan(
     target.id,
     route.geometry,
     route.distanceMeters,
     coreRequirement,
-    sourceCable,
+    plannedSource,
     target.type
   );
   const proposal = targetOdp
@@ -339,7 +345,7 @@ async function buildRouteDetails(
         },
     routeEvidence,
     routeEvidenceIncomplete,
-    sourceCable,
+    sourceCable: plannedSource,
     terminationPatterns,
     upstreamRecommendation: [
       "OLT",
@@ -469,9 +475,17 @@ export async function analyzeCoordinates(
           routesByCoordinate.set(key, routeRequest);
         }
         const routes = await routeRequest;
+        const requiredCores = coreRequirement
+          ? coreRequirement.services + coreRequirement.reserve
+          : 1;
+        const sourceCable = recommendSourceCable(
+          target.cables.filter((cable) => cable.recorded && cable.verified),
+          coreRequirement ? requiredCores : undefined
+        );
         return routes.map((route, routeIndex) => ({
           route,
           routeIndex,
+          sourceCable,
           target,
         }));
       } catch (error) {
@@ -548,6 +562,7 @@ export async function analyzeCoordinates(
         atlas,
         candidate.route,
         candidate.target,
+        candidate.sourceCable,
         longitude,
         latitude,
         coreRequirement,

@@ -2,18 +2,14 @@ import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { Database } from "../database/database";
 import { type Coordinate, RoutingService } from "../geospatial/routing.service";
 import {
-  type Attachment,
-  buildConnectionGraph,
   connectionGeometryKey,
   type Leg,
   lineMeters,
-  type Mapping,
   meters,
-  type Segment,
-  shortestConnection,
   TERMINAL_TOLERANCE_METERS,
   type Terminal,
 } from "./connection-graph";
+import { getConfirmedRouteOptions } from "../booking/booking.service";
 import { analyzeCoordinates } from "./address-analysis";
 import { AtlasService } from "./atlas.service";
 import { buildTerminationPlan, type CoreRequirement } from "./termination-plan";
@@ -97,40 +93,10 @@ export class ConnectionService {
     @Inject(AtlasService) private readonly atlas: AtlasService
   ) {}
 
-  async loadGraph() {
-    // Load the complete inventory: a valid detour can leave the A/B search radius.
-    // Disconnected MultiLineStrings are intentionally excluded; joining their parts invents connectivity.
-    const { rows: segments } =
-      await this.db.query<Segment>(`SELECT a.id,a.name,ST_AsGeoJSON(ST_LineMerge(a.geometry))::json AS geometry,
-      NULL::int AS available, lower(trim(COALESCE(a.attributes->>'company',a.attributes->>'Company',a.attributes->>'operator',a.attributes->>'owner',a.attributes->>'Perusahaan',''))) AS company
-      FROM network_assets a WHERE a.asset_type='segment' AND GeometryType(ST_LineMerge(a.geometry))='LINESTRING'
-      AND COALESCE(a.attributes->>'source','')<>'ftth-design' ORDER BY a.id`);
-    const { rows: terminals } =
-      await this.db.query<Terminal>(`SELECT id,name,json_build_array(ST_X(geometry),ST_Y(geometry)) AS coordinate FROM network_assets a
-      WHERE asset_type='asset' AND GeometryType(geometry)='POINT' AND COALESCE(attributes->>'source','')<>'ftth-design'
-      AND lower(concat_ws(' ',name,attributes->>'folderPath',attributes->>'assetKind',attributes->>'Tipe Perangkat',attributes->>'tipe_perangkat')) ~ '(^|[^a-z0-9])(pop|olt|otb|odc|odp|fat|closure|slack|coil|cs[-_ ]?[0-9]+c|slk[-_ ]?[0-9]+|spl[-_ ]?1[:_-][0-9]+)([^a-z0-9]|$)' ORDER BY id`);
-    const { rows: attachments } =
-      await this.db.query<Attachment>(`SELECT segment_id AS "segmentId",asset_id AS "terminalId",true AS recorded FROM network_asset_relations WHERE kind<>'POLE'
-      UNION SELECT c.asset_id,m.node_asset_id,true FROM network_core_mappings m JOIN network_cores c ON c.id IN (m.core_a_id,m.core_b_id)
-      UNION SELECT c.asset_id,e.node_asset_id,true FROM network_core_end_connections e JOIN network_cores c ON c.id=e.core_id`);
-    const { rows: mappings } =
-      await this.db.query<Mapping>(`SELECT m.node_asset_id AS "terminalId",a.asset_id AS "segmentA",b.asset_id AS "segmentB",a.id::text AS "coreA",b.id::text AS "coreB"
-      FROM network_core_mappings m JOIN network_cores a ON a.id=m.core_a_id JOIN network_cores b ON b.id=m.core_b_id
-      UNION SELECT e.node_asset_id,a.asset_id,b.asset_id,a.id::text,b.id::text FROM network_core_end_connections e JOIN network_cores a ON a.id=e.core_id JOIN network_cores b ON b.id=e.peer_core_id WHERE e.connection_type='splice'`);
-    return { attachments, mappings, segments, terminals };
-  }
-
   async analyze(body: ConnectionInput) {
     const input = validateConnectionInput(body);
     const start: Coordinate = [input.start.longitude, input.start.latitude],
       end: Coordinate = [input.end.longitude, input.end.latitude];
-    const inventory = await this.loadGraph();
-    const graph = buildConnectionGraph(
-      inventory.segments,
-      inventory.terminals,
-      inventory.attachments,
-      inventory.mappings
-    );
     // Each endpoint uses the same selection and access geometry as single-point analysis.
     const [first, second] = await Promise.all([
       this.analyzePoint(
@@ -159,38 +125,58 @@ export class ConnectionService {
       selectionStrategy: "independent_single_point_terminations",
       terminalToleranceMeters: TERMINAL_TOLERANCE_METERS,
     };
-    const path =
-      source && destination
-        ? source.id === destination.id
-          ? {
-              source,
-              destination,
-              legs: [] as Leg[],
-              links: [],
-              recorded: false,
-            }
-          : (shortestConnection(graph, source, destination, true) ??
-            shortestConnection(graph, source, destination))
-        : null;
-    if (!path) {
+    const required = input.coreRequirement
+      ? input.coreRequirement.services + input.coreRequirement.reserve : 1;
+    const existing = source && destination && source.id !== destination.id
+      ? (await getConfirmedRouteOptions(this.db, source.id, destination.id, required)).options
+          .filter(option => option.meetsRequest)
+          .sort((a, b) => a.lengthMeters - b.lengthMeters)[0]
+      : undefined;
+    if (!source || !destination || !existing) {
+      const direct = await this.routing.previewNetwork([start, end]).catch(() => null);
+      if (!direct) return {
+        ...base, source, destination, network: null, routes: [], terminationPlan: null,
+        status: "ACCESS_ROUTING_UNAVAILABLE",
+        message: "Rute jalan untuk usulan tarik kabel tidak tersedia.",
+      };
+
+      const distanceMeters = lineMeters(direct.geometry);
+      const terminationPlan = buildTerminationPlan(destination?.id ?? "", direct.geometry, distanceMeters, input.coreRequirement);
+      const leg: Leg = {
+        kind: "new", confirmation: "survey_required", distanceMeters,
+        geometry: direct.geometry, name: `${input.start.label} → ${input.end.label}`,
+      };
       return {
-        ...base,
-        source,
-        destination,
-        message:
-          source && destination
-            ? `Belum ditemukan jalur jaringan antara ${source.name} dan ${destination.name}, hasil analisis tunggal masing-masing titik.`
-            : "Rute akses ke terminasi salah satu titik belum tersedia. Periksa lokasi atau perluas pencarian.",
-        network: null,
-        routes: [],
-        terminationPlan: null,
-        status:
-          source && destination
-            ? "NO_CONFIRMED_NETWORK_CONNECTION"
-            : "ACCESS_ROUTING_UNAVAILABLE",
+        ...base, source, destination, network: null, terminationPlan,
+        status: "PLANNING_CONNECTION",
+        message: "Core Idle yang tersambung dan cukup belum ditemukan. Usulan tarik kabel memerlukan survei.",
+        routes: [{
+          id: "A" as const, source, destination, legs: [leg], distanceMeters,
+          newCableMeters: distanceMeters, existingNetworkMeters: 0, terminationPlan,
+          networkConfirmation: "survey_required", capacityConfirmation: "survey_required",
+        }],
       };
     }
-    const paths = [path];
+    const { rows: sections } = await this.db.query<Leg>(`
+      SELECT 'existing' AS kind,'recorded' AS confirmation,asset.name,
+        part.cable_id AS "segmentId",part.end_m-part.start_m AS "distanceMeters",
+        ST_AsGeoJSON(ST_LineSubstring(asset.geometry,
+          GREATEST(0, LEAST(1, part.start_m / ST_Length(asset.geometry::geography))),
+          GREATEST(0, LEAST(1, part.end_m / ST_Length(asset.geometry::geography)))))::json AS geometry
+      FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (cable_id text,start_m float8,end_m float8))
+        WITH ORDINALITY AS part
+      JOIN network_assets asset ON asset.id=part.cable_id
+      ORDER BY part.ordinality
+    `, [JSON.stringify(existing.allocations.filter(part => part.pathIndex === 0).map(part => ({
+      cable_id: part.cableId, start_m: part.startMeters, end_m: part.endMeters,
+    })))]);
+    let previous = source.coordinate;
+    for (const section of sections) {
+      const points = section.geometry.coordinates;
+      if (meters(previous, points.at(-1)!) < meters(previous, points[0])) points.reverse();
+      previous = points.at(-1)!;
+    }
+    const paths = [{ source, destination, legs: sections, links: [], recorded: true }];
     const access = (result: typeof first) => {
       if (!("routeGeometry" in result) || !result.routeGeometry) return [];
       return [
