@@ -4574,7 +4574,7 @@ export function MapPage() {
         destroyOnHidden
       >
         <Typography.Paragraph type="secondary">
-          {fileModal === "import" ? "Pilih satu atau beberapa file KML/KMZ untuk diunggah." : exporting ? "Sedang menyiapkan file…" : "Unduh seluruh aset jaringan."}
+          {fileModal === "import" ? "Pilih satu atau beberapa file KML/KMZ. Data yang tercatat langsung masuk ke Peta Jaringan. Verifikasi lapangan untuk usulan analisis dilakukan lewat Survei." : exporting ? "Sedang menyiapkan file…" : "Unduh seluruh aset jaringan."}
         </Typography.Paragraph>
         <div className="file-modal-options">
           {fileModal === "import" ? <Button className="file-modal-option" block onClick={() => { setFileModal(null); importInput.current?.click(); }}>

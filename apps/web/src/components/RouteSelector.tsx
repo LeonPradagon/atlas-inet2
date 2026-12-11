@@ -1,5 +1,4 @@
 import { formatDistance } from "../lib/format";
-import { Button } from "antd";
 
 export type RouteChoice = {
   id: "A" | "B";
@@ -25,17 +24,16 @@ export function RouteSelector({
     >
       <div className="analysis-route-options-heading">
         <div>
-          <h3>Pilih rute</h3>
-          <p>Tujuan sama, jalur berbeda. Peta mengikuti rute yang dipilih.</p>
+          <h3>{routes.length > 1 ? "Pilih rute" : "Rute yang tersedia"}</h3>
         </div>
       </div>
-      <div className="analysis-route-option-grid">
-        {(["A", "B"] as const).map((id) => {
-          const route = routes.find((item) => item.id === id);
-          return route ? (
-            <Button
+      <div className={`analysis-route-option-grid${routes.length === 1 ? " is-single" : ""}`}>
+        {routes.map((route) => {
+          const { id } = route;
+          return (
+            <button
               key={id}
-              type="text"
+              type="button"
               aria-pressed={selected === id}
               className={`analysis-route-option is-route-${id.toLowerCase()}${selected === id ? " is-selected" : ""}`}
               onClick={() => onSelect(id)}
@@ -67,17 +65,7 @@ export function RouteSelector({
                   dari Rute A
                 </span>
               )}
-            </Button>
-          ) : (
-            <div key={id} className="analysis-route-option-unavailable">
-              <span className="analysis-route-option-label">
-                <i className="analysis-route-swatch is-route-b" />
-                Rute B
-              </span>
-              <span>
-                Belum ada jalur alternatif yang cukup berbeda ke tujuan ini.
-              </span>
-            </div>
+            </button>
           );
         })}
       </div>

@@ -100,7 +100,6 @@ export function PriceEstimate({ pricesQuery, allowBookingLink = false, hasChange
   };
 
   return <Card className="panel-card procurement-card" title={<>
-    <Typography.Text type="secondary">KALKULASI & KELUARAN</Typography.Text>
     <Typography.Title level={4}>Kalkulator harga jaringan</Typography.Title>
     <Typography.Paragraph type="secondary">Masukkan jumlah core, panjang kabel dalam kilometer, atau kuantitas material; biaya dihitung dari tarif tersimpan.</Typography.Paragraph>
   </>} extra={<Button disabled={!procurementLines.some(line => line.quantity > 0) || pricesQuery.isPending || pricesQuery.isError || (allowBookingLink && bookingsQuery.isPending)} onClick={() => void exportProcurement()}>Unduh XLSX</Button>}>

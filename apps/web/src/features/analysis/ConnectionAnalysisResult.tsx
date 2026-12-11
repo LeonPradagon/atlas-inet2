@@ -507,6 +507,7 @@ export function ConnectionAnalysisResult({
     );
   }
   const bookingDraft = connectionBookingDraft(result, route, result.historyId);
+  const cableOnly = route.existingNetworkMeters === 0 && route.newCableMeters > 0;
   const gaps = [...(route.terminalLinks ?? []), ...(route.roadSnapGaps ?? [])];
   const visibleLegs = route.legs.slice(
     (legPage - 1) * legPageSize,
@@ -518,16 +519,16 @@ export function ConnectionAnalysisResult({
       (leg) => leg.kind === "existing" && leg.confirmation === "survey_required"
     );
   return (
-    <section aria-label="Hasil analisis dua titik">
-      <h3 className="h5">Rencana jalur melalui jaringan</h3>
+    <section className="connection-result" aria-label="Hasil analisis dua titik">
+      <h3 className="h5">{cableOnly ? "Usulan tarik kabel" : "Rencana jalur melalui jaringan"}</h3>
       {bookingDraft ? (
         <SurveyBookingAction draft={bookingDraft} />
       ) : <p className="text-body-secondary">Jalur booking belum tersedia.</p>}
-      <Alert type={uncertain ? "warning" : "info"} showIcon message={
+      {(!cableOnly || !bookingDraft) && <Alert type={uncertain ? "warning" : "info"} showIcon message={
         uncertain
           ? "Jalur ini memuat kandidat jaringan berdasarkan geometri. Sambungan fisik dan ketersediaan core belum dikonfirmasi; perlu survei."
           : "Relasi jaringan mengikuti data tercatat. Rencana kabel baru, kondisi fisik, dan ketersediaan core tetap perlu diverifikasi saat survei."
-      } />
+      } />}
       <DetailTable
         label="Lokasi koneksi"
         rows={[

@@ -4,7 +4,7 @@ import { formatDistance } from "../../lib/format";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Checkbox, Input, Select, Space, Spin } from "antd";
+import { Alert, Button, Card, Input, Select, Space, Spin } from "antd";
 import { AtlasTag } from "../../components/AtlasTag";
 import { DetailTable } from "../../components/DetailTable";
 import { AntDisclosure } from "../../components/AntDisclosure";
@@ -154,7 +154,6 @@ function AddressAnalysisEditor({
   onPickRef.current = onPick;
   const [twoPoint, setTwoPoint] = useState(false);
   const [destination, setDestination] = useState<SelectedPoint | null>(null);
-  const [allowExpand2km, setAllowExpand2km] = useState(false);
   const [coreRequirement, setCoreRequirement] = useState("");
   const connection = useMutation({
     meta: { successNotice: "Analisis dua titik selesai.", errorNotice: "Analisis dua titik gagal." },
@@ -491,7 +490,7 @@ function AddressAnalysisEditor({
           latitude: destination.latitude,
           label: destination.label,
         },
-        allowExpand2km,
+        allowExpand2km: true,
         ...(coreRequirement
           ? {
               coreRequirement: {
@@ -923,19 +922,6 @@ function AddressAnalysisEditor({
               connection.reset();
             }}
           />
-          <label className="form-check mt-3">
-            <Checkbox
-              checked={allowExpand2km}
-              onChange={(event) => {
-                setAllowExpand2km(event.target.checked);
-                connection.reset();
-              }}
-            >
-            <span className="form-check-label">
-              Perluas pencarian hingga 2 km
-            </span>
-            </Checkbox>
-          </label>
           <label className="form-label d-block mt-3">
             Kebutuhan core (opsional)
             <Input
@@ -967,9 +953,9 @@ function AddressAnalysisEditor({
     </section>
   );
   const locationSummary = (
-    <div className="analysis-location-summary mb-3">
+    <div className={`analysis-location-summary ${pickerOnly ? "" : "mb-3"}`}>
       <span className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <strong>{pickerOnly ? "Titik lokasi 2" : twoPoint ? "Titik lokasi 1" : "Lokasi analisis"}</strong>
+        <strong>{pickerOnly ? "Lokasi tujuan" : twoPoint ? "Titik lokasi 1" : "Lokasi analisis"}</strong>
         {selectedPoint?.confirmed ? (
           <span className="analysis-location-edit">
             Edit lokasi
@@ -1006,7 +992,8 @@ function AddressAnalysisEditor({
       <div className={`row g-4 ${pickerOnly ? "location-input-embedded" : ""}`}>
         <div className="col-12">
           <Card
-            className="panel-card"
+          className={pickerOnly ? "location-input-card" : "panel-card"}
+          variant={pickerOnly ? "borderless" : undefined}
             title={pickerOnly ? undefined : twoPoint ? "Titik lokasi 1" : "Lokasi pelanggan"}
             extra={!pickerOnly && <AtlasTag className="is-accent">{twoPoint ? "ANALISIS DUA TITIK" : "ANALISIS TUNGGAL"}</AtlasTag>}
           >
@@ -1046,17 +1033,17 @@ function AddressAnalysisEditor({
               )}
               {inputMode && (
                 // biome-ignore lint/a11y/useSemanticElements: Bootstrap btn-group markup; a fieldset breaks its layout
-                <Space aria-label="Metode input lokasi" className="mb-3" role="group">
+                <Space aria-label="Metode input lokasi" className="mb-3" role="group" wrap>
                   <Button
                     aria-pressed={inputMode === "address"}
-                    className="btn btn-outline-primary atlas-choice"
+                    type={inputMode === "address" ? "primary" : "default"}
                     onClick={() => chooseInputMode("address")}
                   >
                     Alamat rumah
                   </Button>
                   <Button
                     aria-pressed={inputMode === "coordinates"}
-                    className="btn btn-outline-primary atlas-choice"
+                    type={inputMode === "coordinates" ? "primary" : "default"}
                     onClick={() => chooseInputMode("coordinates")}
                   >
                     Koordinat langsung
@@ -1072,6 +1059,7 @@ function AddressAnalysisEditor({
                 >
                   <AntDisclosure
                     className="analysis-point-editor"
+                    showArrow={false}
                     title={locationSummary}
                     open={locationEditorOpen}
                     onOpenChange={setLocationEditorOpen}
@@ -1118,7 +1106,7 @@ function AddressAnalysisEditor({
                           addressQuery.length >= 3 && (
                             <div
                               aria-label="Saran alamat"
-                              className="list-group position-absolute start-0 end-0 top-100 shadow"
+                              className="address-suggestions position-absolute start-0 end-0 top-100 shadow"
                               id={`${fieldId}-address-suggestions`}
                               role="listbox"
                               style={{ zIndex: 20 }}
@@ -1137,31 +1125,27 @@ function AddressAnalysisEditor({
                               ) : suggestionsQuery.data?.length ? (
                                 <>
                                   {suggestionsQuery.data.map((suggestion) => (
-                                    <Button
+                                    <button
                                       aria-selected={false}
-                                      className="list-group-item list-group-item-action text-start"
+                                      className="address-suggestion-option"
                                       key={suggestion.id}
                                       onClick={() =>
                                         void selectSuggestion(suggestion)
                                       }
                                       role="option"
-                                      htmlType="button"
+                                      type="button"
                                     >
                                       <b className="d-block">
                                         {suggestion.label}
                                       </b>
                                       <small className="text-secondary">
-                                        {[
-                                          suggestion.category,
-                                          suggestion.location,
-                                        ]
-                                          .filter(Boolean)
-                                          .join(", ") || "Kandidat Photon"}. Periksa pin pada peta.
+                                        {suggestion.location || "Periksa lokasi pada peta."}
                                       </small>
-                                    </Button>
+                                    </button>
                                   ))}
                                   <Button
-                                    className="list-group-item list-group-item-action text-primary text-start"
+                                    type="link"
+                                    className="address-suggestion-manual"
                                     onClick={() => {
                                       setHideAddressSuggestions(true);
                                       setShowPinPicker(true);
@@ -1200,6 +1184,7 @@ function AddressAnalysisEditor({
                             </label>
                             <Select
                               aria-label="Provinsi"
+                              className="w-100"
                               id={`${fieldId}-province`}
                               onChange={(value) => {
                                 regionLookupId.current += 1;
@@ -1215,7 +1200,7 @@ function AddressAnalysisEditor({
                                 analyze.reset();
                                 connection.reset();
                               }}
-                              value={address.provinceCode}
+                              value={address.provinceCode || undefined}
                               placeholder="Pilih provinsi"
                               options={[...regions]
                                 .sort((a, b) =>
@@ -1233,6 +1218,7 @@ function AddressAnalysisEditor({
                             </label>
                             <Select
                               aria-label="Kabupaten atau kota"
+                              className="w-100"
                               disabled={!province}
                               id={`${fieldId}-city`}
                               onChange={(value) => {
@@ -1248,7 +1234,7 @@ function AddressAnalysisEditor({
                                 analyze.reset();
                                 connection.reset();
                               }}
-                              value={address.cityCode}
+                              value={address.cityCode || undefined}
                               placeholder="Pilih kabupaten/kota"
                               options={cities.map((item) => ({ value: item.code, label: item.name }))}
                             />
@@ -1262,6 +1248,7 @@ function AddressAnalysisEditor({
                             </label>
                             <Select
                               aria-label="Kecamatan"
+                              className="w-100"
                               disabled={!city}
                               id={`${fieldId}-district`}
                               onChange={(value) => {
@@ -1276,7 +1263,7 @@ function AddressAnalysisEditor({
                                 analyze.reset();
                                 connection.reset();
                               }}
-                              value={address.districtCode}
+                              value={address.districtCode || undefined}
                               placeholder="Pilih kecamatan"
                               options={districts.map((item) => ({ value: item.code, label: item.name }))}
                             />
@@ -1290,6 +1277,7 @@ function AddressAnalysisEditor({
                             </label>
                             <Select
                               aria-label="Kelurahan atau desa"
+                              className="w-100"
                               disabled={
                                 !district ||
                                 loadingSubdistricts ||
@@ -1310,7 +1298,7 @@ function AddressAnalysisEditor({
                                 analyze.reset();
                                 connection.reset();
                               }}
-                              value={address.subdistrictCode}
+                              value={address.subdistrictCode || undefined}
                               placeholder={loadingSubdistricts ? "Memuat daftar..." : "Pilih kelurahan/desa"}
                               options={subdistricts.map(({ code, name }) => ({ value: code, label: name }))}
                             />
@@ -1458,9 +1446,9 @@ function AddressAnalysisEditor({
                       memilihnya manual.
                     </div>
                   </AntDisclosure>
-                  <div className="d-flex flex-wrap gap-3 justify-content-between align-items-center mt-4">
+                  <div hidden={pickerOnly && selectedPoint?.confirmed && !locationEditorOpen} className="analysis-location-actions flex-wrap gap-3 justify-content-between align-items-center mt-3">
                     <Button
-                      type="link"
+                      type="default"
                       onClick={() => {
                         regionLookupId.current += 1;
                         setManualStreetStatus(null);
@@ -1484,7 +1472,7 @@ function AddressAnalysisEditor({
                       Bersihkan
                     </Button>
                     <Button
-                      className="btn btn-outline-primary atlas-secondary-action"
+                      type="primary"
                       disabled={
                         analyze.isPending ||
                         connection.isPending ||
@@ -1502,7 +1490,7 @@ function AddressAnalysisEditor({
                         </>
                       ) : (
                         <>
-                          <i aria-hidden="true" className="bi bi-search atlas-secondary-action-icon" />
+                          <i aria-hidden="true" className="bi bi-search" />
                           {pickerOnly || twoPoint
                             ? selectedPoint?.confirmed ? "Lokasi dikonfirmasi" : "Konfirmasi lokasi"
                             : "Analisis jaringan"}
@@ -1532,6 +1520,7 @@ function AddressAnalysisEditor({
                 >
                   <AntDisclosure
                     className="analysis-point-editor"
+                    showArrow={false}
                     title={locationSummary}
                     open={locationEditorOpen}
                     onOpenChange={setLocationEditorOpen}
@@ -1598,9 +1587,9 @@ function AddressAnalysisEditor({
                       Latitude: -90 sampai 90. Longitude: -180 sampai 180.
                     </div>
                   </AntDisclosure>
-                  <div className="d-flex flex-wrap gap-3 justify-content-between align-items-center mt-4">
+                  <div hidden={pickerOnly && selectedPoint?.confirmed && !locationEditorOpen} className="analysis-location-actions flex-wrap gap-3 justify-content-between align-items-center mt-3">
                     <Button
-                      type="link"
+                      type="default"
                       onClick={() => {
                         setCoordinateDraft({ latitude: "", longitude: "" });
                         setSelectedPoint(null);
@@ -1611,7 +1600,7 @@ function AddressAnalysisEditor({
                       Bersihkan
                     </Button>
                     <Button
-                      className="btn btn-outline-primary atlas-secondary-action"
+                      type="primary"
                       disabled={
                         analyze.isPending ||
                         connection.isPending ||
@@ -1625,16 +1614,9 @@ function AddressAnalysisEditor({
                           <Spin className="me-2" size="small" />
                           Menganalisis...
                         </>
-                      ) : selectedPoint?.confirmed ? (
-                        <>
-                          <i aria-hidden="true" className="bi bi-search atlas-secondary-action-icon" />
-                          {pickerOnly || twoPoint
-                            ? selectedPoint?.confirmed ? "Lokasi dikonfirmasi" : "Konfirmasi lokasi"
-                            : "Analisis jaringan"}
-                        </>
                       ) : (
                         <>
-                          <i aria-hidden="true" className="bi bi-search atlas-secondary-action-icon" />
+                          <i aria-hidden="true" className="bi bi-search" />
                           {pickerOnly || twoPoint
                             ? selectedPoint?.confirmed ? "Lokasi dikonfirmasi" : "Konfirmasi lokasi"
                             : "Analisis jaringan"}
@@ -1648,7 +1630,7 @@ function AddressAnalysisEditor({
               {twoPoint && (
                 <div className="analysis-submit-bar mt-4">
                   <Button
-                    className="btn btn-outline-primary atlas-secondary-action"
+                    type="primary"
                     htmlType="button"
                     disabled={
                       connection.isPending ||
@@ -1674,7 +1656,10 @@ function AddressAnalysisEditor({
                   "Analisis mencari jalur melalui jaringan di antara titik lokasi 1 dan 2. Kedekatan geometri tidak membuktikan sambungan fisik atau ketersediaan core."
                 ) : (
                   <>
-                    ATLAS memilih terminasi dengan jalur jalan terpendek. Rute A
+                    ATLAS mengutamakan terminasi dengan kabel existing tercatat
+                    dan core Idle yang cukup. Jika tidak ditemukan, ATLAS
+                    menampilkan usulan tarik kabel ke terminasi terdekat lewat
+                    jalan. Rute A
                     dan B menuju terminasi yang sama, tetapi memakai jalur
                     berbeda. Rute B ditampilkan jika jalur alternatif tersedia.
                   </>

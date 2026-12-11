@@ -30,7 +30,7 @@ export function CoreMappingPanel({ segmentId, isAdmin }: { segmentId: string; is
     mutationFn: (id: string) => api(`/assets/${segmentId}/core-mappings/${id}`, { method: "DELETE" }), onSuccess: refresh });
   const valid = Boolean(node && source && /^\d+$/.test(core) && Number(core) > 0 && (kind === "splitter" ? splitter.trim() : peer && /^\d+$/.test(peerCore) && Number(peerCore) > 0));
   return <Card size="small" className="core-mapping-panel" title="Sambungan core">
-    <Typography.Paragraph type="secondary">Catat sambungan dari survei atau dokumen. Sambungan fisik tidak otomatis berarti core terpakai; verifikasi status core secara terpisah.</Typography.Paragraph>
+    <Typography.Paragraph type="secondary">Catat sambungan dari survei atau dokumen. Status pemakaian core dicatat terpisah dari sambungan fisik.</Typography.Paragraph>
     {mappings.isPending && <Spin size="small" tip="Memuat sambungan…" />}
     {mappings.isError && <Alert type="error" showIcon message="Sambungan tidak dapat dimuat." />}
     {mappings.data?.length === 0 && <Typography.Text type="secondary">Belum ada sambungan core tercatat.</Typography.Text>}
